@@ -11,6 +11,7 @@ import { Repository } from 'typeorm';
 import { ResolveTakeadsLinkDto } from './dto/takeads-offer.dto';
 import { TakeadsClient } from './takeads.client';
 import {
+  applyCommissionModel,
   mapAction,
   mapClickReport,
   mapCoupon,
@@ -269,8 +270,12 @@ export class TakeadsSyncService {
       );
     }
 
-    offer.resolvedTrackingUrl = String(match.trackingLink);
+    offer.resolvedTrackingUrl = applyCommissionModel(
+      String(match.trackingLink),
+      offer.commissionModel,
+    );
     offer.linkResolvedAt = new Date();
+    offer.lastLinkValidatedAt = new Date();
     if (!offer.images?.length && typeof match.imageUrl === 'string') {
       offer.images = [match.imageUrl];
       offer.imageSource = offer.imageSource || 'takeads-resolve';
@@ -290,6 +295,7 @@ export class TakeadsSyncService {
     resolvedTrackingUrl: string;
     imageUrl?: string;
     subId: string;
+    commissionModel: string;
   }> {
     if (!isSafeHttpUrl(dto.destinationUrl)) {
       throw new BadRequestException('A safe destination URL is required.');
@@ -326,12 +332,16 @@ export class TakeadsSyncService {
 
     return {
       destinationUrl: dto.destinationUrl,
-      resolvedTrackingUrl: String(match.trackingLink),
+      resolvedTrackingUrl: applyCommissionModel(
+        String(match.trackingLink),
+        dto.commissionModel,
+      ),
       imageUrl:
         typeof match.imageUrl === 'string' && isSafeHttpUrl(match.imageUrl)
           ? match.imageUrl
           : undefined,
       subId,
+      commissionModel: dto.commissionModel ?? 'auto',
     };
   }
 

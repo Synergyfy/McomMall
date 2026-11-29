@@ -2,7 +2,9 @@ import { Column, Entity, Index } from 'typeorm';
 import { AbstractBaseEntity } from '../../../database/entities/base.entity';
 import {
   TakeadsApprovalStatus,
+  TakeadsCommissionModel,
   TakeadsOfferType,
+  TakeadsPromotionMethod,
   TakeadsPublicationStatus,
   TakeadsSourceType,
   TakeadsVisibility,
@@ -17,6 +19,13 @@ export class TakeadsOffer extends AbstractBaseEntity {
   @Index('IDX_takeads_offers_source_type')
   @Column({ type: 'varchar', length: 20, default: 'product_url' })
   sourceType: TakeadsSourceType;
+
+  /**
+   * Whole-merchant promotions send customers to the merchant's main
+   * destination; specific-destination promotions target a selected page.
+   */
+  @Column({ type: 'varchar', length: 30, nullable: true })
+  promotionMethod?: TakeadsPromotionMethod | null;
 
   @Index('IDX_takeads_offers_merchant')
   @Column({ type: 'varchar', length: 160, nullable: true })
@@ -40,6 +49,9 @@ export class TakeadsOffer extends AbstractBaseEntity {
 
   @Column({ type: 'timestamptz', nullable: true })
   linkResolvedAt?: Date | null;
+
+  @Column({ type: 'timestamptz', nullable: true })
+  lastLinkValidatedAt?: Date | null;
 
   @Index('IDX_takeads_offers_subid', { unique: true })
   @Column({ type: 'varchar', length: 30, nullable: true })
@@ -75,9 +87,12 @@ export class TakeadsOffer extends AbstractBaseEntity {
   @Column({ type: 'varchar', length: 8, default: 'GBP' })
   currency: string;
 
-  /** GBP pounds are stored as integer pence. Only source-authorised prices. */
-  @Column({ type: 'int', nullable: true })
-  price?: number | null;
+  /**
+   * Monetization model written onto the tracking link. `auto` lets TakeAds
+   * choose between CPA and CPC; the explicit values pin the earning model.
+   */
+  @Column({ type: 'varchar', length: 10, default: 'auto' })
+  commissionModel: TakeadsCommissionModel;
 
   @Index('IDX_takeads_offers_visibility')
   @Column({ type: 'varchar', length: 20, default: 'public' })

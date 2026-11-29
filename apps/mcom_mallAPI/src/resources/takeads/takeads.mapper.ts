@@ -1,6 +1,7 @@
 import {
   TakeadsActionStatus,
   TakeadsApprovalStatus,
+  TakeadsCommissionModel,
   TakeadsMerchantStatus,
   TakeadsOfferType,
   TakeadsPublicationStatus,
@@ -79,6 +80,119 @@ export function firstNumber(source: RawRecord, keys: string[]): number | undefin
   return undefined;
 }
 
+export interface MerchantCommissionRate {
+  fixedCommission?: number;
+  percentageCommission?: number;
+}
+
+export interface MerchantAdCampaignRate {
+  countryCode?: string;
+  clickRate?: number;
+}
+
+export interface MerchantAdCampaign {
+  name?: string;
+  activeFrom?: string;
+  activeTo?: string;
+  allowDeeplink?: boolean;
+  rates?: MerchantAdCampaignRate[];
+}
+
+/**
+ * Structured view of the commission and CPC data TakeAds returns on the
+ * merchant endpoint. The documented response uses flat fields; some accounts
+ * nest the same values under `commission`/`payment`.
+ */
+export interface MerchantCommissionInfo {
+  averageCommission?: number;
+  minimumCommission?: number | number[];
+  maximumCommission?: number | number[];
+  commissionRates?: MerchantCommissionRate[];
+  averageBasketValue?: number;
+  averageConfirmationTime?: number;
+  averageCancellationRate?: number;
+  paymentModels?: string[];
+  adCampaigns?: MerchantAdCampaign[];
+}
+
+function asRecordArray(value: unknown): Record<string, unknown>[] {
+  return Array.isArray(value)
+    ? value.filter(
+        (item): item is Record<string, unknown> =>
+          Boolean(item) && typeof item === 'object' && !Array.isArray(item),
+      )
+    : [];
+}
+
+function asNumberOrNumberArray(value: unknown): number | number[] | undefined {
+  if (Array.isArray(value)) {
+    const numbers = value
+      .map((item) => asNumber(item))
+      .filter((item): item is number => item !== undefined);
+    return numbers.length ? numbers : undefined;
+  }
+  return asNumber(value);
+}
+
+export function mapCommissionInfo(
+  raw: RawRecord,
+): MerchantCommissionInfo | undefined {
+  // Prefer the documented flat fields; use nested fields only as a fallback.
+  const nested =
+    pickRecord(raw, ['commission', 'commissionMetadata', 'payment']) ?? {};
+  const source: RawRecord = { ...raw };
+  for (const [key, value] of Object.entries(nested)) {
+    if (source[key] === undefined) source[key] = value;
+  }
+
+  const commissionRates = asRecordArray(source.commissionRates)
+    .map((rate) => ({
+      fixedCommission: asNumber(rate.fixedCommission),
+      percentageCommission: asNumber(rate.percentageCommission),
+    }))
+    .filter(
+      (rate) =>
+        rate.fixedCommission !== undefined ||
+        rate.percentageCommission !== undefined,
+    );
+
+  const adCampaigns = asRecordArray(source.adCampaigns).map((campaign) => {
+    const rates = asRecordArray(campaign.rates)
+      .map((rate) => ({
+        countryCode: asString(rate.countryCode),
+        clickRate: asNumber(rate.clickRate),
+      }))
+      .filter(
+        (rate) =>
+          rate.countryCode !== undefined || rate.clickRate !== undefined,
+      );
+
+    return {
+      name: asString(campaign.name),
+      activeFrom: asString(campaign.activeFrom),
+      activeTo: asString(campaign.activeTo),
+      allowDeeplink: asBoolean(campaign.allowDeeplink),
+      rates: rates.length ? rates : undefined,
+    };
+  });
+
+  const info: MerchantCommissionInfo = {
+    averageCommission: asNumber(source.averageCommission),
+    minimumCommission: asNumberOrNumberArray(source.minimumCommission),
+    maximumCommission: asNumberOrNumberArray(source.maximumCommission),
+    commissionRates: commissionRates.length ? commissionRates : undefined,
+    averageBasketValue: asNumber(source.averageBasketValue),
+    averageConfirmationTime: asNumber(source.averageConfirmationTime),
+    averageCancellationRate: asNumber(source.averageCancellationRate),
+    paymentModels: asStringArray(source.paymentModels),
+    adCampaigns: adCampaigns.length ? adCampaigns : undefined,
+  };
+
+  return Object.values(info).some((value) => value !== undefined)
+    ? info
+    : undefined;
+}
+
 export interface MappedMerchant {
   externalMerchantId: string;
   name: string;
@@ -91,7 +205,7 @@ export interface MappedMerchant {
   countryCodes?: string[];
   isActive: boolean;
   deeplinkAllowed: boolean;
-  commissionMetadata?: Record<string, unknown>;
+  commissionMetadata?: MerchantCommissionInfo;
   trackingLink?: string;
   rawPayload: Record<string, unknown>;
   lastSyncedAt: Date;
@@ -121,9 +235,7 @@ export function mapMerchant(raw: RawRecord): MappedMerchant | null {
     countryCodes: asStringArray(raw.countryCodes),
     isActive: asBoolean(raw.isActive) ?? true,
     deeplinkAllowed: asBoolean(raw.deeplinkAllowed) ?? false,
-    commissionMetadata:
-      pickRecord(raw, ['commission', 'commissionMetadata', 'payment']) ??
-      undefined,
+    commissionMetadata: mapCommissionInfo(raw),
     trackingLink: firstString(raw, ['trackingLink', 'tracking_link']),
     rawPayload: raw,
     lastSyncedAt: new Date(),
@@ -247,6 +359,27 @@ export function isSafeHttpUrl(value: unknown): value is string {
     return url.protocol === 'http:' || url.protocol === 'https:';
   } catch {
     return false;
+  }
+}
+
+/**
+ * Pin a TakeAds tracking link to a monetization model. The resolver does not
+ * return a rate, and without `model` TakeAds silently chooses between CPA and
+ * CPC, so the admin's explicit choice must be written onto the link.
+ */
+export function applyCommissionModel(
+  trackingUrl: string,
+  model?: TakeadsCommissionModel | null,
+): string {
+  if (!model || model === 'auto' || !isSafeHttpUrl(trackingUrl)) {
+    return trackingUrl;
+  }
+  try {
+    const url = new URL(trackingUrl);
+    url.searchParams.set('model', model);
+    return url.toString();
+  } catch {
+    return trackingUrl;
   }
 }
 

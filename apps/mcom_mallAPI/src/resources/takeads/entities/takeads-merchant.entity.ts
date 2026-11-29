@@ -1,5 +1,6 @@
 import { Column, Entity, Index } from 'typeorm';
 import { AbstractBaseEntity } from '../../../database/entities/base.entity';
+import { MerchantCommissionInfo } from '../takeads.mapper';
 import { TakeadsMerchantStatus } from '../takeads.constants';
 
 /**
@@ -45,7 +46,7 @@ export class TakeadsMerchant extends AbstractBaseEntity {
   deeplinkAllowed: boolean;
 
   @Column({ type: 'jsonb', nullable: true })
-  commissionMetadata?: Record<string, unknown> | null;
+  commissionMetadata?: MerchantCommissionInfo | null;
 
   @Column({ type: 'varchar', length: 2048, nullable: true })
   trackingLink?: string | null;

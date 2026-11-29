@@ -18,7 +18,6 @@ import {
   TAKEADS_PUBLISHABLE_SQL,
 } from './takeads.constants';
 import { isSafeHttpUrl } from './takeads.mapper';
-import { penceToPounds } from './takeads.money';
 
 export interface TakeadsClickContext {
   source?: string;
@@ -442,12 +441,11 @@ export class TakeadsPublicService {
       merchantName: offer.merchantName ?? null,
       images: offer.images ?? null,
       offerType: offer.offerType,
+      promotionMethod: offer.promotionMethod ?? null,
       campaignLabel: offer.campaignLabel ?? null,
       placement: offer.placement,
       countryCode: offer.countryCode,
       currency: offer.currency,
-      // Stored as integer pence, returned as GBP pounds to the storefront.
-      price: penceToPounds(offer.price),
       visibility: offer.visibility,
       termsAndConditions: offer.termsAndConditions ?? null,
       startDate: offer.startDate ?? null,
@@ -455,9 +453,11 @@ export class TakeadsPublicService {
       isFeatured: offer.isFeatured,
       couponCode: couponCode ?? null,
       sourceLabel:
-        offer.offerType === 'coupon' || offer.offerType === 'deal'
-          ? 'Coupon / Deal'
-          : 'National Brand',
+        offer.promotionMethod === 'whole_merchant'
+          ? 'Whole Merchant'
+          : offer.offerType === 'coupon' || offer.offerType === 'deal'
+            ? 'Coupon / Deal'
+            : 'National Brand',
       affiliateDisclosure: TAKEADS_AFFILIATE_DISCLOSURE,
       external: true,
       created_at: offer.created_at,

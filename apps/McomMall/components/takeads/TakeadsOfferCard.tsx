@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { ArrowUpRight, BadgePercent, Loader2, ShieldCheck } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
-import { formatTakeadsPrice, getTakeadsClickUrl } from '@/service/takeads/hook';
+import { getTakeadsClickUrl } from '@/service/takeads/hook';
 import { PublicTakeadsOffer } from '@/service/takeads/types';
 import TakeadsDisclosure from './TakeadsDisclosure';
 
@@ -85,15 +85,6 @@ export default function TakeadsOfferCard({
           </p>
         )}
 
-        {(() => {
-          const price = formatTakeadsPrice(offer.price, offer.currency);
-          return price ? (
-            <p className="mt-2 text-base font-black text-emerald-700">
-              {price}
-            </p>
-          ) : null;
-        })()}
-
         {offer.couponCode && (
           <div className="mt-2 inline-flex w-fit items-center gap-1 rounded-lg border border-dashed border-sky-300 bg-sky-50 px-2 py-1">
             <span className="text-[10px] font-bold uppercase text-sky-600">
@@ -124,9 +115,11 @@ export default function TakeadsOfferCard({
               ) : (
                 <ArrowUpRight className="h-4 w-4" />
               )}
-              {offer.offerType === 'coupon' || offer.offerType === 'deal'
-                ? 'View deal'
-                : `Buy from ${offer.merchantName || 'merchant'}`}
+              {offer.promotionMethod === 'whole_merchant'
+                ? `Visit ${offer.merchantName || 'merchant'} website`
+                : offer.offerType === 'coupon' || offer.offerType === 'deal'
+                  ? 'View deal'
+                  : `Buy from ${offer.merchantName || 'merchant'}`}
             </button>
           ) : (
             <Link
@@ -135,9 +128,11 @@ export default function TakeadsOfferCard({
               rel="noopener noreferrer"
               className="flex w-full items-center justify-center gap-2 rounded-xl bg-sky-600 px-4 py-2.5 text-sm font-bold text-white transition-colors hover:bg-sky-700"
             >
-              {offer.offerType === 'coupon' || offer.offerType === 'deal'
-                ? 'View deal'
-                : `Buy from ${offer.merchantName || 'merchant'}`}
+              {offer.promotionMethod === 'whole_merchant'
+                ? `Visit ${offer.merchantName || 'merchant'} website`
+                : offer.offerType === 'coupon' || offer.offerType === 'deal'
+                  ? 'View deal'
+                  : `Buy from ${offer.merchantName || 'merchant'}`}
               <ArrowUpRight className="h-4 w-4" />
             </Link>
           )}
