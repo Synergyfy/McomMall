@@ -32,8 +32,7 @@ import {
   TAKEADS_VISIBILITIES,
   TakeadsVisibility,
 } from './takeads.constants';
-import { isSafeHttpUrl } from './takeads.mapper';
-import { penceToPounds, poundsToPence } from './takeads.money';
+import { applyCommissionModel, isSafeHttpUrl } from './takeads.mapper';
 import { TakeadsSyncService } from './takeads-sync.service';
 
 interface Page<T> {
@@ -67,9 +66,8 @@ export class TakeadsAdminService {
     private readonly planVariantRepository: Repository<PlanVariant>,
   ) {}
 
-  /** Admin responses always expose GBP pounds, never stored pence. */
   private toAdminOffer(offer: TakeadsOffer): TakeadsOffer {
-    return { ...offer, price: penceToPounds(offer.price) };
+    return offer;
   }
 
   private async findOfferEntity(id: string): Promise<TakeadsOffer> {
@@ -448,13 +446,14 @@ export class TakeadsAdminService {
     let startDate = dto.startDate ? new Date(dto.startDate) : undefined;
     let endDate = dto.endDate ? new Date(dto.endDate) : undefined;
     let termsAndConditions = dto.termsAndConditions;
+    let promotionMethod = dto.promotionMethod ?? null;
 
     if (dto.sourceType === 'product_url') {
       // Approving a merchant is what unlocks product creation under it. It
       // still does not publish anything: the new offer stays pending.
       if (!dto.externalMerchantId) {
         throw new BadRequestException(
-          'Select an approved merchant before adding an affiliate product.',
+          'Select an approved merchant before adding an affiliate offer.',
         );
       }
       const merchant = await this.merchantRepository.findOne({
@@ -462,21 +461,36 @@ export class TakeadsAdminService {
       });
       if (!merchant || merchant.mcomStatus !== 'accepted') {
         throw new BadRequestException(
-          'Only an approved merchant can provide affiliate products.',
+          'Only an approved merchant can provide affiliate offers.',
         );
       }
       if (!merchant.isActive) {
         throw new BadRequestException(
-          'This merchant is inactive upstream and cannot provide products.',
+          'This merchant is inactive upstream and cannot provide offers.',
         );
       }
+
+      promotionMethod = promotionMethod ?? 'specific_destination';
+      if (
+        promotionMethod === 'whole_merchant' &&
+        !destinationUrl &&
+        merchant.defaultDomain
+      ) {
+        destinationUrl = `https://${merchant.defaultDomain.replace(/^https?:\/\//, '')}`;
+      }
+
       if (!dto.resolvedTrackingUrl || !dto.subId) {
         throw new BadRequestException(
-          'Resolve the affiliate link before creating a product offer.',
+          promotionMethod === 'whole_merchant'
+            ? 'Resolve the merchant affiliate link before creating a whole-merchant offer.'
+            : 'Resolve the affiliate link before creating a product offer.',
         );
       }
       externalMerchantId = merchant.externalMerchantId;
       merchantName = merchantName || merchant.name;
+      if (promotionMethod === 'whole_merchant') {
+        title = title || merchant.name;
+      }
     }
 
     if (dto.sourceType === 'coupon') {
@@ -545,12 +559,20 @@ export class TakeadsAdminService {
       throw new BadRequestException('A display title is required.');
     }
 
+    const commissionModel = dto.commissionModel ?? 'auto';
+    if (resolvedTrackingUrl) {
+      resolvedTrackingUrl = applyCommissionModel(
+        resolvedTrackingUrl,
+        commissionModel,
+      );
+    }
+
     const subId = dto.subId || (await this.syncService.generateSubId(dto.placement));
     const audience = await this.resolveAudience(dto);
-    const pricePence = poundsToPence(dto.price);
 
     const offer = this.offerRepository.create({
       sourceType: dto.sourceType,
+      promotionMethod,
       externalMerchantId: externalMerchantId ?? null,
       externalCouponId: dto.externalCouponId ?? null,
       externalProgramId: dto.externalProgramId ?? null,
@@ -558,6 +580,7 @@ export class TakeadsAdminService {
       destinationUrl,
       resolvedTrackingUrl: resolvedTrackingUrl ?? null,
       linkResolvedAt: resolvedTrackingUrl ? new Date() : null,
+      lastLinkValidatedAt: resolvedTrackingUrl ? new Date() : null,
       subId,
       title,
       shortDescription: shortDescription ?? null,
@@ -569,7 +592,7 @@ export class TakeadsAdminService {
       mcomSubCategoryId: dto.mcomSubCategoryId ?? null,
       countryCode: dto.countryCode || process.env.TAKEADS_DEFAULT_COUNTRY || 'GB',
       currency: dto.currency || 'GBP',
-      price: pricePence,
+      commissionModel,
       visibility: audience.visibility,
       allowedPlanVariantIds: audience.allowedPlanVariantIds,
       offerType: offerType || 'product',
@@ -606,6 +629,8 @@ export class TakeadsAdminService {
       'mcomSubCategoryId',
       'countryCode',
       'currency',
+      'commissionModel',
+      'promotionMethod',
       'offerType',
       'campaignLabel',
       'placement',
@@ -628,8 +653,11 @@ export class TakeadsAdminService {
     if (dto.endDate !== undefined) {
       offer.endDate = dto.endDate ? new Date(dto.endDate) : null;
     }
-    if (dto.price !== undefined) {
-      offer.price = poundsToPence(dto.price);
+    if (dto.commissionModel !== undefined && offer.resolvedTrackingUrl) {
+      offer.resolvedTrackingUrl = applyCommissionModel(
+        offer.resolvedTrackingUrl,
+        dto.commissionModel,
+      );
     }
     if (
       dto.visibility !== undefined ||
@@ -863,12 +891,13 @@ export class TakeadsAdminService {
       images: offer.images ?? null,
       imageSource: offer.imageSource ?? null,
       offerType: offer.offerType,
+      promotionMethod: offer.promotionMethod ?? null,
       campaignLabel: offer.campaignLabel ?? null,
       placement: offer.placement,
       mcomCategoryId: offer.mcomCategoryId ?? null,
       countryCode: offer.countryCode,
       currency: offer.currency,
-      price: penceToPounds(offer.price),
+      commissionModel: offer.commissionModel,
       visibility: offer.visibility,
       allowedPlanVariantIds: offer.allowedPlanVariantIds ?? [],
       termsAndConditions: offer.termsAndConditions ?? null,
@@ -879,9 +908,13 @@ export class TakeadsAdminService {
       approvalStatus: offer.approvalStatus,
       publicationStatus: offer.publicationStatus,
       linkResolved: Boolean(offer.resolvedTrackingUrl),
-      sourceLabel: offer.offerType === 'coupon' || offer.offerType === 'deal'
-        ? 'Coupon / Deal'
-        : 'National Brand',
+      lastLinkValidatedAt: offer.lastLinkValidatedAt ?? offer.linkResolvedAt ?? null,
+      sourceLabel:
+        offer.promotionMethod === 'whole_merchant'
+          ? 'Whole Merchant'
+          : offer.offerType === 'coupon' || offer.offerType === 'deal'
+            ? 'Coupon / Deal'
+            : 'National Brand',
       affiliateDisclosure: TAKEADS_AFFILIATE_DISCLOSURE,
     };
   }

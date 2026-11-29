@@ -10,19 +10,6 @@ import {
 const cleanBase = () =>
   baseURL.endsWith('/') ? baseURL.slice(0, -1) : baseURL;
 
-/** Format a source-supplied price without inventing a currency. */
-export function formatTakeadsPrice(price?: number | null, currency?: string) {
-  if (price == null) return null;
-  try {
-    return new Intl.NumberFormat(undefined, {
-      style: 'currency',
-      currency: currency || 'GBP',
-    }).format(price);
-  } catch {
-    return `${currency || ''} ${price.toFixed(2)}`.trim();
-  }
-}
-
 /** Public click-through URL: records a click, then redirects to TakeAds. */
 export function getTakeadsClickUrl(
   offerId: string,

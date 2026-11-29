@@ -7,9 +7,6 @@ import {
   LayoutGrid,
   List as ListIcon,
   Search,
-  Loader2,
-  ChevronLeft,
-  ChevronRight,
   Tag,
   Gift,
   Ticket,
@@ -19,8 +16,8 @@ import {
   ArrowRight,
   Store,
   BadgePercent,
+  Filter,
 } from 'lucide-react';
-import { motion, AnimatePresence } from 'framer-motion';
 import MarketplaceSidebar, {
   MarketplaceFiltersState,
 } from '@/components/marketplace/MarketplaceSidebar';
@@ -43,6 +40,14 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Button } from '@/components/ui/button';
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetFooter,
+  SheetHeader,
+  SheetTitle,
+} from '@/components/ui/sheet';
 import { useGetMarketplacePublic } from '@/service/marketplace/hook';
 import {
   ResolveLocationParams,
@@ -111,6 +116,22 @@ const LISTING_TYPES: ListingType[] = [
   'coupons',
   'promotional',
   'affiliate',
+];
+
+const MARKETPLACE_CATEGORIES: {
+  key: ListingType;
+  label: string;
+  icon: typeof LayoutDashboard;
+}[] = [
+  { key: 'all', label: 'All', icon: LayoutDashboard },
+  { key: 'products', label: 'Products', icon: ShoppingBag },
+  { key: 'services', label: 'Services', icon: Briefcase },
+  { key: 'businesses', label: 'Businesses', icon: Store },
+  { key: 'vouchers', label: 'Vouchers', icon: Ticket },
+  { key: 'gift-cards', label: 'Gift Cards', icon: Gift },
+  { key: 'coupons', label: 'Coupons', icon: Tag },
+  { key: 'promotional', label: 'MCOM Offers', icon: BadgePercent },
+  { key: 'affiliate', label: 'Affiliate', icon: BadgePercent },
 ];
 
 const MARKETPLACE_QUERY_KEYS = [
@@ -201,9 +222,9 @@ export default function MarketplaceClient({
   initialSearch = '',
   initialQueryParams = {},
 }: MarketplaceClientProps) {
-  const [activeSlide, setActiveSlide] = useState(0);
   const [activeSidebarSlide, setActiveSidebarSlide] = useState(0);
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
   const [listingType, setListingType] = useState<ListingType>(() => {
     const [type] = getQueryValues(initialQueryParams, 'type');
     return LISTING_TYPES.includes(type as ListingType)
@@ -471,7 +492,6 @@ export default function MarketplaceClient({
       initialData: activeScope ? undefined : initialPublicData,
     });
 
-  const heroSlides = useMemo(() => publicData?.heroSlides || [], [publicData]);
   const sidebarBanners = useMemo(
     () => publicData?.sidebarBanners || [],
     [publicData],
@@ -841,30 +861,12 @@ export default function MarketplaceClient({
   ];
 
   useEffect(() => {
-    if (heroSlides.length === 0) return;
-    const timer = setInterval(() => {
-      setActiveSlide((prev) => (prev + 1) % heroSlides.length);
-    }, 8000);
-    return () => clearInterval(timer);
-  }, [heroSlides.length]);
-
-  useEffect(() => {
     if (sidebarSlides.length <= 1) return;
     const timer = setInterval(() => {
       setActiveSidebarSlide((prev) => (prev + 1) % sidebarSlides.length);
     }, 5000);
     return () => clearInterval(timer);
   }, [sidebarSlides.length]);
-
-  const handlePrevSlide = () => {
-    setActiveSlide(
-      (prev) => (prev - 1 + heroSlides.length) % heroSlides.length,
-    );
-  };
-
-  const handleNextSlide = () => {
-    setActiveSlide((prev) => (prev + 1) % heroSlides.length);
-  };
 
   const handleFilterChange = (newFilters: MarketplaceFiltersState) => {
     setFilters(newFilters);
@@ -1232,118 +1234,6 @@ export default function MarketplaceClient({
   return (
     <div className="relative min-h-screen w-full bg-[#f1f1f2] text-gray-900 selection:bg-orange-500 selection:text-white font-sans pt-20 pb-12">
       <div className="container relative z-10 mx-auto px-4">
-        {/* 1. Hero Section */}
-        {isPublicDataLoading && !publicData ? (
-          <div className="h-[400px] w-full flex items-center justify-center bg-transparent rounded-2xl mb-12">
-            <Loader2 className="h-8 w-8 animate-spin text-primary" />
-          </div>
-        ) : (
-          <div className="mb-4 w-full">
-            <div className="relative w-full h-[220px] md:h-[340px] rounded-2xl overflow-hidden shadow-lg group bg-gray-900">
-              {heroSlides.length > 0 ? (
-                <>
-                  <AnimatePresence mode="wait">
-                    <motion.div
-                      key={activeSlide}
-                      initial={{ opacity: 0, scale: 1.05 }}
-                      animate={{ opacity: 1, scale: 1 }}
-                      exit={{ opacity: 0 }}
-                      transition={{ duration: 0.8 }}
-                      className="absolute inset-0"
-                    >
-                      <div className="w-full h-full relative">
-                        {heroSlides[activeSlide].imageUrl && (
-                          <img
-                            src={heroSlides[activeSlide].imageUrl}
-                            alt={heroSlides[activeSlide].title || 'Hero slide'}
-                            className="absolute inset-0 h-full w-full object-cover"
-                          />
-                        )}
-                        <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/20 to-transparent flex flex-col justify-end p-6 md:p-10">
-                          <motion.h2
-                            initial={{ y: 20, opacity: 0 }}
-                            animate={{ y: 0, opacity: 1 }}
-                            className="text-2xl md:text-4xl font-black text-white mb-2 tracking-tight drop-shadow-lg"
-                          >
-                            {heroSlides[activeSlide].title}
-                          </motion.h2>
-                          <motion.p
-                            initial={{ y: 20, opacity: 0 }}
-                            animate={{ y: 0, opacity: 1 }}
-                            transition={{ delay: 0.1 }}
-                            className="text-sm md:text-lg text-gray-300 font-medium max-w-xl"
-                          >
-                            {heroSlides[activeSlide].subTitle}
-                          </motion.p>
-                          {heroSlides[activeSlide].link ? (
-                            <motion.div
-                              initial={{ y: 20, opacity: 0 }}
-                              animate={{ y: 0, opacity: 1 }}
-                              transition={{ delay: 0.2 }}
-                            >
-                              <Button
-                                className="mt-4 w-fit bg-orange-500 text-white hover:bg-orange-600 rounded-full px-6 py-3 text-sm font-bold shadow-lg shadow-orange-500/25 transition-all hover:scale-105"
-                                asChild
-                              >
-                                <Link
-                                  href={heroSlides[activeSlide].link || '#'}
-                                >
-                                  {heroSlides[activeSlide].buttonText ||
-                                    'Shop Now'}{' '}
-                                  <ArrowRight className="ml-2 w-5 h-5" />
-                                </Link>
-                              </Button>
-                            </motion.div>
-                          ) : null}
-                        </div>
-                      </div>
-                    </motion.div>
-                  </AnimatePresence>
-                  <button
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handlePrevSlide();
-                    }}
-                    className="absolute left-4 top-1/2 -translate-y-1/2 z-20 bg-black/40 hover:bg-black/60 text-white p-2.5 rounded-full backdrop-blur-sm transition-all opacity-0 group-hover:opacity-100"
-                  >
-                    <ChevronLeft className="h-5 w-5" />
-                  </button>
-                  <button
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handleNextSlide();
-                    }}
-                    className="absolute right-4 top-1/2 -translate-y-1/2 z-20 bg-black/40 hover:bg-black/60 text-white p-2.5 rounded-full backdrop-blur-sm transition-all opacity-0 group-hover:opacity-100"
-                  >
-                    <ChevronRight className="h-5 w-5" />
-                  </button>
-                  {/* Slide Indicators */}
-                  <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2">
-                    {heroSlides.map((_, i) => (
-                      <button
-                        key={i}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setActiveSlide(i);
-                        }}
-                        className={`transition-all duration-300 rounded-full ${
-                          i === activeSlide
-                            ? 'w-8 h-2.5 bg-orange-500'
-                            : 'w-2.5 h-2.5 bg-white/50 hover:bg-white/80'
-                        }`}
-                      />
-                    ))}
-                  </div>
-                </>
-              ) : (
-                <div className="flex items-center justify-center h-full text-gray-400">
-                  No active slides
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-
         {/* Search & Category Navigation */}
         <div className="mt-6 mb-4">
           <div className="relative max-w-2xl mx-auto mb-5">
@@ -1356,35 +1246,132 @@ export default function MarketplaceClient({
             />
           </div>
 
-          <div className="flex items-center gap-2 overflow-x-auto pb-2 scrollbar-hide justify-center flex-wrap">
-            {[
-              { key: 'all', label: 'All', icon: LayoutDashboard },
-              { key: 'products', label: 'Products', icon: ShoppingBag },
-              { key: 'services', label: 'Services', icon: Briefcase },
-              { key: 'businesses', label: 'Businesses', icon: Store },
-              { key: 'vouchers', label: 'Vouchers', icon: Ticket },
-              { key: 'gift-cards', label: 'Gift Cards', icon: Gift },
-              { key: 'coupons', label: 'Coupons', icon: Tag },
-              { key: 'promotional', label: 'MCOM Offers', icon: BadgePercent },
-              { key: 'affiliate', label: 'Affiliate', icon: BadgePercent },
-            ].map(({ key, label, icon: Icon }) => (
+          <div className="mb-4 flex justify-end md:hidden">
+            <Button
+              type="button"
+              variant="outline"
+              aria-label="Open marketplace filters"
+              onClick={() => setMobileFiltersOpen(true)}
+              className="h-10 w-auto justify-center rounded-full border-gray-200 bg-white px-4 font-semibold shadow-sm"
+            >
+              <Filter className="h-4 w-4 text-orange-500" />
+              Filters
+              {(listingType !== 'all' || activeScope) && (
+                <span className="ml-1 rounded-full bg-orange-100 px-2 py-0.5 text-xs text-orange-700">
+                  {[listingType !== 'all', Boolean(activeScope)].filter(Boolean).length}
+                </span>
+              )}
+            </Button>
+
+            <Sheet open={mobileFiltersOpen} onOpenChange={setMobileFiltersOpen}>
+              <SheetContent
+                side="bottom"
+                className="max-h-[85dvh] gap-0 overflow-hidden rounded-t-2xl border-x-0 pb-[env(safe-area-inset-bottom)]"
+              >
+                <div className="min-h-0 flex-1 overflow-y-auto">
+                  <SheetHeader className="pr-12 text-left">
+                    <SheetTitle>Filter marketplace</SheetTitle>
+                    <SheetDescription>
+                      Choose a category and location to narrow your results.
+                    </SheetDescription>
+                  </SheetHeader>
+
+                  <div className="space-y-5 px-4 pb-4">
+                    <section aria-labelledby="marketplace-category-heading">
+                      <h3
+                        id="marketplace-category-heading"
+                        className="mb-2 text-sm font-semibold text-gray-900"
+                      >
+                        Category
+                      </h3>
+                      <Select
+                        value={listingType}
+                        onValueChange={(value) => {
+                          const category = MARKETPLACE_CATEGORIES.find(
+                            (option) => option.key === value,
+                          );
+                          if (category) setListingType(category.key);
+                        }}
+                      >
+                        <SelectTrigger className="h-12 w-full rounded-xl border-gray-200 bg-white">
+                          <SelectValue placeholder="Choose a category" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {MARKETPLACE_CATEGORIES.map(({ key, label }) => (
+                            <SelectItem key={key} value={key}>
+                              {label}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </section>
+
+                    <section aria-labelledby="marketplace-location-heading">
+                      <h3
+                        id="marketplace-location-heading"
+                        className="mb-2 text-sm font-semibold text-gray-900"
+                      >
+                        Location
+                      </h3>
+                      <MarketplaceLocationPicker
+                        selection={locationSelection}
+                        resolved={resolvedLocation}
+                        isResolving={isResolvingLocation}
+                        onSelect={handleLocationSelect}
+                        onUseMyLocation={handleUseMyLocation}
+                      />
+                    </section>
+                  </div>
+                </div>
+
+                <SheetFooter className="flex-row justify-between border-t border-gray-100 bg-white px-4 py-3">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    disabled={listingType === 'all' && !activeScope}
+                    onClick={() => {
+                      setListingType('all');
+                      handleLocationSelect({
+                        level: 'all',
+                        name: 'All locations',
+                      });
+                    }}
+                  >
+                    Clear filters
+                  </Button>
+                  <Button
+                    type="button"
+                    onClick={() => setMobileFiltersOpen(false)}
+                    className="bg-orange-500 text-white hover:bg-orange-600"
+                  >
+                    Show results
+                  </Button>
+                </SheetFooter>
+              </SheetContent>
+            </Sheet>
+          </div>
+
+          <div className="hidden md:flex md:flex-wrap md:items-center md:justify-center md:gap-2 md:pb-2">
+            {MARKETPLACE_CATEGORIES.map(({ key, label, icon: Icon }) => (
               <button
                 key={key}
-                onClick={() => setListingType(key as ListingType)}
-                className={`flex items-center gap-2 px-5 py-2.5 rounded-full text-sm font-semibold transition-all whitespace-nowrap ${
+                type="button"
+                aria-pressed={listingType === key}
+                onClick={() => setListingType(key)}
+                className={`flex min-h-11 items-center justify-center gap-2 whitespace-nowrap rounded-full px-5 py-2.5 text-sm font-semibold transition-all ${
                   listingType === key
                     ? 'bg-orange-500 text-white shadow-md shadow-orange-500/25'
-                    : 'bg-white text-gray-600 hover:bg-gray-100 border border-gray-200'
+                    : 'border border-gray-200 bg-white text-gray-600 hover:bg-gray-100'
                 }`}
               >
-                <Icon className="w-4 h-4" />
+                <Icon className="h-4 w-4 shrink-0" />
                 {label}
               </button>
             ))}
           </div>
 
           {/* Location filter — sits with the type filters, like Amazon/Jumia */}
-          <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+          <div className="mt-4 hidden flex-wrap items-center justify-center gap-2 md:flex">
             <MarketplaceLocationPicker
               selection={locationSelection}
               resolved={resolvedLocation}
@@ -1406,28 +1393,6 @@ export default function MarketplaceClient({
                 Clear location
               </button>
             )}
-          </div>
-        </div>
-
-        {/* Trust Strip */}
-        <div className="flex items-center justify-center gap-6 md:gap-10 py-3 mb-6 text-sm text-gray-500 bg-white rounded-xl px-4 shadow-sm border border-gray-100">
-          <div className="flex items-center gap-2">
-            <span className="text-base">🚚</span>
-            <span className="font-medium hidden sm:inline">Free Delivery</span>
-          </div>
-          <div className="hidden sm:flex items-center gap-2">
-            <span className="text-base">🛡️</span>
-            <span className="font-medium">Buyer Protection</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <span className="text-base">⭐</span>
-            <span className="font-medium hidden sm:inline">
-              Quality Assured
-            </span>
-          </div>
-          <div className="hidden md:flex items-center gap-2">
-            <span className="text-base">↩️</span>
-            <span className="font-medium">Easy Returns</span>
           </div>
         </div>
 

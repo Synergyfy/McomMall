@@ -15,8 +15,10 @@ import {
   Min,
 } from 'class-validator';
 import {
+  TAKEADS_COMMISSION_MODELS,
   TAKEADS_CURRENCIES,
   TAKEADS_OFFER_TYPES,
+  TAKEADS_PROMOTION_METHODS,
   TAKEADS_SOURCE_TYPES,
   TAKEADS_VISIBILITIES,
 } from '../takeads.constants';
@@ -24,6 +26,10 @@ import {
 export class CreateTakeadsOfferDto {
   @IsIn(TAKEADS_SOURCE_TYPES)
   sourceType: (typeof TAKEADS_SOURCE_TYPES)[number];
+
+  @IsOptional()
+  @IsIn(TAKEADS_PROMOTION_METHODS)
+  promotionMethod?: (typeof TAKEADS_PROMOTION_METHODS)[number];
 
   @IsOptional()
   @IsString()
@@ -56,13 +62,6 @@ export class CreateTakeadsOfferDto {
   @IsString()
   @Matches(/^[A-Za-z0-9_-]{1,30}$/)
   subId?: string;
-
-  /** Admin-entered GBP pounds; converted to integer pence before storage. */
-  @IsOptional()
-  @Type(() => Number)
-  @IsNumber({ maxDecimalPlaces: 2 })
-  @Min(0)
-  price?: number | null;
 
   @IsOptional()
   @IsIn(TAKEADS_VISIBILITIES)
@@ -111,10 +110,15 @@ export class CreateTakeadsOfferDto {
   @IsString()
   countryCode?: string;
 
-  /** MCOM currently publishes TakeAds prices in GBP only. */
+  /** MCOM currently publishes TakeAds offers in GBP only. */
   @IsOptional()
   @IsIn(TAKEADS_CURRENCIES)
   currency?: (typeof TAKEADS_CURRENCIES)[number];
+
+  /** Pin the monetization model; `auto` lets TakeAds choose. */
+  @IsOptional()
+  @IsIn(TAKEADS_COMMISSION_MODELS)
+  commissionModel?: (typeof TAKEADS_COMMISSION_MODELS)[number];
 
   @IsOptional()
   @IsIn(TAKEADS_OFFER_TYPES)
@@ -191,17 +195,15 @@ export class UpdateTakeadsOfferDto {
   @IsString()
   countryCode?: string;
 
-  /** MCOM currently publishes TakeAds prices in GBP only. */
+  /** MCOM currently publishes TakeAds offers in GBP only. */
   @IsOptional()
   @IsIn(TAKEADS_CURRENCIES)
   currency?: (typeof TAKEADS_CURRENCIES)[number];
 
-  /** Admin-entered GBP pounds; converted to integer pence before storage. */
+  /** Pin the monetization model; `auto` lets TakeAds choose. */
   @IsOptional()
-  @Type(() => Number)
-  @IsNumber({ maxDecimalPlaces: 2 })
-  @Min(0)
-  price?: number | null;
+  @IsIn(TAKEADS_COMMISSION_MODELS)
+  commissionModel?: (typeof TAKEADS_COMMISSION_MODELS)[number];
 
   @IsOptional()
   @IsIn(TAKEADS_VISIBILITIES)
@@ -211,6 +213,10 @@ export class UpdateTakeadsOfferDto {
   @IsArray()
   @IsUUID('4', { each: true })
   allowedPlanVariantIds?: string[];
+
+  @IsOptional()
+  @IsIn(TAKEADS_PROMOTION_METHODS)
+  promotionMethod?: (typeof TAKEADS_PROMOTION_METHODS)[number];
 
   @IsOptional()
   @IsIn(TAKEADS_OFFER_TYPES)
@@ -335,6 +341,11 @@ export class ResolveTakeadsLinkDto {
   @IsOptional()
   @IsString()
   externalProgramId?: string;
+
+  /** Pin the generated tracking link to CPA, CPC, or let TakeAds choose. */
+  @IsOptional()
+  @IsIn(TAKEADS_COMMISSION_MODELS)
+  commissionModel?: (typeof TAKEADS_COMMISSION_MODELS)[number];
 }
 
 /**

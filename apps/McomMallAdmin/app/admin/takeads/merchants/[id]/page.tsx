@@ -1,19 +1,20 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
+import { useQuery } from '@tanstack/react-query';
 import {
   ArrowLeft,
   Check,
   ExternalLink,
   Loader2,
   PackagePlus,
+  Store,
   X,
 } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
@@ -30,6 +31,17 @@ import {
   useReviewTakeadsMerchant,
 } from '@/service/takeads/hook';
 import { TakeadsMerchantStatus } from '@/service/takeads/types';
+import {
+  fetchCategories,
+  fetchSectors,
+  fetchSubcategories,
+} from '@/app/admin/content/api';
+import { Category, Sector, Subcategory } from '@/app/admin/types';
+import MerchantEarnings from '@/app/admin/takeads/components/MerchantEarnings';
+import {
+  TaxonomyCombobox,
+  taxonomyValue,
+} from '@/app/admin/takeads/components/TaxonomyCombobox';
 
 const statusStyles: Record<TakeadsMerchantStatus, string> = {
   not_reviewed: 'border-amber-200 bg-amber-50 text-amber-700',
@@ -57,6 +69,76 @@ export default function TakeadsMerchantDetailPage() {
     setSubCategoryId(merchant.mcomSubCategoryId ?? '');
     setReviewNote(merchant.reviewNote ?? '');
   }, [merchant]);
+
+  const { data: sectors = [], isLoading: sectorsLoading } = useQuery({
+    queryKey: ['takeads-merchant-taxonomy-sectors'],
+    queryFn: fetchSectors,
+  });
+  const { data: categories = [], isLoading: categoriesLoading } = useQuery({
+    queryKey: ['takeads-merchant-taxonomy-categories'],
+    queryFn: fetchCategories,
+  });
+
+  const selectedSector = sectors.find(
+    (sector: Sector) => taxonomyValue(sector) === sectorId,
+  );
+  const sectorCategories = useMemo(
+    () =>
+      selectedSector
+        ? categories.filter(
+            (category: Category) => category.sectorId === selectedSector.id,
+          )
+        : categories,
+    [categories, selectedSector],
+  );
+  const selectedCategory = sectorCategories.find(
+    (category: Category) => taxonomyValue(category) === categoryId,
+  );
+  const { data: subcategories = [], isLoading: subcategoriesLoading } = useQuery(
+    {
+      queryKey: ['takeads-merchant-taxonomy-subcategories', selectedCategory?.id],
+      queryFn: () => fetchSubcategories(selectedCategory!.id),
+      enabled: !!selectedCategory?.id,
+    },
+  );
+
+  const sectorOptions = useMemo(
+    () =>
+      sectors.map((sector: Sector) => ({
+        value: taxonomyValue(sector),
+        label: sector.name,
+        searchText: `${sector.name} ${sector.centralId ?? ''} ${sector.centralSlug ?? ''}`,
+      })),
+    [sectors],
+  );
+  const categoryOptions = useMemo(
+    () =>
+      sectorCategories.map((category: Category) => ({
+        value: taxonomyValue(category),
+        label: category.name,
+        searchText: `${category.name} ${category.sectorName} ${category.centralId ?? ''} ${category.centralSlug ?? ''}`,
+      })),
+    [sectorCategories],
+  );
+  const subcategoryOptions = useMemo(
+    () =>
+      subcategories.map((subcategory: Subcategory) => ({
+        value: taxonomyValue(subcategory),
+        label: subcategory.name,
+        searchText: `${subcategory.name} ${subcategory.categoryName} ${subcategory.centralId ?? ''} ${subcategory.centralSlug ?? ''}`,
+      })),
+    [subcategories],
+  );
+
+  const selectSector = (value: string) => {
+    setSectorId(value);
+    setCategoryId('');
+    setSubCategoryId('');
+  };
+  const selectCategory = (value: string) => {
+    setCategoryId(value);
+    setSubCategoryId('');
+  };
 
   if (isLoading) {
     return (
@@ -86,15 +168,6 @@ export default function TakeadsMerchantDetailPage() {
         reviewNote: reviewNote || undefined,
       },
     });
-
-  const commission = (() => {
-    if (!merchant.commissionMetadata) return '—';
-    try {
-      return JSON.stringify(merchant.commissionMetadata, null, 2);
-    } catch {
-      return String(merchant.commissionMetadata);
-    }
-  })();
 
   return (
     <div className="space-y-6">
@@ -132,16 +205,28 @@ export default function TakeadsMerchantDetailPage() {
         </div>
         <div className="flex flex-wrap gap-2">
           {merchant.mcomStatus === 'accepted' ? (
-            <Button asChild>
-              <Link
-                href={`/admin/takeads/offers/new?merchantId=${encodeURIComponent(
-                  merchant.externalMerchantId,
-                )}`}
-              >
-                <PackagePlus className="mr-2 h-4 w-4" />
-                Add affiliate product
-              </Link>
-            </Button>
+            <>
+              <Button asChild>
+                <Link
+                  href={`/admin/takeads/offers/new?merchantId=${encodeURIComponent(
+                    merchant.externalMerchantId,
+                  )}&promotionMethod=whole_merchant`}
+                >
+                  <Store className="mr-2 h-4 w-4" />
+                  Promote whole merchant
+                </Link>
+              </Button>
+              <Button variant="outline" asChild>
+                <Link
+                  href={`/admin/takeads/offers/new?merchantId=${encodeURIComponent(
+                    merchant.externalMerchantId,
+                  )}&promotionMethod=specific_destination`}
+                >
+                  <PackagePlus className="mr-2 h-4 w-4" />
+                  Add specific destination
+                </Link>
+              </Button>
+            </>
           ) : (
             <Button
               onClick={() => reviewAs('accepted')}
@@ -222,14 +307,16 @@ export default function TakeadsMerchantDetailPage() {
                   {merchant.domains?.join(', ') || merchant.defaultDomain || '—'}
                 </p>
               </div>
-              <div className="space-y-1">
-                <p className="text-xs font-semibold uppercase text-slate-400">
-                  Commission metadata
-                </p>
-                <pre className="max-h-48 overflow-auto rounded-lg bg-slate-50 p-3 text-xs text-slate-700">
-                  {commission}
-                </pre>
-              </div>
+              <MerchantEarnings
+                commission={merchant.commissionMetadata}
+                currency={merchant.currencyCode}
+                preferredCountry={
+                  merchant.countryCodes?.find((code) => code === 'GB') ??
+                  merchant.countryCodes?.[0] ??
+                  'GB'
+                }
+                title="TakeAds earnings data"
+              />
               <div className="space-y-1">
                 <p className="text-xs font-semibold uppercase text-slate-400">
                   Upstream tracking link
@@ -256,27 +343,49 @@ export default function TakeadsMerchantDetailPage() {
               <CardTitle className="text-base">MCOM categorisation</CardTitle>
             </CardHeader>
             <CardContent className="grid gap-4 sm:grid-cols-3">
-              <div className="space-y-2">
-                <Label>Sector ID</Label>
-                <Input
-                  value={sectorId}
-                  onChange={(event) => setSectorId(event.target.value)}
-                />
-              </div>
-              <div className="space-y-2">
-                <Label>Category ID</Label>
-                <Input
-                  value={categoryId}
-                  onChange={(event) => setCategoryId(event.target.value)}
-                />
-              </div>
-              <div className="space-y-2">
-                <Label>Subcategory ID</Label>
-                <Input
-                  value={subCategoryId}
-                  onChange={(event) => setSubCategoryId(event.target.value)}
-                />
-              </div>
+              <TaxonomyCombobox
+                label="Sector"
+                hint="Central Hub sector. Type to search. Changing it clears the category and subcategory."
+                value={sectorId || undefined}
+                options={sectorOptions}
+                placeholder={
+                  sectorsLoading ? 'Loading sectors…' : 'Select sector'
+                }
+                loading={sectorsLoading}
+                onChange={selectSector}
+              />
+              <TaxonomyCombobox
+                label="Category"
+                hint="Central Hub category filtered by the selected sector. Type to search; changing it clears the subcategory."
+                value={categoryId || undefined}
+                options={categoryOptions}
+                placeholder={
+                  !sectorId
+                    ? 'Select a sector first'
+                    : categoriesLoading
+                      ? 'Loading categories…'
+                      : 'Select category'
+                }
+                loading={categoriesLoading}
+                disabled={!sectorId}
+                onChange={selectCategory}
+              />
+              <TaxonomyCombobox
+                label="Subcategory"
+                hint="Central Hub subcategory filtered by the selected category. Type to search by name, ID or slug."
+                value={subCategoryId || undefined}
+                options={subcategoryOptions}
+                placeholder={
+                  !categoryId
+                    ? 'Select a category first'
+                    : subcategoriesLoading
+                      ? 'Loading subcategories…'
+                      : 'Select subcategory'
+                }
+                loading={subcategoriesLoading}
+                disabled={!categoryId}
+                onChange={setSubCategoryId}
+              />
               <div className="space-y-2 sm:col-span-3">
                 <Label>Review note</Label>
                 <Textarea

@@ -16,6 +16,7 @@ import {
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+import TakeadsHowItWorksDialog from './components/TakeadsHowItWorksDialog';
 import {
   Table,
   TableBody,
@@ -131,6 +132,7 @@ export default function TakeadsOverviewPage() {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
+          <TakeadsHowItWorksDialog />
           <Button
             variant="outline"
             onClick={() => sync.mutate('merchants')}

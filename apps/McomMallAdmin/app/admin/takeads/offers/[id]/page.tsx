@@ -37,7 +37,9 @@ import {
   useUpdateTakeadsOffer,
 } from '@/service/takeads/hook';
 import {
+  TakeadsCommissionModel,
   TakeadsOfferType,
+  TakeadsPromotionMethod,
   TakeadsVisibility,
   UpdateTakeadsOfferPayload,
 } from '@/service/takeads/types';
@@ -67,11 +69,12 @@ export default function TakeadsOfferDetailPage() {
       mcomCategoryId: offer.mcomCategoryId ?? '',
       mcomSubCategoryId: offer.mcomSubCategoryId ?? '',
       offerType: offer.offerType,
+      promotionMethod: offer.promotionMethod ?? undefined,
       campaignLabel: offer.campaignLabel ?? '',
       termsAndConditions: offer.termsAndConditions ?? '',
       countryCode: offer.countryCode,
       currency: 'GBP',
-      price: offer.price ?? undefined,
+      commissionModel: offer.commissionModel ?? 'auto',
       visibility: offer.visibility ?? 'public',
       allowedPlanVariantIds: offer.allowedPlanVariantIds ?? [],
       isFeatured: offer.isFeatured,
@@ -287,6 +290,27 @@ export default function TakeadsOfferDetailPage() {
               </div>
               <div className="grid gap-4 sm:grid-cols-2">
                 <div className="space-y-2">
+                  <Label>Promotion method</Label>
+                  <Select
+                    value={form.promotionMethod ?? 'specific_destination'}
+                    onValueChange={(value) =>
+                      set('promotionMethod', value as TakeadsPromotionMethod)
+                    }
+                  >
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="specific_destination">
+                        Specific destination
+                      </SelectItem>
+                      <SelectItem value="whole_merchant">
+                        Whole merchant
+                      </SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-2">
                   <Label>Offer type</Label>
                   <Select
                     value={form.offerType ?? 'product'}
@@ -350,23 +374,27 @@ export default function TakeadsOfferDetailPage() {
                   <Input value="GBP" disabled readOnly />
                 </div>
                 <div className="space-y-2">
-                  <Label>Price (GBP, source-authorised)</Label>
-                  <Input
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={form.price ?? ''}
-                    onChange={(event) =>
-                      set(
-                        'price',
-                        event.target.value
-                          ? Number(event.target.value)
-                          : undefined,
-                      )
+                  <Label>Earning model</Label>
+                  <Select
+                    value={form.commissionModel ?? 'auto'}
+                    onValueChange={(value) =>
+                      set('commissionModel', value as TakeadsCommissionModel)
                     }
-                  />
+                  >
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="auto">Auto — TakeAds chooses</SelectItem>
+                      <SelectItem value="CPA">
+                        CPA — commission per action
+                      </SelectItem>
+                      <SelectItem value="CPC">CPC — paid per click</SelectItem>
+                    </SelectContent>
+                  </Select>
                   <p className="text-xs text-slate-500">
-                    Enter pounds; MCOM stores integer pence.
+                    Saving writes the model onto the resolved tracking link.
+                    Resolve again after saving if the link is missing.
                   </p>
                 </div>
               </div>
@@ -475,6 +503,18 @@ export default function TakeadsOfferDetailPage() {
               </div>
               <div>
                 <p className="text-xs font-semibold uppercase text-slate-400">
+                  Promotion method
+                </p>
+                <p className="text-slate-800">
+                  {offer.promotionMethod === 'whole_merchant'
+                    ? 'Whole merchant'
+                    : offer.promotionMethod === 'specific_destination'
+                      ? 'Specific destination'
+                      : '—'}
+                </p>
+              </div>
+              <div>
+                <p className="text-xs font-semibold uppercase text-slate-400">
                   Destination
                 </p>
                 <a
@@ -502,6 +542,14 @@ export default function TakeadsOfferDetailPage() {
                 ) : (
                   <p className="text-amber-700">Not resolved yet</p>
                 )}
+              </div>
+              <div>
+                <p className="text-xs font-semibold uppercase text-slate-400">
+                  Earning model
+                </p>
+                <Badge variant="outline" className="mt-1 rounded-full">
+                  {offer.commissionModel ?? 'auto'}
+                </Badge>
               </div>
               <div>
                 <p className="text-xs font-semibold uppercase text-slate-400">

@@ -11,9 +11,12 @@ export type TakeadsMerchantStatus =
   | 'rejected'
   | 'inactive';
 export type TakeadsSourceType = 'coupon' | 'product_url' | 'merchant';
+export type TakeadsPromotionMethod = 'whole_merchant' | 'specific_destination';
 export type TakeadsOfferType = 'product' | 'service' | 'coupon' | 'deal';
 export type TakeadsVisibility = 'public' | 'plan_only';
 export type TakeadsSyncType = 'merchants' | 'coupons' | 'reports' | 'all';
+/** `auto` lets TakeAds choose; CPA/CPC pin the earning model. */
+export type TakeadsCommissionModel = 'auto' | 'CPA' | 'CPC';
 
 export interface TakeadsSyncRun {
   id: string;
@@ -64,6 +67,37 @@ export interface TakeadsSettings {
   defaultLanguage: string;
 }
 
+export interface TakeadsMerchantCommissionRate {
+  fixedCommission?: number;
+  percentageCommission?: number;
+}
+
+export interface TakeadsMerchantAdCampaignRate {
+  countryCode?: string;
+  clickRate?: number;
+}
+
+export interface TakeadsMerchantAdCampaign {
+  name?: string;
+  activeFrom?: string;
+  activeTo?: string;
+  allowDeeplink?: boolean;
+  rates?: TakeadsMerchantAdCampaignRate[];
+}
+
+/** Structured commission/CPC data returned by the TakeAds merchant endpoint. */
+export interface TakeadsMerchantCommissionInfo {
+  averageCommission?: number;
+  minimumCommission?: number | number[];
+  maximumCommission?: number | number[];
+  commissionRates?: TakeadsMerchantCommissionRate[];
+  averageBasketValue?: number;
+  averageConfirmationTime?: number;
+  averageCancellationRate?: number;
+  paymentModels?: string[];
+  adCampaigns?: TakeadsMerchantAdCampaign[];
+}
+
 export interface TakeadsMerchantDetail extends TakeadsMerchant {
   coupons: TakeadsCoupon[];
   offers: TakeadsOffer[];
@@ -84,7 +118,7 @@ export interface TakeadsMerchant {
   countryCodes?: string[] | null;
   isActive: boolean;
   deeplinkAllowed: boolean;
-  commissionMetadata?: Record<string, unknown> | null;
+  commissionMetadata?: TakeadsMerchantCommissionInfo | null;
   trackingLink?: string | null;
   lastSyncedAt?: string | null;
   mcomStatus: TakeadsMerchantStatus;
@@ -121,6 +155,7 @@ export interface TakeadsCoupon {
 export interface TakeadsOffer {
   id: string;
   sourceType: TakeadsSourceType;
+  promotionMethod?: TakeadsPromotionMethod | null;
   externalMerchantId?: string | null;
   externalCouponId?: string | null;
   externalProgramId?: string | null;
@@ -139,7 +174,7 @@ export interface TakeadsOffer {
   mcomSubCategoryId?: string | null;
   countryCode: string;
   currency: string;
-  price?: number | null;
+  commissionModel?: TakeadsCommissionModel | null;
   visibility: TakeadsVisibility;
   allowedPlanVariantIds: string[];
   offerType: TakeadsOfferType;
@@ -236,6 +271,7 @@ export interface ResolveTakeadsLinkPayload {
   externalMerchantId?: string;
   externalProgramId?: string;
   placement?: string;
+  commissionModel?: TakeadsCommissionModel;
 }
 
 export interface ResolveTakeadsLinkResult {
@@ -243,6 +279,7 @@ export interface ResolveTakeadsLinkResult {
   resolvedTrackingUrl: string;
   imageUrl?: string;
   subId: string;
+  commissionModel?: TakeadsCommissionModel;
 }
 
 export interface TakeadsOfferPreview {
@@ -254,12 +291,13 @@ export interface TakeadsOfferPreview {
   images?: string[] | null;
   imageSource?: string | null;
   offerType: TakeadsOfferType;
+  promotionMethod?: TakeadsPromotionMethod | null;
   campaignLabel?: string | null;
   placement: string;
   mcomCategoryId?: string | null;
   countryCode: string;
   currency: string;
-  price?: number | null;
+  commissionModel?: TakeadsCommissionModel | null;
   visibility: TakeadsVisibility;
   allowedPlanVariantIds: string[];
   termsAndConditions?: string | null;
@@ -270,6 +308,7 @@ export interface TakeadsOfferPreview {
   approvalStatus: TakeadsApprovalStatus;
   publicationStatus: TakeadsPublicationStatus;
   linkResolved: boolean;
+  lastLinkValidatedAt?: string | null;
   sourceLabel: string;
   affiliateDisclosure: string;
 }
@@ -341,6 +380,7 @@ export interface TakeadsOfferFilters {
 
 export interface CreateTakeadsOfferPayload {
   sourceType: TakeadsSourceType;
+  promotionMethod?: TakeadsPromotionMethod;
   externalCouponId?: string;
   externalMerchantId?: string;
   externalProgramId?: string;
@@ -348,7 +388,6 @@ export interface CreateTakeadsOfferPayload {
   destinationUrl?: string;
   resolvedTrackingUrl?: string;
   subId?: string;
-  price?: number;
   visibility?: TakeadsVisibility;
   allowedPlanVariantIds?: string[];
   title?: string;
@@ -361,6 +400,7 @@ export interface CreateTakeadsOfferPayload {
   mcomSubCategoryId?: string;
   countryCode?: string;
   currency?: string;
+  commissionModel?: TakeadsCommissionModel;
   offerType?: TakeadsOfferType;
   campaignLabel?: string;
   placement?: string;

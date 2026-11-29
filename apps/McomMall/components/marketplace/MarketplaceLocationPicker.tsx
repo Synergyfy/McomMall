@@ -190,7 +190,7 @@ export default function MarketplaceLocationPicker({
       <PopoverTrigger asChild>
         <button
           type="button"
-          className="flex items-center gap-2 rounded-full border border-gray-200 bg-white px-4 py-2.5 text-sm font-semibold text-gray-700 shadow-sm transition-colors hover:border-orange-300 hover:bg-orange-50/50"
+          className="flex min-h-11 items-center gap-2 rounded-full border border-gray-200 bg-white px-4 py-2.5 text-sm font-semibold text-gray-700 shadow-sm transition-colors hover:border-orange-300 hover:bg-orange-50/50"
         >
           <MapPin className="h-4 w-4 text-orange-500" />
           <span className="hidden text-xs font-medium text-gray-400 sm:inline">

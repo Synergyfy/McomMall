@@ -14,7 +14,6 @@ import {
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
-  formatTakeadsPrice,
   getTakeadsClickUrl,
   useGetPublicTakeadsOffer,
 } from '@/service/takeads/hook';
@@ -56,7 +55,6 @@ export default function TakeadsOfferPage() {
   }
 
   const image = offer.images?.[0];
-  const price = formatTakeadsPrice(offer.price, offer.currency);
   const isDeal = offer.offerType === 'coupon' || offer.offerType === 'deal';
   const clickUrl = getTakeadsClickUrl(offer.id, {
     source: 'offer-detail',
@@ -112,11 +110,6 @@ export default function TakeadsOfferPage() {
                 <h1 className="mt-2 text-3xl font-black tracking-tight text-gray-900">
                   {offer.title}
                 </h1>
-                {price && (
-                  <p className="mt-2 text-2xl font-black text-emerald-700">
-                    {price}
-                  </p>
-                )}
                 {offer.shortDescription && (
                   <p className="mt-3 text-lg text-gray-600">
                     {offer.shortDescription}
@@ -187,9 +180,11 @@ export default function TakeadsOfferPage() {
                     target="_blank"
                     rel="noopener noreferrer"
                   >
-                    {isDeal
-                      ? `View deal at ${offer.merchantName || 'merchant'}`
-                      : `Buy from ${offer.merchantName || 'merchant'}`}
+                    {offer.promotionMethod === 'whole_merchant'
+                      ? `Visit ${offer.merchantName || 'merchant'} website`
+                      : isDeal
+                        ? `View deal at ${offer.merchantName || 'merchant'}`
+                        : `Buy from ${offer.merchantName || 'merchant'}`}
                     <ArrowUpRight className="ml-2 h-5 w-5" />
                   </a>
                 </Button>

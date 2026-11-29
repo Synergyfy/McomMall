@@ -16,6 +16,11 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from '@/components/ui/tooltip';
+import {
   useGetTakeadsMerchants,
   useReviewTakeadsMerchant,
 } from '@/service/takeads/hook';
@@ -30,6 +35,49 @@ const statusStyles: Record<TakeadsMerchantStatus, string> = {
   rejected: 'border-red-200 bg-red-50 text-red-700',
   inactive: 'border-slate-200 bg-slate-50 text-slate-600',
 };
+
+// Global merchants can list 100+ markets. Show a short preview so the column
+// stays compact, and reveal the full list on hover.
+const MARKET_PREVIEW_LIMIT = 3;
+
+function MarketCell({ codes }: { codes?: string[] | null }) {
+  const markets = (codes ?? []).slice().sort();
+  if (!markets.length) {
+    return <span className="text-slate-400">—</span>;
+  }
+
+  const preview = markets.slice(0, MARKET_PREVIEW_LIMIT);
+  const remaining = markets.length - preview.length;
+
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <div className="flex w-fit cursor-help flex-wrap items-center gap-1">
+          {preview.map((code) => (
+            <Badge
+              key={code}
+              variant="outline"
+              className="border-slate-200 bg-slate-50 px-1.5 text-[11px] font-medium text-slate-600"
+            >
+              {code}
+            </Badge>
+          ))}
+          {remaining > 0 && (
+            <Badge
+              variant="outline"
+              className="border-slate-200 bg-white px-1.5 text-[11px] font-medium text-slate-500"
+            >
+              +{remaining}
+            </Badge>
+          )}
+        </div>
+      </TooltipTrigger>
+      <TooltipContent side="top" className="max-w-xs leading-relaxed">
+        {markets.join(', ')}
+      </TooltipContent>
+    </Tooltip>
+  );
+}
 
 export default function TakeadsMerchantsPage() {
   const [view, setView] = useState<'accepted' | 'review'>('accepted');
@@ -173,8 +221,8 @@ export default function TakeadsMerchantsPage() {
                         </div>
                       </div>
                     </TableCell>
-                    <TableCell className="text-sm text-slate-600">
-                      {merchant.countryCodes?.join(', ') || '—'}
+                    <TableCell>
+                      <MarketCell codes={merchant.countryCodes} />
                     </TableCell>
                     <TableCell>
                       <Badge

@@ -14,18 +14,6 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { useGetTakeadsOfferPreview } from '@/service/takeads/hook';
 
-const formatPrice = (price?: number | null, currency?: string) => {
-  if (price == null) return null;
-  try {
-    return new Intl.NumberFormat('en-GB', {
-      style: 'currency',
-      currency: currency || 'GBP',
-    }).format(price);
-  } catch {
-    return `${currency || ''} ${price.toFixed(2)}`.trim();
-  }
-};
-
 export default function TakeadsOfferPreviewPage() {
   const params = useParams();
   const id = Array.isArray(params.id) ? params.id[0] : params.id;
@@ -47,8 +35,6 @@ export default function TakeadsOfferPreviewPage() {
       </div>
     );
   }
-
-  const price = formatPrice(offer.price, offer.currency);
 
   return (
     <div className="space-y-6">
@@ -158,11 +144,6 @@ export default function TakeadsOfferPreviewPage() {
               <h2 className="mt-1 text-2xl font-black text-slate-900">
                 {offer.title}
               </h2>
-              {price && (
-                <p className="mt-2 text-2xl font-black text-emerald-700">
-                  {price}
-                </p>
-              )}
               {(offer.shortDescription || offer.description) && (
                 <p className="mt-3 whitespace-pre-wrap text-sm text-slate-600">
                   {offer.shortDescription || offer.description}
@@ -176,7 +157,9 @@ export default function TakeadsOfferPreviewPage() {
 
               <div className="mt-6 rounded-xl border border-sky-200 bg-sky-50 p-4">
                 <div className="flex items-center justify-center gap-2 text-sm font-bold text-sky-800">
-                  Buy from {offer.merchantName || 'merchant'}
+                  {offer.promotionMethod === 'whole_merchant'
+                    ? `Visit ${offer.merchantName || 'merchant'} website`
+                    : `Buy from ${offer.merchantName || 'merchant'}`}
                   <ArrowUpRight className="h-4 w-4" />
                 </div>
                 <p className="mt-2 text-center text-xs text-sky-700">
@@ -207,6 +190,18 @@ export default function TakeadsOfferPreviewPage() {
                 </p>
                 <p className="text-slate-800">
                   {offer.merchantName || '—'}
+                </p>
+              </div>
+              <div>
+                <p className="text-xs font-semibold uppercase text-slate-400">
+                  Promotion method
+                </p>
+                <p className="text-slate-800">
+                  {offer.promotionMethod === 'whole_merchant'
+                    ? 'Whole merchant'
+                    : offer.promotionMethod === 'specific_destination'
+                      ? 'Specific destination'
+                      : '—'}
                 </p>
               </div>
               <div>

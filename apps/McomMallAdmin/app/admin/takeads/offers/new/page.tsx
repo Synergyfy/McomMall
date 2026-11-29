@@ -6,11 +6,8 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import {
   ArrowLeft,
-  Check,
   CheckCircle2,
-  ChevronsUpDown,
   Globe2,
-  Info,
   Link2,
   Loader2,
   Save,
@@ -19,7 +16,6 @@ import {
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
 import {
@@ -36,20 +32,6 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip';
 import {
-  Command,
-  CommandEmpty,
-  CommandGroup,
-  CommandInput,
-  CommandItem,
-  CommandList,
-} from '@/components/ui/command';
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from '@/components/ui/popover';
-import { cn } from '@/lib/utils';
-import {
   fetchCategories,
   fetchSectors,
   fetchSubcategories,
@@ -65,134 +47,22 @@ import {
 import {
   CreateTakeadsOfferPayload,
   ResolveTakeadsLinkResult,
+  TakeadsCommissionModel,
   TakeadsOfferType,
+  TakeadsPromotionMethod,
   TakeadsSourceType,
   TakeadsVisibility,
 } from '@/service/takeads/types';
+import MerchantEarnings from '@/app/admin/takeads/components/MerchantEarnings';
 import PlanVariantMultiSelect from '@/app/admin/takeads/components/PlanVariantMultiSelect';
+import {
+  FieldLabel,
+  TaxonomyCombobox,
+  taxonomyValue,
+} from '@/app/admin/takeads/components/TaxonomyCombobox';
 
 const UK_COUNTRY_CODE = 'GB';
 const OFFER_CURRENCY = 'GBP';
-
-// Store the stable MCOM Central Hub ID when present, matching the other admin
-// catalogue forms. The local ID is only a fallback for unmapped rows.
-const taxonomyValue = (row: { id: string; centralId?: string | null }) =>
-  row.centralId || row.id;
-
-function FieldLabel({ children, hint }: { children: string; hint: string }) {
-  return (
-    <div className="flex items-center gap-1.5">
-      <Label>{children}</Label>
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <button
-            type="button"
-            aria-label={`About ${children}`}
-            className="inline-flex h-4 w-4 items-center justify-center rounded-full text-slate-400 transition-colors hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
-          >
-            <Info className="h-3.5 w-3.5" />
-          </button>
-        </TooltipTrigger>
-        <TooltipContent side="top" className="max-w-xs">
-          {hint}
-        </TooltipContent>
-      </Tooltip>
-    </div>
-  );
-}
-
-interface TaxonomyOption {
-  value: string;
-  label: string;
-  searchText: string;
-}
-
-interface TaxonomyComboboxProps {
-  label: string;
-  hint: string;
-  value: string | undefined;
-  options: TaxonomyOption[];
-  placeholder: string;
-  loading?: boolean;
-  disabled?: boolean;
-  onChange: (value: string) => void;
-}
-
-function TaxonomyCombobox({
-  label,
-  hint,
-  value,
-  options,
-  placeholder,
-  loading,
-  disabled,
-  onChange,
-}: TaxonomyComboboxProps) {
-  const [open, setOpen] = useState(false);
-  const selected = options.find((option) => option.value === value);
-
-  return (
-    <div className="space-y-2">
-      <FieldLabel hint={hint}>{label}</FieldLabel>
-      <Popover open={open} onOpenChange={setOpen}>
-        <PopoverTrigger asChild>
-          <Button
-            type="button"
-            variant="outline"
-            role="combobox"
-            aria-label={label}
-            aria-expanded={open}
-            disabled={disabled}
-            className="w-full justify-between font-normal"
-          >
-            <span className={cn('truncate', !selected && 'text-slate-500')}>
-              {selected?.label ?? placeholder}
-            </span>
-            <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
-          </Button>
-        </PopoverTrigger>
-        <PopoverContent
-          align="start"
-          className="w-[var(--radix-popover-trigger-width)] p-0"
-        >
-          <Command>
-            <CommandInput placeholder={`Search ${label.toLowerCase()}…`} />
-            <CommandList>
-              <CommandEmpty>
-                {loading ? 'Loading taxonomy…' : 'No matching taxonomy found.'}
-              </CommandEmpty>
-              <CommandGroup>
-                {options.map((option) => (
-                  <CommandItem
-                    key={option.value}
-                    value={option.searchText}
-                    onSelect={() => {
-                      onChange(option.value);
-                      setOpen(false);
-                    }}
-                  >
-                    <Check
-                      className={cn(
-                        'mr-2 h-4 w-4',
-                        option.value === value ? 'opacity-100' : 'opacity-0',
-                      )}
-                    />
-                    <span className="truncate">{option.label}</span>
-                  </CommandItem>
-                ))}
-              </CommandGroup>
-            </CommandList>
-          </Command>
-        </PopoverContent>
-      </Popover>
-      {value && !selected && (
-        <p className="text-xs text-amber-700">
-          Current value ({value}) is not in the synced Central Hub taxonomy.
-        </p>
-      )}
-    </div>
-  );
-}
 
 function NewTakeadsOfferForm() {
   const router = useRouter();
@@ -217,9 +87,11 @@ function NewTakeadsOfferForm() {
 
   const [form, setForm] = useState<CreateTakeadsOfferPayload>({
     sourceType: 'product_url',
+    promotionMethod: 'specific_destination',
     offerType: 'product',
     countryCode: UK_COUNTRY_CODE,
     currency: OFFER_CURRENCY,
+    commissionModel: 'auto',
     visibility: 'public',
     allowedPlanVariantIds: [],
     isFeatured: false,
@@ -246,11 +118,20 @@ function NewTakeadsOfferForm() {
   useEffect(() => {
     const merchantId = searchParams?.get('merchantId');
     const couponId = searchParams?.get('coupon');
+    const promotionMethodParam = searchParams?.get('promotionMethod');
     if (!merchantId && !couponId) return;
     setForm((current) => ({
       ...current,
       ...(merchantId
-        ? { sourceType: 'product_url' as const, externalMerchantId: merchantId }
+        ? {
+            sourceType: 'product_url' as const,
+            externalMerchantId: merchantId,
+            promotionMethod:
+              promotionMethodParam === 'whole_merchant' ||
+              promotionMethodParam === 'specific_destination'
+                ? promotionMethodParam
+                : current.promotionMethod ?? 'specific_destination',
+          }
         : {}),
       ...(couponId
         ? { sourceType: 'coupon' as const, externalCouponId: couponId }
@@ -264,6 +145,9 @@ function NewTakeadsOfferForm() {
       (item) => item.externalMerchantId === form.externalMerchantId,
     );
     if (!merchant) return;
+    const homepage = merchant.defaultDomain
+      ? `https://${merchant.defaultDomain.replace(/^https?:\/\//, '')}`
+      : undefined;
     setForm((current) => ({
       ...current,
       merchantName: current.merchantName || merchant.name,
@@ -272,6 +156,14 @@ function NewTakeadsOfferForm() {
         current.mcomCategoryId || merchant.mcomCategoryId || undefined,
       mcomSubCategoryId:
         current.mcomSubCategoryId || merchant.mcomSubCategoryId || undefined,
+      destinationUrl:
+        current.promotionMethod === 'whole_merchant' && !current.destinationUrl
+          ? homepage
+          : current.destinationUrl,
+      title:
+        current.promotionMethod === 'whole_merchant' && !current.title
+          ? merchant.name
+          : current.title,
     }));
   }, [form.externalMerchantId, merchants]);
 
@@ -331,6 +223,13 @@ function NewTakeadsOfferForm() {
   const selectedCoupon = coupons?.data.find(
     (coupon) => coupon.externalCouponId === form.externalCouponId,
   );
+  // The merchant record carries the commission/CPC rates we can show before
+  // publishing, whether the offer comes from a product URL or a coupon.
+  const selectedMerchant = merchants?.data.find(
+    (merchant) =>
+      merchant.externalMerchantId ===
+      (isCoupon ? selectedCoupon?.externalMerchantId : form.externalMerchantId),
+  );
   // Coupon offers inherit their tracking link from the approved coupon. If the
   // source did not provide one, TakeAds cannot approve the offer.
   const canApproveCoupon = !isCoupon || !!selectedCoupon?.trackingLink;
@@ -341,7 +240,14 @@ function NewTakeadsOfferForm() {
 
   const changeSourceType = (value: TakeadsSourceType) => {
     clearResolution();
-    setForm((current) => ({ ...current, sourceType: value }));
+    setForm((current) => ({
+      ...current,
+      sourceType: value,
+      promotionMethod:
+        value === 'product_url'
+          ? current.promotionMethod ?? 'specific_destination'
+          : undefined,
+    }));
   };
 
   const selectSector = (value: string) =>
@@ -370,6 +276,7 @@ function NewTakeadsOfferForm() {
         externalMerchantId: form.externalMerchantId,
         externalProgramId: form.externalProgramId || undefined,
         placement: 'marketplace',
+        commissionModel: form.commissionModel ?? 'auto',
       },
       {
         onSuccess: (result) => {
@@ -440,12 +347,6 @@ function NewTakeadsOfferForm() {
               <Globe2 className="h-3.5 w-3.5" />
               UK marketplace
             </Badge>
-            <Badge
-              variant="outline"
-              className="rounded-full border-slate-200 bg-white px-3 py-1 text-slate-700"
-            >
-              Prices in GBP (£)
-            </Badge>
           </div>
         </div>
       </div>
@@ -479,6 +380,37 @@ function NewTakeadsOfferForm() {
                     <SelectItem value="coupon">Imported coupon</SelectItem>
                   </SelectContent>
                 </Select>
+              </div>
+
+              <div className="space-y-2">
+                <FieldLabel hint="Pin the tracking link to an earning model. Auto lets TakeAds choose between CPA (commission per sale) and CPC (paid per click).">
+                  Earning model
+                </FieldLabel>
+                <Select
+                  value={form.commissionModel ?? 'auto'}
+                  onValueChange={(value) => {
+                    clearResolution();
+                    update(
+                      'commissionModel',
+                      value as TakeadsCommissionModel,
+                    );
+                  }}
+                >
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="auto">Auto — TakeAds chooses</SelectItem>
+                    <SelectItem value="CPA">
+                      CPA — commission per action
+                    </SelectItem>
+                    <SelectItem value="CPC">CPC — paid per click</SelectItem>
+                  </SelectContent>
+                </Select>
+                <p className="text-xs text-slate-500">
+                  Changing the model clears the generated link so the new model
+                  is written onto the tracking URL.
+                </p>
               </div>
 
               {isCoupon ? (
@@ -527,7 +459,7 @@ function NewTakeadsOfferForm() {
               ) : (
                 <>
                   <div className="space-y-2">
-                    <FieldLabel hint="Only merchants you have reviewed and accepted in MCOM can supply affiliate products.">
+                    <FieldLabel hint="Only merchants you have reviewed and accepted in MCOM can supply affiliate offers.">
                       Accepted merchant
                     </FieldLabel>
                     <Select
@@ -537,10 +469,22 @@ function NewTakeadsOfferForm() {
                         const merchant = merchants?.data.find(
                           (item) => item.externalMerchantId === value,
                         );
+                        const homepage = merchant?.defaultDomain
+                          ? `https://${merchant.defaultDomain.replace(/^https?:\/\//, '')}`
+                          : undefined;
                         setForm((current) => ({
                           ...current,
                           externalMerchantId: value,
                           merchantName: merchant?.name ?? '',
+                          destinationUrl:
+                            current.promotionMethod === 'whole_merchant'
+                              ? homepage
+                              : current.destinationUrl,
+                          title:
+                            current.promotionMethod === 'whole_merchant' &&
+                            !current.title
+                              ? merchant?.name
+                              : current.title,
                         }));
                       }}
                     >
@@ -575,14 +519,81 @@ function NewTakeadsOfferForm() {
                         >
                           Review merchants
                         </Link>{' '}
-                        before adding products.
+                        before adding offers.
                       </p>
                     )}
                   </div>
 
+                  {form.externalMerchantId && (
+                    <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-4">
+                      <FieldLabel hint="Promote the merchant's main website, or send customers to a specific product, service, subscription, event or deal page.">
+                        Promotion method
+                      </FieldLabel>
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            clearResolution();
+                            const homepage = selectedMerchant?.defaultDomain
+                              ? `https://${selectedMerchant.defaultDomain.replace(/^https?:\/\//, '')}`
+                              : undefined;
+                            setForm((current) => ({
+                              ...current,
+                              promotionMethod: 'whole_merchant',
+                              destinationUrl: homepage ?? current.destinationUrl,
+                              title: current.title || selectedMerchant?.name,
+                            }));
+                          }}
+                          className={`rounded-xl border p-3 text-left transition ${
+                            form.promotionMethod === 'whole_merchant'
+                              ? 'border-sky-400 bg-sky-50'
+                              : 'border-slate-200 bg-white hover:border-slate-300'
+                          }`}
+                        >
+                          <p className="text-sm font-semibold text-slate-900">
+                            Whole merchant
+                          </p>
+                          <p className="mt-1 text-xs text-slate-500">
+                            Send customers to the merchant&apos;s main website.
+                          </p>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            clearResolution();
+                            setForm((current) => ({
+                              ...current,
+                              promotionMethod: 'specific_destination',
+                            }));
+                          }}
+                          className={`rounded-xl border p-3 text-left transition ${
+                            form.promotionMethod === 'specific_destination'
+                              ? 'border-sky-400 bg-sky-50'
+                              : 'border-slate-200 bg-white hover:border-slate-300'
+                          }`}
+                        >
+                          <p className="text-sm font-semibold text-slate-900">
+                            Specific destination
+                          </p>
+                          <p className="mt-1 text-xs text-slate-500">
+                            Send customers to a selected page or offer.
+                          </p>
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
                   <div className="space-y-2">
-                    <FieldLabel hint="The merchant product page MCOM is authorised to promote. TakeAds must resolve it before the offer can be saved.">
-                      Destination URL
+                    <FieldLabel
+                      hint={
+                        form.promotionMethod === 'whole_merchant'
+                          ? "The merchant's main website. TakeAds must resolve it before the offer can be saved."
+                          : 'The merchant page MCOM is authorised to promote. TakeAds must resolve it before the offer can be saved.'
+                      }
+                    >
+                      {form.promotionMethod === 'whole_merchant'
+                        ? 'Merchant homepage URL'
+                        : 'Destination URL'}
                     </FieldLabel>
                     <Input
                       value={form.destinationUrl ?? ''}
@@ -590,11 +601,16 @@ function NewTakeadsOfferForm() {
                         clearResolution();
                         update('destinationUrl', event.target.value);
                       }}
-                      placeholder="https://merchant.example/product/123"
+                      placeholder={
+                        form.promotionMethod === 'whole_merchant'
+                          ? 'https://merchant.example'
+                          : 'https://merchant.example/product/123'
+                      }
                     />
                     <p className="text-xs text-slate-500">
-                      Use only a URL MCOM is authorised to promote. Resolution
-                      happens before the offer is saved.
+                      {form.promotionMethod === 'whole_merchant'
+                        ? 'Use the merchant homepage or main landing page. Test that TakeAds resolves it to the intended destination.'
+                        : 'Use only a URL MCOM is authorised to promote. Resolution happens before the offer is saved.'}
                     </p>
                   </div>
 
@@ -669,7 +685,12 @@ function NewTakeadsOfferForm() {
                         <p className="break-all font-mono">
                           {form.resolvedTrackingUrl}
                         </p>
-                        <p>subId: {form.subId}</p>
+                        <p>
+                          subId: {form.subId} · model:{' '}
+                          {resolution?.commissionModel ??
+                            form.commissionModel ??
+                            'auto'}
+                        </p>
                         {resolution?.imageUrl && (
                           <p>Source image attached from TakeAds.</p>
                         )}
@@ -756,32 +777,6 @@ function NewTakeadsOfferForm() {
                       update('campaignLabel', event.target.value)
                     }
                   />
-                </div>
-                <div className="space-y-2">
-                  <FieldLabel hint="Enter the source-provided price in pounds (e.g. 12.99). Leave blank when the source provides no price.">
-                    Price (in pounds)
-                  </FieldLabel>
-                  <div className="relative">
-                    <span className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-sm text-slate-500">
-                      £
-                    </span>
-                    <Input
-                      type="number"
-                      min="0"
-                      step="0.01"
-                      value={form.price ?? ''}
-                      onChange={(event) =>
-                        update(
-                          'price',
-                          event.target.value
-                            ? Number(event.target.value)
-                            : undefined,
-                        )
-                      }
-                      placeholder="Leave blank if not supplied"
-                      className="pl-8"
-                    />
-                  </div>
                 </div>
               </div>
               <div className="space-y-2">
@@ -928,6 +923,15 @@ function NewTakeadsOfferForm() {
         </div>
 
         <div className="space-y-6 xl:sticky xl:top-6">
+          {selectedMerchant && (
+            <MerchantEarnings
+              commission={selectedMerchant.commissionMetadata}
+              currency={selectedMerchant.currencyCode}
+              preferredCountry={UK_COUNTRY_CODE}
+              title={`Earnings estimate · ${selectedMerchant.name}`}
+            />
+          )}
+
           <Card className="overflow-hidden rounded-2xl border-slate-200 shadow-sm">
             <CardHeader className="border-b border-slate-100 bg-slate-50/70 px-5 py-4">
               <CardTitle className="text-base font-bold text-slate-900">
@@ -1049,8 +1053,8 @@ function NewTakeadsOfferForm() {
                 Coupon-backed offer
               </p>
               <p>
-                Do not invent a code, discount, price or expiry. The public card
-                only shows source-supported data.
+                Do not invent a code, discount, or expiry. The public card only
+                shows source-supported data.
               </p>
             </CardContent>
           </Card>

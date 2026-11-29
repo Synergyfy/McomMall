@@ -35,6 +35,18 @@ export const TAKEADS_SOURCE_TYPES = [
 export type TakeadsSourceType = (typeof TAKEADS_SOURCE_TYPES)[number];
 
 /**
+ * How an admin-chosen offer promotes the merchant. `whole_merchant` sends the
+ * customer to the merchant's main destination; `specific_destination` sends
+ * them to a selected product, service, subscription, event, deal or other page.
+ */
+export const TAKEADS_PROMOTION_METHODS = [
+  'whole_merchant',
+  'specific_destination',
+] as const;
+export type TakeadsPromotionMethod =
+  (typeof TAKEADS_PROMOTION_METHODS)[number];
+
+/**
  * `public` offers appear on the storefront /deals page. `plan_only` offers are
  * only returned to signed-in businesses whose effective plan variant is in
  * the offer's allowed list.
@@ -68,6 +80,14 @@ export const TAKEADS_ACTION_STATUSES = [
   'SETTLED',
 ] as const;
 export type TakeadsActionStatus = (typeof TAKEADS_ACTION_STATUSES)[number];
+
+/**
+ * TakeAds lets a tracking link pin its monetization model. `auto` leaves the
+ * choice to TakeAds; `CPA`/`CPC` force pay-per-action or pay-per-click so the
+ * admin knows which earning model the published offer will use.
+ */
+export const TAKEADS_COMMISSION_MODELS = ['auto', 'CPA', 'CPC'] as const;
+export type TakeadsCommissionModel = (typeof TAKEADS_COMMISSION_MODELS)[number];
 
 export const TAKEADS_SUBID_PREFIX = 'mm_';
 export const TAKEADS_SUBID_MAX_LENGTH = 30;

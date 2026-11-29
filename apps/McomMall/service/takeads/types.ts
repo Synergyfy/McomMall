@@ -1,4 +1,5 @@
 export type TakeadsOfferType = 'product' | 'service' | 'coupon' | 'deal';
+export type TakeadsPromotionMethod = 'whole_merchant' | 'specific_destination';
 
 export interface PublicTakeadsOffer {
   id: string;
@@ -8,11 +9,11 @@ export interface PublicTakeadsOffer {
   merchantName?: string | null;
   images?: string[] | null;
   offerType: TakeadsOfferType;
+  promotionMethod?: TakeadsPromotionMethod | null;
   campaignLabel?: string | null;
   placement: string;
   countryCode: string;
   currency: string;
-  price?: number | null;
   visibility?: 'public' | 'plan_only';
   termsAndConditions?: string | null;
   startDate?: string | null;
