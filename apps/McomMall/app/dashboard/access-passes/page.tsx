@@ -133,7 +133,7 @@ function PassSummary({
                   : pass.source === 'admin'
                     ? 'Granted'
                     : pass.source === 'central'
-                      ? 'Central'
+                      ? 'Bought via MCOM Central'
                       : 'Purchased'}
               </Badge>
             </div>
@@ -143,6 +143,11 @@ function PassSummary({
             <p className="mt-1 text-sm text-white/85">
               Valid until {formatAccessPassDate(pass.expiresAt)}
             </p>
+            {pass.externalPlanId ? (
+              <p className="mt-1 font-mono text-[11px] text-white/70">
+                Pass ID {pass.externalPlanId}
+              </p>
+            ) : null}
             {deferredUntil ? (
               <p className="mt-1 text-xs text-white/80">
                 Starts after your plan on{' '}
@@ -275,7 +280,7 @@ function OtherActivePasses({ passes }: { passes: AccessPassView[] }) {
                   : pass.source === 'admin'
                     ? 'Granted'
                     : pass.source === 'central'
-                      ? 'Central'
+                      ? 'Bought via MCOM Central'
                       : 'Purchased'}
               </p>
             </div>
@@ -1306,6 +1311,7 @@ export default function AccessPassesPage() {
   );
   const hasActivePlan = Boolean(
     membership?.isActive &&
+      membership?.accessType !== 'DIRECT_PACKAGE' &&
       (!membership.expiresAt ||
         new Date(membership.expiresAt).getTime() > Date.now()),
   );

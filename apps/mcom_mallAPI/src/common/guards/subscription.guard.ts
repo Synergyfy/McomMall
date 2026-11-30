@@ -12,6 +12,7 @@ import { McomCentralService } from '../../resources/sso/mcom-central.service';
 import { MembershipService } from '../../resources/membership/membership.service';
 import { AccessPassEntitlementService } from '../../resources/access-passes/services/access-pass-entitlement.service';
 import { SubscriptionAccessCache } from './subscription-access.cache';
+import { CentralAccessPassSyncService } from '../../resources/access-passes/central/central-access-pass-sync.service';
 
 const SUBSCRIPTION_KEY = 'requireSubscription';
 
@@ -29,6 +30,7 @@ export class SubscriptionGuard implements CanActivate {
     @Inject(forwardRef(() => MembershipService))
     private readonly membershipService: MembershipService,
     private readonly accessPassEntitlementService: AccessPassEntitlementService,
+    private readonly centralAccessPassSync: CentralAccessPassSyncService,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -67,6 +69,24 @@ export class SubscriptionGuard implements CanActivate {
       return true;
     }
 
+    // Project Central-purchased access passes onto the local grant ledger
+    // before resolving. The sync service has its own short TTL, so this does
+    // not add a Central round-trip to every request.
+    if (centralUserId) {
+      try {
+        await this.centralAccessPassSync.reconcileForUser({
+          localUserId: userId,
+          centralUserId,
+        });
+      } catch (e) {
+        this.logger.warn(
+          `Central access-pass sync failed for user ${
+            centralUserId || userId
+          }: ${e}`,
+        );
+      }
+    }
+
     // Local entitlement resolution, highest precedence first:
     //   1. a plan bought directly from the Mall
     //   2. a CHS membership that bundles a Mall plan
@@ -78,9 +98,8 @@ export class SubscriptionGuard implements CanActivate {
     let hasLocalAccess = false;
     let accessExpiresAt: Date | null = null;
     try {
-      const effective = await this.membershipService.resolveEffectiveMembership(
-        userId,
-      );
+      const effective =
+        await this.membershipService.resolveEffectiveMembership(userId);
       if (effective) {
         hasLocalAccess = true;
         request.membershipSource = effective.source;

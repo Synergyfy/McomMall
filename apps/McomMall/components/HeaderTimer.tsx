@@ -7,33 +7,39 @@ import { useGetActivityTimerStatus, usePauseActivityTimer, useResumeActivityTime
 import { ActivityTimerType, ActiveTimerResponse } from '@/service/activity-timer/types';
 import { Button } from './ui/button';
 import { cn } from '@/lib/utils';
+import { useHasPaidEntitlement } from '@/service/auth/useHasPaidEntitlement';
 
 export const HeaderTimer = () => {
     const { data: allTimers, isLoading } = useGetActivityTimerStatus();
     const { mutate: pauseTimer, isPending: isPausing } = usePauseActivityTimer();
     const { mutate: resumeTimer, isPending: isResuming } = useResumeActivityTimer();
+    const hasPaidEntitlement = useHasPaidEntitlement();
 
     const [timeLeft, setTimeLeft] = useState(0);
 
-    // Select the timer to display
+    // Select the timer to display. A paid plan/pass supersedes the trial, so
+    // the trial countdown is removed and only real task deadlines remain.
     const activeTimer = useMemo(() => {
-        if (!allTimers || allTimers.length === 0) return null;
+        const timers = hasPaidEntitlement
+            ? (allTimers ?? []).filter((t) => t.type !== ActivityTimerType.TRIAL)
+            : allTimers;
+        if (!timers || timers.length === 0) return null;
 
         const now = new Date().getTime();
 
         // 1. For Trial Accounts: Prioritize the Global Trial (latest expiring TRIAL timer)
-        const trialTimers = allTimers.filter(t => t.type === ActivityTimerType.TRIAL && !t.completedAt);
+        const trialTimers = timers.filter(t => t.type === ActivityTimerType.TRIAL && !t.completedAt);
         if (trialTimers.length > 0) {
             return [...trialTimers].sort((a, b) => new Date(b.expiresAt).getTime() - new Date(a.expiresAt).getTime())[0];
         }
 
         // 2. Otherwise: Find the absolute earliest expiring timer that hasn't passed yet
-        const expiringSoon = allTimers
+        const expiringSoon = timers
             .filter(t => t.expiresAt && new Date(t.expiresAt).getTime() > now && !t.completedAt)
             .sort((a, b) => new Date(a.expiresAt).getTime() - new Date(b.expiresAt).getTime());
 
-        return expiringSoon[0] || allTimers[0];
-    }, [allTimers]);
+        return expiringSoon[0] || timers[0];
+    }, [allTimers, hasPaidEntitlement]);
 
     useEffect(() => {
         if (!activeTimer || !activeTimer.expiresAt || activeTimer.isPaused) return;

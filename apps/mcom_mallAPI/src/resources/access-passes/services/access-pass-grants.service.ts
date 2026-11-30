@@ -26,6 +26,7 @@ import { AdminGrantAccessPassDto } from '../dto/admin-grant-access-pass.dto';
 import { SubscriptionAccessCache } from '../../../common/guards/subscription-access.cache';
 import { addDaysUtc, maxDate } from '../utils/access-pass-date.util';
 import { AccessPassEmailOutboxService } from './access-pass-email-outbox.service';
+import type { CentralGrantOutcome } from '../central/central-access-pass.types';
 
 const DAY_MS = 86_400_000;
 
@@ -47,12 +48,27 @@ export interface GrantPassInput {
   transactionId?: string | null;
   paymentProvider?: string | null;
   grantedByAdminId?: string | null;
+  externalPlanId?: string | null;
   metadata?: Record<string, unknown> | null;
 }
 
 export interface GrantPassResult {
   grant: AccessPassGrant;
   extended: boolean;
+}
+
+export interface ReconcileCentralGrantInput {
+  userId: string;
+  plan: AccessPassPlan;
+  transactionId: string;
+  externalPlanId: string | null;
+  expiresAt: Date;
+  metadata?: Record<string, unknown> | null;
+}
+
+export interface ReconcileCentralGrantResult {
+  outcome: CentralGrantOutcome;
+  grant: AccessPassGrant | null;
 }
 
 export interface GrantListFilters {
@@ -170,6 +186,9 @@ export class AccessPassGrantsService {
       if (!existing.paymentProvider && input.paymentProvider) {
         existing.paymentProvider = input.paymentProvider;
       }
+      if (input.externalPlanId) {
+        existing.externalPlanId = input.externalPlanId;
+      }
       if (input.baseDate) {
         existing.metadata = {
           ...(existing.metadata ?? {}),
@@ -205,9 +224,7 @@ export class AccessPassGrantsService {
     }
 
     const startsAt = input.startsAt ?? now;
-    const base = input.baseDate
-      ? maxDate(startsAt, input.baseDate)
-      : startsAt;
+    const base = input.baseDate ? maxDate(startsAt, input.baseDate) : startsAt;
     const expiresAt = explicitExpiry ?? addDaysUtc(base, duration);
     if (expiresAt.getTime() <= startsAt.getTime()) {
       throw new BadRequestException(
@@ -230,15 +247,13 @@ export class AccessPassGrantsService {
       planName: input.plan.name,
       durationDays: duration,
       features: input.plan.features ?? [],
-      configuration: JSON.parse(
-        JSON.stringify(input.plan.configuration ?? {}),
-      ),
+      configuration: JSON.parse(JSON.stringify(input.plan.configuration ?? {})),
       price: input.plan.price ?? 0,
       currency: input.plan.currency ?? 'GBP',
       transactionId: input.transactionId ?? null,
       paymentProvider: input.paymentProvider ?? null,
       grantedByAdminId: input.grantedByAdminId ?? null,
-      externalPlanId: input.plan.externalPlanId ?? null,
+      externalPlanId: input.externalPlanId ?? input.plan.externalPlanId ?? null,
       metadata: grantMetadata,
     });
 
@@ -295,10 +310,164 @@ export class AccessPassGrantsService {
     });
   }
 
+  /**
+   * Materialises one MCOM Central access-pass package.
+   *
+   * Central is an authoritative upstream for this grant, but a locally
+   * purchased/code/admin grant for the same plan must never be overwritten.
+   * When the local grant is already active it satisfies the Central pass; when
+   * it has expired we close it before inserting the Central term so the partial
+   * unique index can accept the new row.
+   */
+  async reconcileCentralGrant(
+    input: ReconcileCentralGrantInput,
+  ): Promise<ReconcileCentralGrantResult> {
+    const now = new Date();
+    if (input.expiresAt.getTime() <= now.getTime()) {
+      return { outcome: 'skipped', grant: null };
+    }
+
+    const existing = await this.grants.findOne({
+      where: {
+        userId: input.userId,
+        planId: input.plan.id,
+        status: AccessPassGrantStatus.ACTIVE,
+      },
+      order: { expiresAt: 'DESC' },
+    });
+
+    if (existing && existing.source !== AccessPassSource.CENTRAL) {
+      if (existing.expiresAt.getTime() > now.getTime()) {
+        return { outcome: 'satisfied_by_local', grant: existing };
+      }
+      await this.markGrantExpired(existing.id, now);
+    }
+
+    const result = await this.grantPass({
+      userId: input.userId,
+      plan: input.plan,
+      source: AccessPassSource.CENTRAL,
+      expiresAt: input.expiresAt,
+      transactionId: input.transactionId,
+      paymentProvider: 'mcom_central',
+      externalPlanId: input.externalPlanId,
+      metadata: {
+        ...(input.metadata ?? {}),
+        centralPackageId: input.metadata?.centralPackageId ?? null,
+      },
+    });
+
+    // A renewed Central package can have a new package id. Keep the grant's
+    // namespace aligned so a later cancellation can find it.
+    if (
+      result.grant.source === AccessPassSource.CENTRAL &&
+      result.grant.transactionId !== input.transactionId
+    ) {
+      await this.grants.update(result.grant.id, {
+        transactionId: input.transactionId,
+        externalPlanId: input.externalPlanId,
+      });
+      result.grant.transactionId = input.transactionId;
+      result.grant.externalPlanId = input.externalPlanId;
+    }
+
+    const outcome: CentralGrantOutcome = existing
+      ? result.extended
+        ? 'extended'
+        : 'unchanged'
+      : 'granted';
+
+    return { outcome, grant: result.grant };
+  }
+
+  /**
+   * Revokes Central-sourced grants that are no longer present in the latest
+   * Central package snapshot. Grants from a local purchase, code or admin are
+   * never touched.
+   */
+  async revokeCentralGrantsExcept(
+    userId: string,
+    keepTransactionIds: Set<string>,
+    reason = 'MCOM Central access pass is no longer active',
+  ): Promise<number> {
+    const active = await this.grants.find({
+      where: {
+        userId,
+        source: AccessPassSource.CENTRAL,
+        status: AccessPassGrantStatus.ACTIVE,
+      },
+    });
+
+    let revoked = 0;
+    for (const grant of active) {
+      if (grant.transactionId && keepTransactionIds.has(grant.transactionId)) {
+        continue;
+      }
+      try {
+        await this.revokeWithOptions(grant.id, reason, null, false);
+        revoked += 1;
+      } catch (err: any) {
+        this.logger.warn(
+          `Could not revoke Central access-pass grant ${grant.id}: ${
+            err?.message || err
+          }`,
+        );
+      }
+    }
+
+    if (revoked > 0) {
+      await this.clearAccessCaches(userId);
+    }
+    return revoked;
+  }
+
+  /** Closes an already-expired row so a fresh Central grant can be inserted. */
+  private async markGrantExpired(grantId: string, now: Date): Promise<void> {
+    await this.dataSource.transaction(async (manager) => {
+      const repo = manager.getRepository(AccessPassGrant);
+      const eventRepo = manager.getRepository(AccessPassGrantEvent);
+
+      const grant = await repo
+        .createQueryBuilder('grant')
+        .setLock('pessimistic_write')
+        .where('grant.id = :id', { id: grantId })
+        .getOne();
+
+      if (!grant || grant.status !== AccessPassGrantStatus.ACTIVE) return;
+
+      grant.status = AccessPassGrantStatus.EXPIRED;
+      const saved = await repo.save(grant);
+
+      await eventRepo.save(
+        eventRepo.create({
+          grantId: saved.id,
+          eventType: AccessPassGrantEventType.EXPIRED,
+          source: saved.source,
+          transactionId: saved.transactionId,
+          expiresAtBefore: saved.expiresAt,
+          expiresAtAfter: saved.expiresAt,
+          metadata: {
+            reason: 'Superseded by an active MCOM Central access pass',
+            expiredAt: now.toISOString(),
+          },
+        }),
+      );
+    });
+  }
+
   async revoke(
     grantId: string,
     reason: string,
     adminId?: string | null,
+  ): Promise<AccessPassGrant> {
+    return this.revokeWithOptions(grantId, reason, adminId, true);
+  }
+
+  private async revokeWithOptions(
+    grantId: string,
+    reason: string,
+    adminId: string | null | undefined,
+    queueEmail: boolean,
   ): Promise<AccessPassGrant> {
     const result = await this.dataSource.transaction(async (manager) => {
       const repo = manager.getRepository(AccessPassGrant);
@@ -344,7 +513,9 @@ export class AccessPassGrantsService {
     });
 
     await this.clearAccessCaches(result.userId);
-    await this.queueRevocationEmail(result, reason);
+    if (queueEmail) {
+      await this.queueRevocationEmail(result, reason);
+    }
     return result;
   }
 

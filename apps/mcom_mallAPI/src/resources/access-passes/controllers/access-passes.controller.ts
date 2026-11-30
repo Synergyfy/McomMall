@@ -13,6 +13,7 @@ import { AccessPassPurchaseService } from '../services/access-pass-purchase.serv
 import { RedeemAccessPassCodeDto } from '../dto/redeem-access-pass-code.dto';
 import { InitiateAccessPassPurchaseDto } from '../dto/initiate-access-pass-purchase.dto';
 import { ConfirmAccessPassPurchaseDto } from '../dto/confirm-access-pass-purchase.dto';
+import { CentralAccessPassSyncService } from '../central/central-access-pass-sync.service';
 
 @ApiTags('Access Passes')
 @Controller('access-passes')
@@ -22,6 +23,7 @@ export class AccessPassesController {
     private readonly entitlementService: AccessPassEntitlementService,
     private readonly codesService: AccessPassCodesService,
     private readonly purchaseService: AccessPassPurchaseService,
+    private readonly centralAccessPassSync: CentralAccessPassSyncService,
   ) {}
 
   @Public()
@@ -60,7 +62,23 @@ export class AccessPassesController {
       'precedence in capability checks; this endpoint only describes the pass.',
   })
   async getMine(@Req() req: Request) {
-    const userId = (req.user as any)?.id ?? (req.user as any)?.userId;
+    const user = req.user as any;
+    const userId = user?.id ?? user?.userId;
+
+    // Pull recent Central purchases before reading the local ledger. The sync
+    // service caches results for a few minutes, so this is cheap on repeat
+    // page loads and still makes a pass bought while signed in appear.
+    if (user?.centralUserId) {
+      try {
+        await this.centralAccessPassSync.reconcileForUser({
+          localUserId: userId,
+          centralUserId: user.centralUserId,
+        });
+      } catch {
+        // The local ledger remains the fallback for this request.
+      }
+    }
+
     return this.entitlementService.getMe(userId);
   }
 
@@ -93,10 +111,7 @@ export class AccessPassesController {
     @Req() req: Request,
   ) {
     const user = req.user as any;
-    return this.purchaseService.initiate(
-      dto,
-      user?.id ?? user?.userId,
-    );
+    return this.purchaseService.initiate(dto, user?.id ?? user?.userId);
   }
 
   @Post('purchase/confirm')
@@ -111,10 +126,7 @@ export class AccessPassesController {
     @Req() req: Request,
   ) {
     const user = req.user as any;
-    return this.purchaseService.confirm(
-      dto,
-      user?.id ?? user?.userId,
-    );
+    return this.purchaseService.confirm(dto, user?.id ?? user?.userId);
   }
 
   @Post('redeem')
@@ -124,10 +136,7 @@ export class AccessPassesController {
       'Validates the code, grants or extends the pass, and consumes one use ' +
       'inside a single row-locked transaction.',
   })
-  async redeem(
-    @Body() dto: RedeemAccessPassCodeDto,
-    @Req() req: Request,
-  ) {
+  async redeem(@Body() dto: RedeemAccessPassCodeDto, @Req() req: Request) {
     const user = req.user as any;
     return this.codesService.redeem(
       {

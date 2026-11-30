@@ -182,6 +182,7 @@ export class SsoController {
         planName: result.planName,
         quotas: result.quotas,
         tasks: result.tasks,
+        accessPasses: result.accessPasses,
       };
     } catch (error) {
       const message =

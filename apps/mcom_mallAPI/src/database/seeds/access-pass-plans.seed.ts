@@ -49,7 +49,7 @@ const plans: Array<Partial<AccessPassPlan>> = [
     codeRedemptionEnabled: true,
     visibility: AccessPassPlanVisibility.PUBLIC,
     isSnapshot: false,
-    externalPlanId: null,
+    externalPlanId: 'starter-boost',
   },
   {
     name: 'Growth Pass',
@@ -87,7 +87,7 @@ const plans: Array<Partial<AccessPassPlan>> = [
     codeRedemptionEnabled: true,
     visibility: AccessPassPlanVisibility.PUBLIC,
     isSnapshot: false,
-    externalPlanId: null,
+    externalPlanId: 'growth-pass',
   },
   {
     name: 'Market Leader',
@@ -127,7 +127,7 @@ const plans: Array<Partial<AccessPassPlan>> = [
     codeRedemptionEnabled: true,
     visibility: AccessPassPlanVisibility.PUBLIC,
     isSnapshot: false,
-    externalPlanId: null,
+    externalPlanId: 'market-leader',
   },
 ];
 

@@ -1,4 +1,4 @@
-import { Global, Module } from '@nestjs/common';
+import { Global, Module, forwardRef } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { User } from '../users/entities/user.entity';
 import { AccessPassPlan } from './entities/access-pass-plan.entity';
@@ -17,10 +17,13 @@ import { AccessPassExpiryService } from './services/access-pass-expiry.service';
 import { AccessPassPurchaseService } from './services/access-pass-purchase.service';
 import { AccessPassesController } from './controllers/access-passes.controller';
 import { AccessPassAdminController } from './controllers/access-pass-admin.controller';
+import { AccessPassCatalogueController } from './controllers/access-pass-catalogue.controller';
 import { AccessPassPaymentListener } from './listeners/access-pass-payment.listener';
+import { CentralAccessPassMapper } from './central/central-access-pass.mapper';
 import { EmailModule } from '../email/email.module';
 import { PaymentsModule } from '../payments/payments.module';
 import { MembershipModule } from '../membership/membership.module';
+import { SsoModule } from '../sso/sso.module';
 
 /**
  * Access passes: a prepaid, fixed-duration, single-product entitlement that
@@ -28,8 +31,8 @@ import { MembershipModule } from '../membership/membership.module';
  *
  * Implemented: catalogue CRUD, grant/stack/revoke ledger, code generation and
  * row-locked redemption, free and paid checkout via MCOM Pay, the webhook
- * backstop, the durable email outbox, the hourly expiry sweep and the
- * capability/subscription fallback. Central/Rewards sync is a later phase.
+ * backstop, the durable email outbox, the hourly expiry sweep, the
+ * capability/subscription fallback and MCOM Central access-pass reconciliation.
  */
 @Global()
 @Module({
@@ -47,8 +50,13 @@ import { MembershipModule } from '../membership/membership.module';
     EmailModule,
     PaymentsModule,
     MembershipModule,
+    forwardRef(() => SsoModule),
   ],
-  controllers: [AccessPassesController, AccessPassAdminController],
+  controllers: [
+    AccessPassesController,
+    AccessPassAdminController,
+    AccessPassCatalogueController,
+  ],
   providers: [
     AccessPassPlansService,
     AccessPassGrantsService,
@@ -58,6 +66,7 @@ import { MembershipModule } from '../membership/membership.module';
     AccessPassExpiryService,
     AccessPassPurchaseService,
     AccessPassPaymentListener,
+    CentralAccessPassMapper,
   ],
   exports: [
     AccessPassPlansService,
@@ -66,6 +75,7 @@ import { MembershipModule } from '../membership/membership.module';
     AccessPassCodesService,
     AccessPassEmailOutboxService,
     AccessPassPurchaseService,
+    CentralAccessPassMapper,
   ],
 })
 export class AccessPassModule {}

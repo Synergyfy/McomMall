@@ -110,6 +110,7 @@ export default function CreateAccessPassPage() {
   const [codeRedemptionEnabled, setCodeRedemptionEnabled] = useState(true);
   const [visibility, setVisibility] = useState<'public' | 'hidden'>('public');
   const [externalPlanId, setExternalPlanId] = useState('');
+  const [externalPlanIdTouched, setExternalPlanIdTouched] = useState(false);
   const [configuration, setConfiguration] = useState<AccessPassConfiguration>({
     ...DEFAULT_ACCESS_PASS_CONFIGURATION,
     quotas: { ...DEFAULT_ACCESS_PASS_CONFIGURATION.quotas },
@@ -148,7 +149,11 @@ export default function CreateAccessPassPage() {
 
   const handleNameChange = (value: string) => {
     setName(value);
-    if (!slugTouched) setSlug(slugify(value));
+    if (!slugTouched) {
+      const nextSlug = slugify(value);
+      setSlug(nextSlug);
+      if (!externalPlanIdTouched) setExternalPlanId(nextSlug);
+    }
   };
 
   const updateQuota = (
@@ -239,7 +244,7 @@ export default function CreateAccessPassPage() {
         purchaseEnabled,
         codeRedemptionEnabled,
         visibility,
-        externalPlanId: externalPlanId.trim() || null,
+        externalPlanId: externalPlanId.trim() || slug,
       });
       router.push('/admin/access-passes');
     } catch (err: any) {
@@ -320,8 +325,10 @@ export default function CreateAccessPassPage() {
                   id="ap-slug"
                   value={slug}
                   onChange={(event) => {
+                    const nextSlug = slugify(event.target.value);
                     setSlugTouched(true);
-                    setSlug(slugify(event.target.value));
+                    setSlug(nextSlug);
+                    if (!externalPlanIdTouched) setExternalPlanId(nextSlug);
                   }}
                   placeholder="summer-boost"
                   className="mt-1.5 h-11 font-mono text-sm"
@@ -335,12 +342,16 @@ export default function CreateAccessPassPage() {
                 <Input
                   id="ap-external"
                   value={externalPlanId}
-                  onChange={(event) => setExternalPlanId(event.target.value)}
-                  placeholder="Optional, e.g. mall-summer-boost"
+                  onChange={(event) => {
+                    setExternalPlanIdTouched(true);
+                    setExternalPlanId(event.target.value);
+                  }}
+                  placeholder="Stable ID, e.g. mall-summer-boost"
                   className="mt-1.5 h-11"
                 />
                 <p className="mt-1 text-[11px] text-slate-400">
-                  Matches upstream grants by external plan ID.
+                  Stable ID MCOM Central stores for bundles. Keep it unchanged
+                  after publishing; defaults to the slug.
                 </p>
               </div>
               <div className="sm:col-span-2">

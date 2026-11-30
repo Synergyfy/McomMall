@@ -1,3 +1,11 @@
+// @nestjs/schedule v12 ships ESM-only; stub the decorator surface for Jest.
+jest.mock('@nestjs/schedule', () => ({
+  Interval: () => () => undefined,
+  Timeout: () => () => undefined,
+  Cron: () => () => undefined,
+  CronExpression: { EVERY_MINUTE: '* * * * *', EVERY_HOUR: '0 * * * *' },
+}));
+
 import { ForbiddenException, UnauthorizedException } from '@nestjs/common';
 import { SsoService } from './sso.service';
 import { User } from '../users/entities/user.entity';
@@ -15,6 +23,8 @@ describe('SsoService - Entitlement & Trial Integration', () => {
   let userService: Partial<UsersService>;
   let dataSource: Partial<DataSource>;
   let mcomCentralService: Partial<McomCentralService>;
+  let accessPassEntitlementService: { getActivePasses: jest.Mock };
+  let centralAccessPassSync: { reconcileFromLogin: jest.Mock };
 
   beforeEach(() => {
     jest.restoreAllMocks();
@@ -56,7 +66,22 @@ describe('SsoService - Entitlement & Trial Integration', () => {
 
     mcomCentralService = {
       getIntrospectedEntitlement: jest.fn(),
+      getEntitlementSnapshot: jest.fn().mockResolvedValue(null),
       getUserPackages: jest.fn(),
+    };
+
+    accessPassEntitlementService = {
+      getActivePasses: jest.fn().mockResolvedValue([]),
+    };
+
+    centralAccessPassSync = {
+      reconcileFromLogin: jest.fn().mockResolvedValue({
+        checked: true,
+        checkedAt: new Date().toISOString(),
+        applied: [],
+        revoked: 0,
+        satisfiedByLocal: 0,
+      }),
     };
 
     service = new SsoService(
@@ -65,6 +90,8 @@ describe('SsoService - Entitlement & Trial Integration', () => {
       userService as any,
       dataSource as any,
       mcomCentralService as any,
+      accessPassEntitlementService as any,
+      centralAccessPassSync as any,
     );
   });
 
@@ -707,5 +734,102 @@ describe('SsoService - Entitlement & Trial Integration', () => {
     expect(result.planId).toBe('mall-pro-yearly');
     expect(result.planName).toBe('MCOM Mall Direct Plan');
     expect(result.isTrial).toBe(false);
+  });
+
+  it('reconciles Central access-pass packages during login', async () => {
+    const entitlement: PlatformEntitlement = {
+      version: '2026-10-01',
+      targetPlatform: {
+        clientId: 'mcom-mall',
+        platformSlug: 'mall',
+        name: 'MCOM Mall',
+      },
+      access: {
+        hasAccess: true,
+        accessType: 'DIRECT_PACKAGE',
+        upgradeUrl: 'http://localhost:3010/dashboard/memberships',
+      },
+      plan: {
+        planId: 'mall-7day-pass',
+        planName: '7-Day Mall Pass',
+        source: 'direct',
+        status: 'active',
+        expiresAt: new Date(Date.now() + 7 * 86400000).toISOString(),
+        quotas: { maxProducts: 50 },
+        limits: {},
+        features: [],
+      },
+      membershipContext: {
+        membershipPlanName: null,
+        membershipLevel: 'Bronze',
+        membershipStatus: 'active',
+        isIncludedInMembership: false,
+      },
+      trialContext: {
+        isInTrial: false,
+        hasPaidVerificationFee: false,
+        trialExpiresAt: null,
+        daysRemaining: 0,
+        programmeTasks: [],
+      },
+    };
+
+    const packages = [
+      {
+        id: 'pkg-1',
+        platform: 'mcom mall',
+        externalPlanId: 'mall-7day-pass',
+        packageName: '7-Day Mall Pass',
+        planType: 'ACCESS',
+        status: 'active',
+        expiresAt: new Date(Date.now() + 7 * 86400000).toISOString(),
+      },
+    ];
+
+    jest.spyOn(service, 'exchangeCode').mockResolvedValue({
+      accessToken: 'sso-access-token',
+      refreshToken: 'sso-refresh-token',
+      entitlement,
+      user: {
+        id: 'usr_central_pass',
+        email: 'merchant@store.com',
+        role: 'business',
+        name: 'Jane Merchant',
+        packages,
+      },
+    });
+
+    centralAccessPassSync.reconcileFromLogin.mockResolvedValue({
+      checked: true,
+      checkedAt: new Date().toISOString(),
+      applied: [
+        {
+          planId: 'plan-1',
+          planName: '7-Day Mall Pass',
+          source: 'central',
+          status: 'active',
+          externalPlanId: 'mall-7day-pass',
+          centralPackageId: 'pkg-1',
+          expiresAt: new Date(Date.now() + 7 * 86400000).toISOString(),
+          quotas: { maxProducts: 50 },
+          limits: {},
+          features: [],
+        },
+      ],
+      revoked: 0,
+      satisfiedByLocal: 0,
+    });
+
+    const result = await service.handleCallbackFromCode('test-code');
+
+    expect(centralAccessPassSync.reconcileFromLogin).toHaveBeenCalledWith(
+      expect.objectContaining({
+        localUserId: 'user-123',
+        centralUserId: 'usr_central_pass',
+        packages,
+      }),
+    );
+    expect(result.accessPasses).toHaveLength(1);
+    expect(result.accessPasses[0].centralPackageId).toBe('pkg-1');
   });
 });

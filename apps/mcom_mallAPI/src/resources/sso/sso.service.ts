@@ -22,6 +22,10 @@ import {
 } from './central-profile-sync';
 import { Business } from '../listings/entities/listing.entity';
 import { hierarchyToBusinessGeoPatch } from '../geography/business-geography.service';
+import { AccessPassEntitlementService } from '../access-passes/services/access-pass-entitlement.service';
+import { AccessPassGrant } from '../access-passes/entities/access-pass-grant.entity';
+import { AccessPassSource } from '../access-passes/enums/access-pass.enums';
+import { CentralAccessPassSyncService } from '../access-passes/central/central-access-pass-sync.service';
 
 @Injectable()
 export class SsoService {
@@ -34,6 +38,8 @@ export class SsoService {
     private readonly userService: UsersService,
     private readonly dataSource: DataSource,
     private readonly mcomCentralService: McomCentralService,
+    private readonly accessPassEntitlementService: AccessPassEntitlementService,
+    private readonly centralAccessPassSync: CentralAccessPassSyncService,
   ) {}
 
   getMcomSolutionsFrontendUrl(): string {
@@ -252,9 +258,12 @@ export class SsoService {
         }
       }
 
-      // Check if user has an active direct plan paid specifically for MCOM Mall
+      // Check if user has an active direct plan or access pass on MCOM Mall.
+      // A central-sourced pass is deliberately excluded: it must not override
+      // a fresh Central denial.
       let hasLocalActivePlan = false;
       let localActiveMembership: any = null;
+      let localActivePass: AccessPassGrant | null = null;
 
       try {
         const existingLocalUser = await this.userRepository.findOne({
@@ -280,6 +289,20 @@ export class SsoService {
             hasLocalActivePlan = true;
             localActiveMembership = activeMem;
           }
+
+          if (!hasLocalActivePlan) {
+            const passes =
+              await this.accessPassEntitlementService.getActivePasses(
+                existingLocalUser.id,
+              );
+            const localPass = passes.find(
+              (pass) => pass.source !== AccessPassSource.CENTRAL,
+            );
+            if (localPass) {
+              hasLocalActivePlan = true;
+              localActivePass = localPass;
+            }
+          }
         }
       } catch (err) {
         this.logger.warn(
@@ -287,54 +310,23 @@ export class SsoService {
         );
       }
 
-      if (hasLocalActivePlan && localActiveMembership) {
+      if (hasLocalActivePlan) {
         this.logger.log(
-          `User ${centralUser.email} has active direct plan on MCOM Mall (${localActiveMembership.planVariantId || localActiveMembership.planType || 'mall-direct'}), granting access.`,
+          `User ${centralUser.email} has active local MCOM Mall access ` +
+            `(${
+              localActiveMembership
+                ? localActiveMembership.planVariantId ||
+                  localActiveMembership.planType ||
+                  'membership'
+                : localActivePass?.planName || 'access-pass'
+            }), granting access.`,
         );
 
         if (!resolvedEntitlement || !resolvedEntitlement.access?.hasAccess) {
-          resolvedEntitlement = {
-            version: '2026-10-01',
-            targetPlatform: {
-              clientId: this.getClientId(),
-              platformSlug: 'mall',
-              name: 'MCOM Mall',
-            },
-            access: {
-              hasAccess: true,
-              accessType: 'DIRECT_PACKAGE',
-              upgradeUrl: `${this.getMcomSolutionsFrontendUrl()}/dashboard/memberships`,
-            },
-            plan: {
-              planId:
-                localActiveMembership.planVariantId ||
-                localActiveMembership.planType ||
-                'mall-direct',
-              planName: 'MCOM Mall Direct Plan',
-              source: 'direct',
-              status: 'active',
-              billingCycle: localActiveMembership.planType || null,
-              expiresAt: localActiveMembership.expiresAt
-                ? new Date(localActiveMembership.expiresAt).toISOString()
-                : null,
-              quotas: {},
-              limits: {},
-              features: [],
-            },
-            membershipContext: {
-              membershipPlanName: null,
-              membershipLevel: 'Direct',
-              membershipStatus: 'active',
-              isIncludedInMembership: false,
-            },
-            trialContext: {
-              isInTrial: false,
-              hasPaidVerificationFee: false,
-              trialExpiresAt: null,
-              daysRemaining: 0,
-              programmeTasks: [],
-            },
-          };
+          resolvedEntitlement = this.buildLocalDirectEntitlement({
+            membership: localActiveMembership,
+            pass: localActivePass,
+          });
         }
       } else if (resolvedEntitlement && resolvedEntitlement.access) {
         if (!resolvedEntitlement.access.hasAccess) {
@@ -405,10 +397,7 @@ export class SsoService {
         ? (this.jwtService.decode(tokenData.accessToken) as any)
         : null;
       if (
-        tokenPredatesCentralDeletion(
-          localUser.centralDeletedAt,
-          decoded?.iat,
-        )
+        tokenPredatesCentralDeletion(localUser.centralDeletedAt, decoded?.iat)
       ) {
         throw new UnauthorizedException('This account has been deleted.');
       }
@@ -427,6 +416,59 @@ export class SsoService {
     });
     localUser = synced.user;
 
+    // ── MCOM Central access-pass reconciliation ─────────────────────────
+    // Central's token exchange carries every platform package. Project the
+    // Mall access-pass packages into the local grant ledger so quotas, nav and
+    // the pass page work exactly like a locally purchased pass.
+    let syncedAccessPasses: any[] = [];
+    if (isOwnerRole) {
+      let centralPackages: any[] | null = Array.isArray(centralUser.packages)
+        ? centralUser.packages
+        : Array.isArray(centralUser.businessProfile?.packages)
+          ? centralUser.businessProfile.packages
+          : null;
+
+      if (!centralPackages && tokenData.accessToken) {
+        try {
+          const snapshot = await this.mcomCentralService.getEntitlementSnapshot(
+            centralUserId,
+            tokenData.accessToken,
+          );
+          if (Array.isArray(snapshot?.packages)) {
+            centralPackages = snapshot.packages;
+          }
+          if (!resolvedEntitlement && snapshot?.entitlement) {
+            resolvedEntitlement = snapshot.entitlement;
+          }
+        } catch (err) {
+          this.logger.warn(
+            `Could not load Central packages for ${centralUserId}: ${
+              err instanceof Error ? err.message : err
+            }`,
+          );
+        }
+      }
+
+      if (centralPackages) {
+        try {
+          const syncResult =
+            await this.centralAccessPassSync.reconcileFromLogin({
+              localUserId: localUser.id,
+              centralUserId,
+              entitlement: resolvedEntitlement,
+              packages: centralPackages,
+            });
+          syncedAccessPasses = syncResult.applied;
+        } catch (err) {
+          this.logger.warn(
+            `Central access-pass sync failed for ${centralUserId}: ${
+              err instanceof Error ? err.message : err
+            }`,
+          );
+        }
+      }
+    }
+
     // Mirror Central's canonical City → Borough → High Street → Local Mall
     // assignment onto the business. This is one lookup per login and is
     // best-effort: a Central hiccup must never block sign-in.
@@ -436,9 +478,9 @@ export class SsoService {
         15 * 60 * 1000 &&
       Boolean(
         synced.business.geoCityId ||
-          synced.business.geoBoroughId ||
-          synced.business.geoHighStreetId ||
-          synced.business.geoLocalMallId,
+        synced.business.geoBoroughId ||
+        synced.business.geoHighStreetId ||
+        synced.business.geoLocalMallId,
       );
 
     if (synced.business && !geographyIsFresh) {
@@ -456,10 +498,7 @@ export class SsoService {
         if (hierarchy) {
           await this.dataSource
             .getRepository(Business)
-            .update(
-              synced.business.id,
-              hierarchyToBusinessGeoPatch(hierarchy),
-            );
+            .update(synced.business.id, hierarchyToBusinessGeoPatch(hierarchy));
         }
       } catch (error) {
         this.logger.warn(
@@ -523,6 +562,76 @@ export class SsoService {
       planName,
       quotas,
       tasks,
+      accessPasses: syncedAccessPasses,
+    };
+  }
+
+  /**
+   * Builds a direct-package entitlement for a Mall-purchased membership or
+   * access pass when Central has no record of the local entitlement. This
+   * preserves the existing local-first behaviour while keeping Central as the
+   * decision source for Central-issued access.
+   */
+  private buildLocalDirectEntitlement(input: {
+    membership?: any;
+    pass?: AccessPassGrant | null;
+  }): any {
+    const { membership, pass } = input;
+    const configuration = (pass?.configuration ?? {}) as Record<string, any>;
+
+    return {
+      version: '2026-10-01',
+      targetPlatform: {
+        clientId: this.getClientId(),
+        platformSlug: 'mall',
+        name: 'MCOM Mall',
+      },
+      access: {
+        hasAccess: true,
+        accessType: 'DIRECT_PACKAGE',
+        upgradeUrl: `${this.getMcomSolutionsFrontendUrl()}/dashboard/memberships`,
+      },
+      plan: membership
+        ? {
+            planId:
+              membership.planVariantId || membership.planType || 'mall-direct',
+            planName: 'MCOM Mall Direct Plan',
+            source: 'direct',
+            status: 'active',
+            billingCycle: membership.planType || null,
+            expiresAt: membership.expiresAt
+              ? new Date(membership.expiresAt).toISOString()
+              : null,
+            quotas: {},
+            limits: {},
+            features: [],
+          }
+        : {
+            planId: pass?.externalPlanId || pass?.planId || 'mall-access-pass',
+            planName: pass?.planName || 'MCOM Mall Access Pass',
+            source: 'direct',
+            status: 'active',
+            billingCycle: null,
+            expiresAt: pass?.expiresAt
+              ? new Date(pass.expiresAt).toISOString()
+              : null,
+            quotas: configuration.quotas ?? {},
+            limits: configuration.featureFlags ?? {},
+            features: pass?.features ?? [],
+          },
+      membershipContext: {
+        membershipPlanName: null,
+        membershipLevel: membership ? 'Direct' : 'Access Pass',
+        membershipStatus: 'active',
+        isIncludedInMembership: false,
+      },
+      trialContext: {
+        isInTrial: false,
+        hasPaidVerificationFee: false,
+        trialExpiresAt: null,
+        daysRemaining: 0,
+        programmeTasks: [],
+      },
     };
   }
 

@@ -59,6 +59,8 @@ export interface AccessPassView {
   currency: string;
   codeId: string | null;
   transactionId: string | null;
+  externalPlanId?: string | null;
+  centralPackageId?: string | null;
 }
 
 export interface AccessPassMe {

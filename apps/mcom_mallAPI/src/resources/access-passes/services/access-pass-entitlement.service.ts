@@ -21,13 +21,13 @@ export interface AccessPassView {
   currency: string;
   codeId: string | null;
   transactionId: string | null;
+  externalPlanId: string | null;
+  centralPackageId: string | null;
 }
 
 @Injectable()
 export class AccessPassEntitlementService {
-  constructor(
-    private readonly grants: AccessPassGrantsService,
-  ) {}
+  constructor(private readonly grants: AccessPassGrantsService) {}
 
   /** Latest-expiring active, unexpired pass — the effective fallback entitlement. */
   getEffectivePass(
@@ -70,6 +70,9 @@ export class AccessPassEntitlementService {
     const disabledNavIds = Array.isArray(configuration.disabledNavIds)
       ? (configuration.disabledNavIds as string[])
       : [];
+    const centralPackageId = grant.metadata?.centralPackageId
+      ? String(grant.metadata.centralPackageId)
+      : null;
 
     return {
       id: grant.id,
@@ -90,6 +93,8 @@ export class AccessPassEntitlementService {
       currency: grant.currency,
       codeId: grant.codeId,
       transactionId: grant.transactionId,
+      externalPlanId: grant.externalPlanId ?? null,
+      centralPackageId,
     };
   }
 }
