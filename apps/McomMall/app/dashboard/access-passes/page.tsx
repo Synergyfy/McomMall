@@ -831,7 +831,7 @@ function PlanCard({
         <div className="mt-auto">
           <Button
             onClick={() => onSelect(plan)}
-            disabled={busy || disabled}
+            disabled={busy || disabled || isCurrent}
             className="h-11 w-full bg-orange-700 text-white hover:bg-orange-800"
           >
             {busy ? (
@@ -842,7 +842,7 @@ function PlanCard({
             ) : isCurrent ? (
               <>
                 <Sparkles className="h-4 w-4" />
-                Extend this pass
+                Active pass
               </>
             ) : isFree ? (
               <>
@@ -857,9 +857,11 @@ function PlanCard({
             )}
           </Button>
           <p className="mt-2 text-center text-[11px] text-gray-500">
-            {isFree
-              ? 'Free passes are activated instantly.'
-              : 'Secure checkout via MCOM Pay.'}
+            {isCurrent
+              ? 'This pass is already active on your account.'
+              : isFree
+                ? 'Free passes are activated instantly.'
+                : 'Secure checkout via MCOM Pay.'}
           </p>
         </div>
       </div>
@@ -1437,6 +1439,14 @@ export default function AccessPassesPage() {
   };
 
   const handleSelectPlan = async (plan: AccessPassPlan) => {
+    if (activePlanIds.has(plan.id)) {
+      toast.info(
+        'This pass is already active on your account. Choose a different pass.',
+        ACCESS_PASS_TOAST,
+      );
+      return;
+    }
+
     if (hasActivePlan) {
       setChoicePlan(plan);
       return;
@@ -1574,8 +1584,8 @@ export default function AccessPassesPage() {
                   Available passes
                 </h2>
                 <p className="text-sm text-gray-500">
-                  Buying the same pass again extends your current expiry. Buying
-                  a different pass adds it alongside.
+                  A pass you already hold can&apos;t be bought again while it is
+                  active. Buying a different pass adds it alongside.
                 </p>
               </div>
               <Badge variant="secondary" className="w-fit">

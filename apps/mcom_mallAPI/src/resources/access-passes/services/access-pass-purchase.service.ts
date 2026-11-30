@@ -165,6 +165,14 @@ export class AccessPassPurchaseService {
     // paid grant above keeps retries idempotent even after the plan changes.
     this.plansService.assertPurchasable(plan);
 
+    // A pass the user already holds cannot be bought again while it is active.
+    // Other passes remain available, and the same pass can be bought again
+    // after it expires. Code purchases are excluded because they do not
+    // activate an entitlement now.
+    if (!checkout && fulfilmentMode !== AccessPassFulfilmentMode.CODE) {
+      await this.assertPassNotAlreadyActive(userId, plan.id);
+    }
+
     const isFree = Number(plan.price) === 0;
     if (isFree) {
       const freeBase =
@@ -487,6 +495,21 @@ export class AccessPassPurchaseService {
       providerRef: verification.providerRef,
       provider: checkout.provider,
     });
+  }
+
+  private async assertPassNotAlreadyActive(
+    userId: string,
+    planId: string,
+  ): Promise<void> {
+    const activeGrants = await this.grantsService.findActiveGrants(userId);
+    const active = activeGrants.find((grant) => grant.planId === planId);
+    if (!active) return;
+
+    throw new ConflictException(
+      `You already have this access pass active until ${new Date(
+        active.expiresAt,
+      ).toLocaleDateString('en-GB')}. Choose a different pass or wait until it expires.`,
+    );
   }
 
   private async grantFreePass(

@@ -478,6 +478,36 @@ export class MembershipService {
     return price;
   }
 
+  /**
+   * Refuse to recharge for the exact plan that is already in force.
+   *
+   * A trial is excluded so it can be converted to a paid plan, and other
+   * variants stay purchasable so a business can upgrade mid-term.
+   */
+  private async assertPlanNotAlreadyActive(
+    userId: string,
+    targetVariantId: string,
+  ): Promise<void> {
+    const effective = await this.resolveEffectiveMembership(userId);
+    const current = effective?.membership;
+    if (!current || current.isTrial) return;
+    if (!current.planVariantId || current.planVariantId !== targetVariantId) {
+      return;
+    }
+    if (
+      current.expiresAt &&
+      new Date(current.expiresAt).getTime() <= Date.now()
+    ) {
+      return;
+    }
+
+    throw new ConflictException(
+      `You already have this plan active until ${new Date(
+        current.expiresAt,
+      ).toLocaleDateString('en-GB')}. Choose a different plan or wait until it expires.`,
+    );
+  }
+
   async initiateMembershipPayment(
     initiateDto: InitiateMembershipPaymentDto,
     user: User,
@@ -490,15 +520,15 @@ export class MembershipService {
     expiresAt?: string;
     provider: PaymentMethod;
   }> {
-    // Repurchase is allowed: paying for another (or the same) plan replaces
-    // the active membership once the new payment verifies. No conflict here —
-    // unverified initiates (Stripe intents, PayPal orders, wallet holds)
-    // simply expire on the provider side.
-
+    // Upgrades to a different variant are allowed, and the same plan can be
+    // renewed once it has expired. Buying the variant that is already in force
+    // would just replace it with an identical term, so it is refused before
+    // any provider intent/hold is created.
     let price = 0;
 
     const variantId = initiateDto.planVariantId || initiateDto.tierId;
     if (variantId) {
+      await this.assertPlanNotAlreadyActive(user.id, variantId);
       const { price: activePrice } =
         await this.plansService.resolveActivePrice(variantId);
       price = Number(activePrice.amount);
@@ -895,14 +925,21 @@ export class MembershipService {
 
       const savedMembership = await membershipRepo.save(membership);
 
-      // One charge may fund one membership only. Wallet captures are keyed by
+      // One charge may fund one payment only. Wallet captures are keyed by
       // their wallet transaction id so they get the same replay protection.
+      //
+      // Allocate against the *payment* row, not the membership row: a user has
+      // exactly one membership row which is updated in place on upgrade/renew,
+      // so keying by membership id would make every repeat purchase collide
+      // with the first charge ("This purchase already has a different payment
+      // recorded"). Each payment row is unique per charge, which still stops a
+      // single charge from being replayed to obtain a second entitlement.
       await this.paymentProviderService.allocateCharge(
         {
           mcomChargeId: mcomChargeId || `wallet:${transactionId}`,
           purpose: 'MEMBERSHIP',
-          entityType: 'membership',
-          entityId: savedMembership.id,
+          entityType: 'membership_payment',
+          entityId: savedPayment.id,
           userId: user.id,
           amountMinor: String(Math.round(Number(price) * 100)),
           currency: 'GBP',

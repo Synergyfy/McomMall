@@ -123,7 +123,7 @@ export class MembershipController {
   @ApiResponse({
     status: 409,
     description:
-      'Conflict. Only returned when the payment itself was already recorded.',
+      'Conflict. The same plan is already active, or the payment itself was already recorded.',
   })
   initiatePayment(
     @Body() initiateDto: InitiateMembershipPaymentDto,
@@ -159,7 +159,7 @@ export class MembershipController {
   @ApiResponse({
     status: 409,
     description:
-      'Conflict. Only returned when the payment itself was already recorded; paying again replaces the active membership.',
+      'Conflict. Only returned when the payment itself was already recorded.',
   })
   verifyPayment(
     @Body() verifyDto: VerifyMembershipPaymentDto,

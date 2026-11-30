@@ -36,7 +36,8 @@ import {
   RefreshCw,
   Zap,
   Rocket,
-  Crown
+  Crown,
+  Power
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
@@ -194,12 +195,60 @@ export default function MembershipPlansDashboard() {
   };
 
   const handleRenew = () => {
-    if (purchased) {
-      setSelection(purchased);
-    } else {
-      scrollToPlans();
-    }
+    // The active plan cannot be bought again until it expires.
+    if (activeMembership) return;
+    scrollToPlans();
   };
+
+  const benefitRows = privilegeQuotas
+    ? [
+        {
+          label: 'Products & Services',
+          value: `${privilegeQuotas.maxProducts} products · ${privilegeQuotas.maxServices} services`,
+        },
+        {
+          label: 'Images Per Listing',
+          value: `Up to ${privilegeQuotas.maxImagesPerListing}`,
+        },
+        {
+          label: 'Loyalty Programs',
+          value: `Up to ${privilegeQuotas.maxLoyaltyPrograms}`,
+        },
+        {
+          label: 'Featured Placement',
+          value:
+            privilegeQuotas.featuredListingAllowance > 0
+              ? `${privilegeQuotas.featuredListingAllowance} active slots`
+              : 'Not included',
+        },
+        {
+          label: 'Search Priority',
+          value: privilegeFlags?.priorityInSearch
+            ? 'Priority placement'
+            : 'Standard placement',
+        },
+      ]
+    : [];
+
+  const lockedFeatures = [
+    {
+      key: 'advancedAnalytics',
+      title: 'Advanced Analytics CRM',
+      text: 'Realtime customer conversion and journey details.',
+    },
+    {
+      key: 'dedicatedSupport',
+      title: 'Dedicated Support',
+      text: 'A named agent for billing and storefront help.',
+    },
+    {
+      key: 'allowCustomBranding',
+      title: 'Custom Branding Styling',
+      text: 'Tailor background cards and color codes for storefronts.',
+    },
+  ].filter(
+    (item) => !(privilegeFlags as Record<string, boolean> | undefined)?.[item.key],
+  );
 
   return (
     <div className="space-y-8 max-w-7xl">
@@ -269,146 +318,164 @@ export default function MembershipPlansDashboard() {
         </div>
       )}
 
-      {/* Quick Action Buttons */}
-      <div className="bg-white border border-gray-200 rounded-2xl p-6 shadow-sm">
-        <h4 className="text-xs font-bold text-gray-400 uppercase tracking-wider mb-4">Membership Actions</h4>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <button
-            onClick={scrollToPlans}
-            className="flex flex-col items-start p-5 rounded-xl border border-gray-150 hover:border-[#ff6900]/40 hover:bg-[#fcf8f6]/30 transition-all text-left group"
-          >
-            <div className="w-10 h-10 rounded-lg bg-orange-50 text-[#ff6900] flex items-center justify-center mb-3 group-hover:scale-105 transition-transform">
-              <TrendingUp className="w-5 h-5" />
-            </div>
-            <h5 className="font-bold text-sm text-gray-800 group-hover:text-[#ff6900] transition-colors">Upgrade Plan</h5>
-            <p className="text-xs text-gray-400 mt-1">Explore higher tiers to boost storefront footfall and search priority</p>
-          </button>
+      {/* Quick Actions */}
+      <div className="rounded-2xl border border-gray-200 bg-white px-4 py-3 shadow-sm sm:px-5">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <h4 className="text-[10px] font-bold uppercase tracking-[0.16em] text-gray-400">
+            Membership Actions
+          </h4>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              onClick={scrollToPlans}
+              className="group inline-flex items-center gap-2 rounded-full border border-gray-200 bg-white px-3.5 py-2 text-xs font-semibold text-gray-700 transition hover:border-[#ff6900]/40 hover:bg-orange-50/50 hover:text-[#ff6900]"
+            >
+              <TrendingUp className="h-3.5 w-3.5 text-[#ff6900]" />
+              Upgrade Plan
+            </button>
 
-          <button
-            onClick={() => document.getElementById('comparison-table')?.scrollIntoView({ behavior: 'smooth' })}
-            className="flex flex-col items-start p-5 rounded-xl border border-gray-150 hover:border-[#ff6900]/40 hover:bg-[#fcf8f6]/30 transition-all text-left group"
-          >
-            <div className="w-10 h-10 rounded-lg bg-orange-50 text-[#ff6900] flex items-center justify-center mb-3 group-hover:scale-105 transition-transform">
-              <Layers className="w-5 h-5" />
-            </div>
-            <h5 className="font-bold text-sm text-gray-800 group-hover:text-[#ff6900] transition-colors">Compare Plans</h5>
-            <p className="text-xs text-gray-400 mt-1">Compare features, limits, and pricing side-by-side</p>
-          </button>
+            <button
+              onClick={() =>
+                document
+                  .getElementById('comparison-table')
+                  ?.scrollIntoView({ behavior: 'smooth' })
+              }
+              className="group inline-flex items-center gap-2 rounded-full border border-gray-200 bg-white px-3.5 py-2 text-xs font-semibold text-gray-700 transition hover:border-[#ff6900]/40 hover:bg-orange-50/50 hover:text-[#ff6900]"
+            >
+              <Layers className="h-3.5 w-3.5 text-[#ff6900]" />
+              Compare Plans
+            </button>
 
-          <button
-            onClick={handleRenew}
-            className="flex flex-col items-start p-5 rounded-xl border border-gray-150 hover:border-[#ff6900]/40 hover:bg-[#fcf8f6]/30 transition-all text-left group"
-          >
-            <div className="w-10 h-10 rounded-lg bg-orange-50 text-[#ff6900] flex items-center justify-center mb-3 group-hover:scale-105 transition-transform">
-              <RefreshCw className="w-5 h-5" />
-            </div>
-            <h5 className="font-bold text-sm text-gray-800 group-hover:text-[#ff6900] transition-colors">Renew Membership</h5>
-            <p className="text-xs text-gray-400 mt-1">Extend your current plan variant or manage your active subscription</p>
-          </button>
+            <button
+              onClick={handleRenew}
+              disabled={Boolean(activeMembership)}
+              title={
+                activeMembership
+                  ? `Available when your plan expires${
+                      activeMembership.expiresAt
+                        ? ` on ${new Date(activeMembership.expiresAt).toLocaleDateString()}`
+                        : ''
+                    }`
+                  : undefined
+              }
+              className="group inline-flex items-center gap-2 rounded-full border border-gray-200 bg-white px-3.5 py-2 text-xs font-semibold text-gray-700 transition hover:border-[#ff6900]/40 hover:bg-orange-50/50 hover:text-[#ff6900] disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:border-gray-200 disabled:hover:bg-white disabled:hover:text-gray-700"
+            >
+              <RefreshCw className="h-3.5 w-3.5 text-[#ff6900]" />
+              Renew Membership
+            </button>
 
-          <button
-            onClick={() =>
-              updateRenewal.mutate(!(renewal?.autoRenew ?? false))
-            }
-            disabled={updateRenewal.isPending || !activeMembership}
-            className="flex flex-col items-start p-5 rounded-xl border border-gray-150 hover:border-[#ff6900]/40 hover:bg-[#fcf8f6]/30 transition-all text-left group disabled:opacity-60"
-          >
-            <div className="w-10 h-10 rounded-lg bg-orange-50 text-[#ff6900] flex items-center justify-center mb-3 group-hover:scale-105 transition-transform">
-              <RefreshCw className="w-5 h-5" />
-            </div>
-            <h5 className="font-bold text-sm text-gray-800 group-hover:text-[#ff6900] transition-colors">
-              {renewal?.autoRenew
-                ? 'Cancel auto-renewal'
-                : 'Enable auto-renewal'}
-            </h5>
-            <p className="text-xs text-gray-400 mt-1">
-              {renewal?.autoRenew
-                ? 'Renewals debit your MCOM Wallet at each period end. You can re-enable any time.'
-                : 'Renew automatically from your MCOM Wallet. Charges are one per billing period.'}
-            </p>
-          </button>
+            <button
+              onClick={() =>
+                updateRenewal.mutate(!(renewal?.autoRenew ?? false))
+              }
+              disabled={updateRenewal.isPending || !activeMembership}
+              className="group inline-flex items-center gap-2 rounded-full border border-gray-200 bg-white px-3.5 py-2 text-xs font-semibold text-gray-700 transition hover:border-[#ff6900]/40 hover:bg-orange-50/50 hover:text-[#ff6900] disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:border-gray-200 disabled:hover:bg-white disabled:hover:text-gray-700"
+            >
+              <Power className="h-3.5 w-3.5 text-[#ff6900]" />
+              {renewal?.autoRenew ? 'Cancel auto-renewal' : 'Enable auto-renewal'}
+              <span
+                className={cn(
+                  'h-1.5 w-1.5 rounded-full',
+                  renewal?.autoRenew ? 'bg-emerald-500' : 'bg-gray-300',
+                )}
+              />
+            </button>
 
-          <Link
-            href="/dashboard/support-tickets"
-            className="flex flex-col items-start p-5 rounded-xl border border-gray-150 hover:border-[#ff6900]/40 hover:bg-[#fcf8f6]/30 transition-all text-left group w-full"
-          >
-            <div className="w-10 h-10 rounded-lg bg-orange-50 text-[#ff6900] flex items-center justify-center mb-3 group-hover:scale-105 transition-transform">
-              <HelpCircle className="w-5 h-5" />
-            </div>
-            <h5 className="font-bold text-sm text-gray-800 group-hover:text-[#ff6900] transition-colors">Contact Support</h5>
-            <p className="text-xs text-gray-400 mt-1">Talk to our customer service and billing team</p>
-          </Link>
+            <Link
+              href="/dashboard/support-tickets"
+              className="group inline-flex items-center gap-2 rounded-full border border-gray-200 bg-white px-3.5 py-2 text-xs font-semibold text-gray-700 transition hover:border-[#ff6900]/40 hover:bg-orange-50/50 hover:text-[#ff6900]"
+            >
+              <HelpCircle className="h-3.5 w-3.5 text-[#ff6900]" />
+              Contact Support
+            </Link>
+          </div>
         </div>
       </div>
 
       {/* Current Features vs Locked Features */}
       {activeMembership && privilegeQuotas ? (
-        <div className="bg-white border border-gray-200 rounded-3xl p-6 shadow-sm">
-          <h4 className="text-lg font-bold text-gray-900 mb-6">Your Plan Privileges</h4>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-            <div className="space-y-4">
-              <h5 className="text-sm font-bold text-emerald-600 flex items-center gap-1.5 uppercase tracking-wider">
-                <CheckCircle2 className="w-5 h-5" />
-                Active Benefits
-              </h5>
-              <div className="space-y-2">
-                <div className="flex justify-between py-2 border-b border-gray-100 text-xs">
-                  <span className="font-semibold text-gray-700">Products & Services</span>
-                  <span className="text-emerald-600 font-bold">
-                    {privilegeQuotas.maxProducts} products · {privilegeQuotas.maxServices} services
-                  </span>
-                </div>
-                <div className="flex justify-between py-2 border-b border-gray-100 text-xs">
-                  <span className="font-semibold text-gray-700">Images Per Listing</span>
-                  <span className="text-emerald-600 font-bold">Up to {privilegeQuotas.maxImagesPerListing}</span>
-                </div>
-                <div className="flex justify-between py-2 border-b border-gray-100 text-xs">
-                  <span className="font-semibold text-gray-700">Loyalty Programs</span>
-                  <span className="text-emerald-600 font-bold">Up to {privilegeQuotas.maxLoyaltyPrograms}</span>
-                </div>
-                <div className="flex justify-between py-2 border-b border-gray-100 text-xs">
-                  <span className="font-semibold text-gray-700">Featured Placement</span>
-                  <span className="text-emerald-600 font-bold">
-                    {privilegeQuotas.featuredListingAllowance > 0
-                      ? `${privilegeQuotas.featuredListingAllowance} active slots`
-                      : 'Not included'}
-                  </span>
-                </div>
-                <div className="flex justify-between py-2 border-b border-gray-100 text-xs">
-                  <span className="font-semibold text-gray-700">Search Priority</span>
-                  <span className="text-emerald-600 font-bold">
-                    {privilegeFlags?.priorityInSearch ? 'Priority placement' : 'Standard placement'}
-                  </span>
-                </div>
-              </div>
+        <div className="rounded-3xl border border-gray-200 bg-white p-5 shadow-sm sm:p-6">
+          <div className="mb-5 flex flex-wrap items-end justify-between gap-2">
+            <div>
+              <h4 className="text-lg font-bold text-gray-900">Your Plan Privileges</h4>
+              <p className="mt-0.5 text-xs text-gray-500">
+                Everything included in {planDisplayName}.
+              </p>
             </div>
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-emerald-700">
+              <CheckCircle2 className="h-3 w-3" />
+              Active
+            </span>
+          </div>
 
-            <div className="space-y-4">
-              <h5 className="text-sm font-bold text-amber-600 flex items-center gap-1.5 uppercase tracking-wider">
-                <HelpCircle className="w-5 h-5" />
-                Locked Features (Upgrade to unlock)
-              </h5>
-              <div className="space-y-3">
-                {[
-                  { key: 'advancedAnalytics', title: 'Advanced Analytics CRM', text: 'Realtime customer conversion and journey details.' },
-                  { key: 'dedicatedSupport', title: 'Dedicated Support', text: 'A named agent for billing and storefront help.' },
-                  { key: 'allowCustomBranding', title: 'Custom Branding Styling', text: 'Tailor background cards and color codes for storefronts.' },
-                ].filter((item) => !(privilegeFlags as Record<string, boolean> | undefined)?.[item.key]).map((item) => (
-                  <div key={item.key} className="flex justify-between items-center bg-amber-50/30 border border-amber-100 p-3 rounded-xl">
-                    <div>
-                      <h6 className="font-bold text-xs text-gray-800">{item.title}</h6>
-                      <p className="text-[10px] text-gray-500 mt-0.5">{item.text}</p>
-                    </div>
-                    <Button
-                      size="sm"
-                      onClick={scrollToPlans}
-                      className="bg-[#ff6900] hover:bg-[#a14000] text-white text-[10px] py-1.5 px-3 h-8 rounded-lg font-bold"
-                    >
-                      Upgrade
-                    </Button>
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+            {/* Active benefits */}
+            <div className="rounded-2xl border border-emerald-100 bg-emerald-50/30 p-4">
+              <div className="mb-3 flex items-center gap-2">
+                <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-100 text-emerald-700">
+                  <CheckCircle2 className="h-4 w-4" />
+                </span>
+                <h5 className="text-[11px] font-bold uppercase tracking-wider text-emerald-700">
+                  Active Benefits
+                </h5>
+              </div>
+              <dl className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {benefitRows.map((row) => (
+                  <div
+                    key={row.label}
+                    className="flex items-center justify-between gap-2 rounded-xl border border-emerald-100/70 bg-white/80 px-3 py-2"
+                  >
+                    <dt className="text-[11px] font-medium text-gray-600">
+                      {row.label}
+                    </dt>
+                    <dd className="whitespace-nowrap text-[11px] font-bold text-emerald-700">
+                      {row.value}
+                    </dd>
                   </div>
                 ))}
+              </dl>
+            </div>
+
+            {/* Locked features */}
+            <div className="rounded-2xl border border-amber-100 bg-amber-50/30 p-4">
+              <div className="mb-3 flex items-center gap-2">
+                <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-amber-100 text-amber-700">
+                  <HelpCircle className="h-4 w-4" />
+                </span>
+                <h5 className="text-[11px] font-bold uppercase tracking-wider text-amber-700">
+                  Locked Features
+                </h5>
               </div>
+              {lockedFeatures.length ? (
+                <div className="space-y-2">
+                  {lockedFeatures.map((item) => (
+                    <div
+                      key={item.key}
+                      className="flex items-center justify-between gap-3 rounded-xl border border-amber-100/70 bg-white/80 px-3 py-2"
+                    >
+                      <div className="min-w-0">
+                        <h6 className="text-[11px] font-bold text-gray-800">
+                          {item.title}
+                        </h6>
+                        <p className="mt-0.5 line-clamp-1 text-[10px] text-gray-500">
+                          {item.text}
+                        </p>
+                      </div>
+                      <Button
+                        size="sm"
+                        onClick={scrollToPlans}
+                        className="h-7 shrink-0 rounded-lg bg-[#ff6900] px-2.5 text-[10px] font-bold text-white hover:bg-[#a14000]"
+                      >
+                        Upgrade
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="flex items-center gap-2 rounded-xl border border-emerald-100/70 bg-white/80 px-3 py-3 text-[11px] font-semibold text-emerald-700">
+                  <CheckCircle2 className="h-4 w-4" />
+                  All plan features are unlocked.
+                </div>
+              )}
             </div>
           </div>
         </div>
