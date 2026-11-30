@@ -2,82 +2,81 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import api from '@/service/api';
 import { toast } from 'sonner';
 import {
-  AdminPromotionalOffer,
-  AdminPromotionalOfferPage,
-  AdminPromotionalOfferStats,
-  AffiliateClickRow,
-  AffiliateSummary,
-  AffiliateTransactionRow,
-  CreatePromotionalOfferPayload,
-  PagedAffiliateRows,
-  PromotionalOfferFilters,
+  AdminPromotionOffer,
+  AdminPromotionOfferPage,
+  AdminPromotionOfferStats,
+  CreatePromotionOfferPayload,
+  PromotionOfferFilters,
 } from './types';
 
-const getStats = async (): Promise<AdminPromotionalOfferStats> => {
+const getStats = async (): Promise<AdminPromotionOfferStats> => {
   const { data } = await api.get('/admin/promotional-offers/stats');
   return data;
 };
 
-export const useGetPromotionalOfferStats = () =>
+export const useGetPromotionOfferStats = () =>
   useQuery({
-    queryKey: ['admin-promotional-offer-stats'],
+    queryKey: ['admin-promotion-offer-stats'],
     queryFn: getStats,
   });
 
 const getOffers = async (
-  filters: PromotionalOfferFilters,
-): Promise<AdminPromotionalOfferPage> => {
+  filters: PromotionOfferFilters,
+): Promise<AdminPromotionOfferPage> => {
   const { data } = await api.get('/admin/promotional-offers', {
     params: filters,
   });
   return data;
 };
 
-export const useGetPromotionalOffers = (
-  filters: PromotionalOfferFilters = {},
+export const useGetPromotionOffers = (
+  filters: PromotionOfferFilters = {},
 ) =>
   useQuery({
-    queryKey: ['admin-promotional-offers', filters],
+    queryKey: ['admin-promotion-offers', filters],
     queryFn: () => getOffers(filters),
   });
 
-const getOffer = async (id: string): Promise<AdminPromotionalOffer> => {
+/** Alias kept for the promotional campaign builder. */
+export const useGetPromotionalOffers = useGetPromotionOffers;
+
+const getOffer = async (id: string): Promise<AdminPromotionOffer> => {
   const { data } = await api.get(`/admin/promotional-offers/${id}`);
   return data;
 };
 
-export const useGetPromotionalOffer = (id?: string) =>
+export const useGetPromotionOffer = (id?: string) =>
   useQuery({
-    queryKey: ['admin-promotional-offer', id],
+    queryKey: ['admin-promotion-offer', id],
     queryFn: () => getOffer(id as string),
     enabled: !!id,
   });
 
 const createOffer = async (
-  payload: CreatePromotionalOfferPayload,
-): Promise<AdminPromotionalOffer> => {
+  payload: CreatePromotionOfferPayload,
+): Promise<AdminPromotionOffer> => {
   const { data } = await api.post('/admin/promotional-offers', payload);
   return data;
 };
 
-export const useCreatePromotionalOffer = () => {
+export const useCreatePromotionOffer = () => {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: createOffer,
     onSuccess: () => {
       queryClient.invalidateQueries({
-        queryKey: ['admin-promotional-offers'],
+        queryKey: ['admin-promotion-offers'],
       });
       queryClient.invalidateQueries({
-        queryKey: ['admin-promotional-offer-stats'],
+        queryKey: ['admin-promotion-offer-stats'],
       });
-      toast.success('Promotional offer saved.');
+      toast.success('Promotion saved.');
     },
     onError: (error: any) =>
       toast.error(
         error?.response?.data?.message ||
           error?.message ||
-          'Could not save the promotional offer.',
+          'Could not save the promotion.',
       ),
   });
 };
@@ -87,8 +86,8 @@ const updateOffer = async ({
   payload,
 }: {
   id: string;
-  payload: Partial<CreatePromotionalOfferPayload>;
-}): Promise<AdminPromotionalOffer> => {
+  payload: Partial<CreatePromotionOfferPayload>;
+}): Promise<AdminPromotionOffer> => {
   const { data } = await api.patch(
     `/admin/promotional-offers/${id}`,
     payload,
@@ -96,27 +95,27 @@ const updateOffer = async ({
   return data;
 };
 
-export const useUpdatePromotionalOffer = () => {
+export const useUpdatePromotionOffer = () => {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: updateOffer,
     onSuccess: (data) => {
       queryClient.invalidateQueries({
-        queryKey: ['admin-promotional-offers'],
+        queryKey: ['admin-promotion-offers'],
       });
       queryClient.invalidateQueries({
-        queryKey: ['admin-promotional-offer', data.id],
+        queryKey: ['admin-promotion-offer', data.id],
       });
       queryClient.invalidateQueries({
-        queryKey: ['admin-promotional-offer-stats'],
+        queryKey: ['admin-promotion-offer-stats'],
       });
-      toast.success('Promotional offer updated.');
+      toast.success('Promotion updated.');
     },
     onError: (error: any) =>
       toast.error(
         error?.response?.data?.message ||
           error?.message ||
-          'Could not update the promotional offer.',
+          'Could not update the promotion.',
       ),
   });
 };
@@ -126,119 +125,24 @@ const deleteOffer = async (id: string) => {
   return data;
 };
 
-export const useDeletePromotionalOffer = () => {
+export const useDeletePromotionOffer = () => {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: deleteOffer,
     onSuccess: () => {
       queryClient.invalidateQueries({
-        queryKey: ['admin-promotional-offers'],
+        queryKey: ['admin-promotion-offers'],
       });
       queryClient.invalidateQueries({
-        queryKey: ['admin-promotional-offer-stats'],
+        queryKey: ['admin-promotion-offer-stats'],
       });
-      toast.success('Promotional offer archived.');
+      toast.success('Promotion archived.');
     },
     onError: (error: any) =>
       toast.error(
         error?.response?.data?.message ||
           error?.message ||
-          'Could not archive the promotional offer.',
-      ),
-  });
-};
-
-const getAffiliateSummary = async (): Promise<AffiliateSummary> => {
-  const { data } = await api.get('/admin/affiliate/summary');
-  return data;
-};
-
-export const useGetAffiliateSummary = () =>
-  useQuery({
-    queryKey: ['admin-affiliate-summary'],
-    queryFn: getAffiliateSummary,
-  });
-
-const getClicks = async (params: {
-  page?: number;
-  limit?: number;
-  businessId?: string;
-  offerId?: string;
-}): Promise<PagedAffiliateRows<AffiliateClickRow>> => {
-  const { data } = await api.get('/admin/affiliate/clicks', { params });
-  return data;
-};
-
-export const useGetAffiliateClicks = (params: {
-  page?: number;
-  limit?: number;
-  businessId?: string;
-  offerId?: string;
-}) =>
-  useQuery({
-    queryKey: ['admin-affiliate-clicks', params],
-    queryFn: () => getClicks(params),
-  });
-
-const getTransactions = async (params: {
-  page?: number;
-  limit?: number;
-  businessId?: string;
-  offerId?: string;
-  status?: string;
-}): Promise<PagedAffiliateRows<AffiliateTransactionRow>> => {
-  const { data } = await api.get('/admin/affiliate/transactions', {
-    params,
-  });
-  return data;
-};
-
-export const useGetAffiliateTransactions = (params: {
-  page?: number;
-  limit?: number;
-  businessId?: string;
-  offerId?: string;
-  status?: string;
-}) =>
-  useQuery({
-    queryKey: ['admin-affiliate-transactions', params],
-    queryFn: () => getTransactions(params),
-  });
-
-const syncAwin = async (payload?: {
-  startDate?: string;
-  endDate?: string;
-}) => {
-  const { data } = await api.post(
-    '/admin/promotional-offers/affiliate/sync',
-    payload || {},
-  );
-  return data;
-};
-
-export const useSyncAwin = () => {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: syncAwin,
-    onSuccess: (data: any) => {
-      queryClient.invalidateQueries({
-        queryKey: ['admin-affiliate-summary'],
-      });
-      queryClient.invalidateQueries({
-        queryKey: ['admin-affiliate-transactions'],
-      });
-      queryClient.invalidateQueries({
-        queryKey: ['admin-affiliate-clicks'],
-      });
-      toast.success(
-        `Awin sync complete. ${data?.received ?? 0} transactions received.`,
-      );
-    },
-    onError: (error: any) =>
-      toast.error(
-        error?.response?.data?.message ||
-          error?.message ||
-          'Awin sync failed.',
+          'Could not archive the promotion.',
       ),
   });
 };

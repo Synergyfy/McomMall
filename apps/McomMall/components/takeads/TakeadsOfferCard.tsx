@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { ArrowUpRight, BadgePercent, Loader2, ShieldCheck } from 'lucide-react';
+import { ArrowUpRight, BadgePercent, Loader2 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
 import { getTakeadsClickUrl } from '@/service/takeads/hook';
@@ -31,37 +31,49 @@ export default function TakeadsOfferCard({
     source,
     placement: offer.placement,
   });
+  const ctaLabel =
+    offer.promotionMethod === 'whole_merchant'
+      ? 'Visit website'
+      : offer.offerType === 'coupon' || offer.offerType === 'deal'
+        ? 'View deal'
+        : 'Shop now';
+  const merchantLabel = offer.merchantName || 'External merchant';
 
   return (
     <div
       className={cn(
-        'group flex h-full flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm transition-all duration-300 hover:-translate-y-0.5 hover:border-sky-300 hover:shadow-lg',
+        'group flex h-full flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm transition-all duration-300 hover:-translate-y-0.5 hover:border-emerald-300 hover:shadow-lg',
         className,
       )}
     >
-      <div className="relative aspect-[4/3] overflow-hidden bg-slate-50">
+      <div className="relative flex aspect-[16/10] items-center justify-center overflow-hidden border-b border-slate-100 bg-gradient-to-br from-slate-100 via-white to-emerald-50/40">
         {image ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img
             src={image}
             alt={offer.title}
-            className="h-full w-full object-cover transition-transform duration-700 group-hover:scale-105"
+            className="h-full w-full object-contain p-5 transition-transform duration-700 group-hover:scale-105"
           />
         ) : (
-          <div className="flex h-full w-full items-center justify-center text-slate-300">
-            <BadgePercent className="h-10 w-10" />
+          <div className="flex flex-col items-center gap-1.5 text-emerald-700/50">
+            <BadgePercent className="h-9 w-9" />
+            <span className="text-[10px] font-bold uppercase tracking-widest">
+              Affiliate offer
+            </span>
           </div>
         )}
-        <div className="absolute left-3 top-3 flex flex-wrap gap-2">
-          <Badge className="border-0 bg-sky-600 text-[10px] font-bold uppercase tracking-wide text-white hover:bg-sky-600">
+        <div className="absolute left-3 top-3 flex flex-wrap gap-1.5">
+          <Badge className="border-0 bg-emerald-600 text-[10px] font-bold uppercase tracking-wide text-white shadow-sm hover:bg-emerald-600">
             {offer.sourceLabel}
           </Badge>
-          <Badge
-            variant="outline"
-            className="border-slate-200 bg-white/90 text-[10px] font-bold uppercase text-slate-700"
-          >
-            {offer.offerType}
-          </Badge>
+          {!compact && (
+            <Badge
+              variant="outline"
+              className="border-slate-200 bg-white/90 text-[10px] font-bold uppercase text-slate-700"
+            >
+              {offer.offerType}
+            </Badge>
+          )}
         </div>
         {offer.isFeatured && (
           <div className="absolute right-3 top-3 rounded-full bg-amber-500 px-2.5 py-1 text-[10px] font-black uppercase tracking-wide text-white shadow">
@@ -71,12 +83,10 @@ export default function TakeadsOfferCard({
       </div>
 
       <div className="flex flex-1 flex-col p-4">
-        <p className="mb-1 text-[11px] font-bold uppercase tracking-wide text-sky-700">
-          {offer.merchantName
-            ? `From ${offer.merchantName}`
-            : 'External merchant offer'}
+        <p className="mb-1 line-clamp-1 text-[11px] font-bold uppercase tracking-wide text-emerald-700">
+          {offer.offerType} · From {merchantLabel}
         </p>
-        <h3 className="line-clamp-2 text-base font-bold text-gray-900">
+        <h3 className="line-clamp-2 text-base font-bold leading-snug text-gray-900">
           {offer.title}
         </h3>
         {!compact && (offer.shortDescription || offer.description) && (
@@ -86,11 +96,11 @@ export default function TakeadsOfferCard({
         )}
 
         {offer.couponCode && (
-          <div className="mt-2 inline-flex w-fit items-center gap-1 rounded-lg border border-dashed border-sky-300 bg-sky-50 px-2 py-1">
-            <span className="text-[10px] font-bold uppercase text-sky-600">
+          <div className="mt-2.5 inline-flex w-fit items-center gap-1.5 rounded-lg border border-dashed border-emerald-300 bg-emerald-50 px-2.5 py-1">
+            <span className="text-[10px] font-bold uppercase tracking-wide text-emerald-600">
               Code
             </span>
-            <code className="text-xs font-black tracking-wide text-sky-900">
+            <code className="text-xs font-black tracking-wide text-emerald-900">
               {offer.couponCode}
             </code>
           </div>
@@ -108,35 +118,27 @@ export default function TakeadsOfferCard({
               type="button"
               onClick={() => onCtaClick(offer)}
               disabled={ctaLoading}
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-sky-600 px-4 py-2.5 text-sm font-bold text-white transition-colors hover:bg-sky-700 disabled:cursor-wait disabled:opacity-70"
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-bold text-white transition-colors hover:bg-emerald-700 disabled:cursor-wait disabled:opacity-70"
             >
               {ctaLoading ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
               ) : (
                 <ArrowUpRight className="h-4 w-4" />
               )}
-              {offer.promotionMethod === 'whole_merchant'
-                ? `Visit ${offer.merchantName || 'merchant'} website`
-                : offer.offerType === 'coupon' || offer.offerType === 'deal'
-                  ? 'View deal'
-                  : `Buy from ${offer.merchantName || 'merchant'}`}
+              <span className="truncate">{ctaLabel}</span>
             </button>
           ) : (
             <Link
               href={href}
               target="_blank"
               rel="noopener noreferrer"
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-sky-600 px-4 py-2.5 text-sm font-bold text-white transition-colors hover:bg-sky-700"
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-bold text-white transition-colors hover:bg-emerald-700"
             >
-              {offer.promotionMethod === 'whole_merchant'
-                ? `Visit ${offer.merchantName || 'merchant'} website`
-                : offer.offerType === 'coupon' || offer.offerType === 'deal'
-                  ? 'View deal'
-                  : `Buy from ${offer.merchantName || 'merchant'}`}
-              <ArrowUpRight className="h-4 w-4" />
+              <span className="truncate">{ctaLabel}</span>
+              <ArrowUpRight className="h-4 w-4 shrink-0" />
             </Link>
           )}
-          <TakeadsDisclosure compact />
+          {!compact && <TakeadsDisclosure compact />}
         </div>
       </div>
     </div>

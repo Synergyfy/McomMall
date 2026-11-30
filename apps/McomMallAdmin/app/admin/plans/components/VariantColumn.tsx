@@ -33,8 +33,6 @@ const FLAG_FIELDS: Array<{ key: string; label: string }> = [
   { key: 'priorityInSearch', label: 'Priority Search' },
   { key: 'advancedAnalytics', label: 'Analytics' },
   { key: 'dedicatedSupport', label: 'Support' },
-  { key: 'allowCustomBranding', label: 'Branding' },
-  { key: 'allowGroupCreation', label: 'Groups' },
 ];
 
 interface VariantColumnProps {

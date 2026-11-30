@@ -9,6 +9,7 @@ import {
   TakeadsAction,
   TakeadsClickReport,
   TakeadsCoupon,
+  TakeadsCouponDetail,
   TakeadsCouponFilters,
   TakeadsMcomClick,
   TakeadsMerchant,
@@ -20,7 +21,6 @@ import {
   TakeadsOverview,
   TakeadsProductPerformanceReport,
   TakeadsReportSummary,
-  TakeadsSettings,
   TakeadsSyncRun,
   TakeadsSyncType,
   UpdateTakeadsOfferPayload,
@@ -34,15 +34,6 @@ export const useGetTakeadsOverview = () =>
     queryKey: ['takeads-overview'],
     queryFn: async (): Promise<TakeadsOverview> => {
       const { data } = await api.get('/admin/takeads/overview');
-      return data;
-    },
-  });
-
-export const useGetTakeadsSettings = () =>
-  useQuery({
-    queryKey: ['takeads-settings'],
-    queryFn: async (): Promise<TakeadsSettings> => {
-      const { data } = await api.get('/admin/takeads/settings');
       return data;
     },
   });
@@ -143,7 +134,7 @@ export const useGetTakeadsCoupons = (filters: TakeadsCouponFilters = {}) =>
 export const useGetTakeadsCoupon = (id?: string) =>
   useQuery({
     queryKey: ['takeads-coupon', id],
-    queryFn: async (): Promise<TakeadsCoupon> => {
+    queryFn: async (): Promise<TakeadsCouponDetail> => {
       const { data } = await api.get(`/admin/takeads/coupons/${id}`);
       return data;
     },

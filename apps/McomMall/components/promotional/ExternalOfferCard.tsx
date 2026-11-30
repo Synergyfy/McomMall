@@ -39,7 +39,7 @@ export default function ExternalOfferCard({
     Number(offer.salePrice) < Number(offer.price);
 
   const claimingBusinessId = businessId || offer.businessId || undefined;
-  const sellerName = offer.businessName || offer.advertiserName;
+  const sellerName = offer.businessName || offer.brand;
   const href = getPromotionalClickUrl(offer.id, {
     businessId: claimingBusinessId,
     source,
@@ -109,7 +109,7 @@ export default function ExternalOfferCard({
             </>
           ) : (
             <span className="text-sm font-semibold text-gray-500">
-              View price at advertiser
+              View price on partner site
             </span>
           )}
         </div>
@@ -121,12 +121,12 @@ export default function ExternalOfferCard({
             rel="noopener noreferrer"
             className="flex w-full items-center justify-center gap-2 rounded-xl bg-sky-600 px-4 py-2.5 text-sm font-bold text-white transition-colors hover:bg-sky-700"
           >
-            View at advertiser
+            {offer.ctaText || 'View offer'}
             <ArrowUpRight className="h-4 w-4" />
           </Link>
           <p className="mt-2 flex items-center justify-center gap-1 text-center text-[10px] text-gray-400">
             <ShieldCheck className="h-3 w-3" />
-            You&apos;ll complete this purchase on the advertiser&apos;s site
+            You&apos;ll complete this purchase on the partner&apos;s site
           </p>
         </div>
       </div>

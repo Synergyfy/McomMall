@@ -13,6 +13,17 @@ import { GiftCardService } from '../gift-card/gift-card.service';
 import { CouponService } from '../coupon/coupon.service';
 import { OfferService } from '../offer/offer.service';
 import { PlansService } from '../plans/services/plans.service';
+import { AccessPassEntitlementService } from '../access-passes/services/access-pass-entitlement.service';
+import { AccessPassGrant } from '../access-passes/entities/access-pass-grant.entity';
+import { daysRemaining } from '../access-passes/utils/access-pass-date.util';
+
+export type CapabilitySource = 'membership' | 'access_pass' | 'none';
+
+export interface EffectiveCapability {
+  config: TierConfig | null;
+  source: CapabilitySource;
+  accessPass?: AccessPassGrant | null;
+}
 
 export enum ActionType {
   REQUIRE_TIER = 'REQUIRE_TIER',
@@ -47,10 +58,20 @@ export class CapabilityService {
     private readonly offerService: OfferService,
     @Inject(forwardRef(() => PlansService))
     private readonly plansService: PlansService,
+    private readonly accessPassEntitlementService: AccessPassEntitlementService,
   ) {}
 
-  async getEffectiveConfig(userId: string): Promise<TierConfig | null> {
-    // 1. Try Membership (Paid/Assigned/Trial/CHS)
+  /**
+   * Resolves the configuration and its source in one pass.
+   *
+   * Precedence: local plan / Central grant / trial (all represented by a
+   * membership row) first, then the latest-expiring active access pass. Access
+   * passes are deliberately the fallback; they never override a plan.
+   */
+  async getEffectiveConfigWithSource(
+    userId: string,
+  ): Promise<EffectiveCapability> {
+    // 1. Membership (paid, assigned, trial or CHS bundled plan)
     const membership = await this.membershipService.findActiveWithTier(userId);
     if (membership && membership.isActive) {
       const isExpired =
@@ -62,7 +83,10 @@ export class CapabilityService {
               membership.planVariantId,
             );
             if (variant?.configuration) {
-              return variant.configuration as TierConfig;
+              return {
+                config: variant.configuration as TierConfig,
+                source: 'membership',
+              };
             }
           } catch (e) {
             this.logger.warn(
@@ -73,10 +97,32 @@ export class CapabilityService {
       }
     }
 
-    // No membership row, no CHS grant and no trial means no plan capability.
+    // 2. Access-pass fallback. Returning the snapshot (not the live plan)
+    //    keeps an already-bought pass stable across catalogue edits.
+    try {
+      const pass =
+        await this.accessPassEntitlementService.getEffectivePass(userId);
+      if (pass?.configuration) {
+        return {
+          config: pass.configuration as TierConfig,
+          source: 'access_pass',
+          accessPass: pass,
+        };
+      }
+    } catch (e) {
+      this.logger.warn(
+        `Failed to resolve access pass for user ${userId}: ${e?.message || e}`,
+      );
+    }
+
     // Never fall back to an arbitrary plan: that would hand a free/unpaid user
     // the quotas and feature flags of whichever plan happened to sort first.
-    return null;
+    return { config: null, source: 'none', accessPass: null };
+  }
+
+  async getEffectiveConfig(userId: string): Promise<TierConfig | null> {
+    const effective = await this.getEffectiveConfigWithSource(userId);
+    return effective.config;
   }
 
   async checkPermission(
@@ -188,11 +234,13 @@ export class CapabilityService {
   }
 
   async getUsageSummary(userId: string) {
-    const config = await this.getEffectiveConfig(userId);
+    const { config, source, accessPass } =
+      await this.getEffectiveConfigWithSource(userId);
     if (!config) {
       return {
         hasAccess: false,
-        message: 'No active membership or trial found.',
+        source: 'none',
+        message: 'No active membership, trial or access pass found.',
       };
     }
 
@@ -212,6 +260,13 @@ export class CapabilityService {
 
     return {
       hasAccess: true,
+      source,
+      planName: accessPass?.planName ?? null,
+      expiresAt: accessPass?.expiresAt ?? null,
+      daysRemaining: accessPass
+        ? daysRemaining(accessPass.expiresAt)
+        : null,
+      disabledNavIds: config.disabledNavIds ?? [],
       quotas: {
         products: {
           used: productCount,

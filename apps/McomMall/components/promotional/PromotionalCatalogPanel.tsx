@@ -4,13 +4,10 @@ import { useMemo, useState } from 'react';
 import {
   ArrowUpRight,
   BadgePercent,
-  CheckCircle2,
   Eye,
   Info,
   Loader2,
-  MousePointerClick,
   PackageCheck,
-  PoundSterling,
   Search,
   Store,
   Trash2,
@@ -22,7 +19,6 @@ import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 import {
   getPromotionalClickUrl,
-  useGetMyAffiliatePerformance,
   useGetMyPromotionalCatalogue,
   useImportPromotionalOffer,
   useRemovePromotionalOffer,
@@ -43,7 +39,6 @@ export default function PromotionalCatalogPanel({
 }: PromotionalCatalogPanelProps) {
   const { data, isLoading, isError, error } =
     useGetMyPromotionalCatalogue(offeringType);
-  const { data: performance } = useGetMyAffiliatePerformance();
   const importOffer = useImportPromotionalOffer();
   const removeOffer = useRemovePromotionalOffer();
   const [filter, setFilter] = useState<Filter>('all');
@@ -58,7 +53,7 @@ export default function PromotionalCatalogPanel({
       list = list.filter(
         (offer) =>
           offer.name.toLowerCase().includes(term) ||
-          offer.advertiserName?.toLowerCase().includes(term) ||
+          offer.brand?.toLowerCase().includes(term) ||
           offer.category?.toLowerCase().includes(term),
       );
     }
@@ -111,6 +106,8 @@ export default function PromotionalCatalogPanel({
   }
 
   const importedCount = data?.data?.filter((offer) => offer.imported).length ?? 0;
+  const totalCount = data?.data?.length ?? 0;
+  const availableCount = Math.max(totalCount - importedCount, 0);
 
   return (
     <div className="space-y-5">
@@ -125,16 +122,34 @@ export default function PromotionalCatalogPanel({
               {offeringType === 'service' ? 'services' : 'products'}
             </h3>
             <p className="mt-1 text-sm text-slate-600">
-              These offers are managed by MCOM and supplied by external
-              advertisers. Add an offer to your storefront to promote it. You
-              cannot edit its price, description, images or stock — and you can
-              remove it at any time.
+              These offers are managed by MCOM and link straight to the partner
+              page where the customer buys the product or pays for the service.
+              Add an offer to your storefront to promote it. You cannot edit its
+              price, description or images — and you can remove it at any time.
             </p>
           </div>
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className="grid grid-cols-3 gap-3">
+        <div className="rounded-xl border border-slate-200 bg-white p-4">
+          <div className="flex items-center gap-2 text-slate-500">
+            <BadgePercent className="h-4 w-4" />
+            <span className="text-xs font-semibold uppercase">Available</span>
+          </div>
+          <p className="mt-1 text-2xl font-black text-slate-900">
+            {totalCount}
+          </p>
+        </div>
+        <div className="rounded-xl border border-slate-200 bg-white p-4">
+          <div className="flex items-center gap-2 text-slate-500">
+            <Store className="h-4 w-4" />
+            <span className="text-xs font-semibold uppercase">To add</span>
+          </div>
+          <p className="mt-1 text-2xl font-black text-slate-900">
+            {availableCount}
+          </p>
+        </div>
         <div className="rounded-xl border border-slate-200 bg-white p-4">
           <div className="flex items-center gap-2 text-slate-500">
             <PackageCheck className="h-4 w-4" />
@@ -142,35 +157,6 @@ export default function PromotionalCatalogPanel({
           </div>
           <p className="mt-1 text-2xl font-black text-slate-900">
             {importedCount}
-          </p>
-        </div>
-        <div className="rounded-xl border border-slate-200 bg-white p-4">
-          <div className="flex items-center gap-2 text-slate-500">
-            <MousePointerClick className="h-4 w-4" />
-            <span className="text-xs font-semibold uppercase">Clicks</span>
-          </div>
-          <p className="mt-1 text-2xl font-black text-slate-900">
-            {performance?.summary.totalClicks ?? 0}
-          </p>
-        </div>
-        <div className="rounded-xl border border-slate-200 bg-white p-4">
-          <div className="flex items-center gap-2 text-slate-500">
-            <CheckCircle2 className="h-4 w-4" />
-            <span className="text-xs font-semibold uppercase">
-              Approved sales
-            </span>
-          </div>
-          <p className="mt-1 text-2xl font-black text-slate-900">
-            {performance?.summary.approvedTransactions ?? 0}
-          </p>
-        </div>
-        <div className="rounded-xl border border-slate-200 bg-white p-4">
-          <div className="flex items-center gap-2 text-slate-500">
-            <PoundSterling className="h-4 w-4" />
-            <span className="text-xs font-semibold uppercase">Earnings</span>
-          </div>
-          <p className="mt-1 text-2xl font-black text-slate-900">
-            £{(performance?.summary.businessEarnings ?? 0).toFixed(2)}
           </p>
         </div>
       </div>
@@ -205,7 +191,7 @@ export default function PromotionalCatalogPanel({
           <Input
             value={search}
             onChange={(event) => setSearch(event.target.value)}
-            placeholder="Search offers or advertisers…"
+            placeholder="Search offers or brands…"
             className="pl-9"
           />
         </div>
@@ -263,7 +249,7 @@ export default function PromotionalCatalogPanel({
                 </div>
                 <div className="flex flex-1 flex-col p-4">
                   <p className="text-[11px] font-bold uppercase tracking-wide text-sky-700">
-                    {offer.advertiserName || 'External advertiser'}
+                    {offer.brand || 'MCOM promotion'}
                   </p>
                   <h4 className="mt-1 line-clamp-2 font-bold text-slate-900">
                     {offer.name}
@@ -278,7 +264,7 @@ export default function PromotionalCatalogPanel({
                       </span>
                     ) : (
                       <span className="text-sm text-slate-500">
-                        Price at advertiser
+                        Price on partner site
                       </span>
                     )}
                     {offer.category ? (
@@ -334,7 +320,7 @@ export default function PromotionalCatalogPanel({
                   </div>
                   <p className="mt-2 flex items-start gap-1 text-[10px] text-slate-400">
                     <Info className="mt-0.5 h-3 w-3 shrink-0" />
-                    Read-only. MCOM manages this offer and its advertiser link.
+                    Read-only. MCOM manages this offer and its external link.
                   </p>
                 </div>
               </div>

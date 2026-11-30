@@ -49,8 +49,10 @@ import {
   SheetTitle,
 } from '@/components/ui/sheet';
 import { useGetMarketplacePublic } from '@/service/marketplace/hook';
+import { useGetCategories } from '@/service/taxonomy/hook';
 import {
   ResolveLocationParams,
+  useGetPublicProductBrands,
   useGetPublicProducts,
   useGetPublicServices,
   useGetPublicVouchers,
@@ -72,6 +74,7 @@ import { Product } from '@/service/listings/types';
 import ExternalOfferCard from '@/components/promotional/ExternalOfferCard';
 import { useGetPublicPromotionalOffers } from '@/service/promotional-offers/hook';
 import TakeadsOfferCard from '@/components/takeads/TakeadsOfferCard';
+import TakeadsDisclosure from '@/components/takeads/TakeadsDisclosure';
 import { useGetPublicTakeadsOffers } from '@/service/takeads/hook';
 import { PublicTakeadsOffer } from '@/service/takeads/types';
 
@@ -142,7 +145,6 @@ const MARKETPLACE_QUERY_KEYS = [
   'minPrice',
   'maxPrice',
   'brand',
-  'rating',
   'locationLevel',
   'locationId',
   'locationName',
@@ -199,13 +201,11 @@ function getInitialFilters(
     5000,
     Math.max(minPrice, numberParam('maxPrice', 5000)),
   );
-  const rating = numberParam('rating', 0);
 
   return {
     categories: getQueryValues(query, 'category'),
     priceRange: [minPrice, maxPrice],
     brands: getQueryValues(query, 'brand'),
-    minRating: rating > 0 ? rating : null,
   };
 }
 
@@ -400,9 +400,6 @@ export default function MarketplaceClient({
       params.set('maxPrice', String(filters.priceRange[1]));
     }
     filters.brands.forEach((brand) => params.append('brand', brand));
-    if (filters.minRating !== null) {
-      params.set('rating', String(filters.minRating));
-    }
     if (locationSelection.level !== 'all') {
       params.set('locationLevel', locationSelection.level);
       if ('id' in locationSelection) {
@@ -492,24 +489,24 @@ export default function MarketplaceClient({
       initialData: activeScope ? undefined : initialPublicData,
     });
 
+  const { data: taxonomyCategories = [] } = useGetCategories();
+
   const sidebarBanners = useMemo(
     () => publicData?.sidebarBanners || [],
     [publicData],
   );
-  const apiCategories = useMemo(
-    () => publicData?.categories || [],
-    [publicData],
-  );
   const sections = useMemo(() => publicData?.sections || {}, [publicData]);
 
-  // Resolve Category ID from Selection
-  const selectedCategoryId = useMemo(() => {
-    if (filters.categories.length === 0) return undefined;
-    // Assuming single category selection for now or taking the first one
-    const selectedName = filters.categories[0];
-    const categoryObj = apiCategories.find((c) => c.name === selectedName);
-    return categoryObj?.targetCategoryId;
-  }, [filters.categories, apiCategories]);
+  // Product.category stores the MCOM taxonomy category name, so filtering by
+  // the selected taxonomy category name matches the live catalogue.
+  const selectedCategory = filters.categories[0] ?? undefined;
+  // Affiliate offers are classified by taxonomy ID instead.
+  const selectedCategoryId = useMemo(
+    () =>
+      taxonomyCategories.find((category) => category.name === selectedCategory)
+        ?.id,
+    [taxonomyCategories, selectedCategory],
+  );
 
   // Data Fetching: Discovery
   const isSearching = searchQuery.trim().length > 0;
@@ -518,21 +515,29 @@ export default function MarketplaceClient({
     page: currentPage,
     limit: ITEMS_PER_PAGE,
     search: searchQuery,
-    // Only pass category if we have a valid resolved UUID.
-    // If user selected a name but ID isn't found, we don't filter (fallback) to avoid empty grid on mismatch.
-    category: selectedCategoryId || undefined,
+    category: selectedCategory,
+    brands: filters.brands.length ? filters.brands.join(',') : undefined,
     minPrice: filters.priceRange[0] > 0 ? filters.priceRange[0] : undefined,
     maxPrice: filters.priceRange[1] < 5000 ? filters.priceRange[1] : undefined,
     ...locationParams,
   };
+
+  // Real brands for the sidebar, scoped to the current catalogue filters.
+  const { data: brandFacets = [] } = useGetPublicProductBrands(
+    {
+      search: searchQuery.trim() || undefined,
+      category: selectedCategory,
+      ...locationParams,
+    },
+    { enabled: listingType === 'products' },
+  );
 
   // Fetch "New Products" specifically for the "All" view
   // Only inject initialData if params match default (page 1, etc.)
   const isDefaultProductsQuery =
     currentPage === 1 &&
     !searchQuery &&
-    !selectedCategoryId &&
-    !filters.minRating &&
+    !filters.categories.length &&
     !activeScope &&
     filters.priceRange[0] === 0 &&
     filters.priceRange[1] === 5000;
@@ -847,18 +852,10 @@ export default function MarketplaceClient({
     return slides;
   }, [flashSaleConfig, sidebarBanners]);
 
-  const sidebarCategories = useMemo(() => {
-    if (apiCategories.length > 0) {
-      return apiCategories.map((c) => ({ name: c.name, count: undefined }));
-    }
-    return [];
-  }, [apiCategories]);
-
-  const brandStats = [
-    { name: 'Samsung', count: 12 },
-    { name: 'Apple', count: 8 },
-    { name: 'Nike', count: 15 },
-  ];
+  const sidebarCategories = useMemo(
+    () => taxonomyCategories.map((category) => ({ name: category.name })),
+    [taxonomyCategories],
+  );
 
   useEffect(() => {
     if (sidebarSlides.length <= 1) return;
@@ -1226,6 +1223,7 @@ export default function MarketplaceClient({
               />
             ))}
           </div>
+          <TakeadsDisclosure className="mt-4" />
         </div>
       </div>
     );
@@ -1236,14 +1234,39 @@ export default function MarketplaceClient({
       <div className="container relative z-10 mx-auto px-4">
         {/* Search & Category Navigation */}
         <div className="mt-6 mb-4">
-          <div className="relative max-w-2xl mx-auto mb-5">
-            <Search className="absolute left-4 top-1/2 -translate-y-1/2 h-5 w-5 text-gray-400" />
-            <Input
-              placeholder="Search products, services, businesses, vouchers..."
-              className="pl-12 h-12 bg-white border-gray-200 rounded-full text-base focus-visible:ring-orange-500 shadow-sm"
-              value={searchQuery}
-              onChange={(e) => handleSearchChange(e.target.value)}
-            />
+          <div className="mx-auto mb-5 flex w-full max-w-3xl flex-col gap-3 sm:flex-row sm:items-center">
+            <div className="relative min-w-0 flex-1">
+              <Search className="absolute left-4 top-1/2 -translate-y-1/2 h-5 w-5 text-gray-400" />
+              <Input
+                placeholder="Search products, services, businesses, vouchers..."
+                className="pl-12 h-12 bg-white border-gray-200 rounded-full text-base focus-visible:ring-orange-500 shadow-sm"
+                value={searchQuery}
+                onChange={(e) => handleSearchChange(e.target.value)}
+              />
+            </div>
+            <div className="flex shrink-0 items-center justify-center gap-2">
+              <MarketplaceLocationPicker
+                selection={locationSelection}
+                resolved={resolvedLocation}
+                isResolving={isResolvingLocation}
+                onSelect={handleLocationSelect}
+                onUseMyLocation={handleUseMyLocation}
+              />
+              {activeScope && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleLocationSelect({
+                      level: 'all',
+                      name: 'All locations',
+                    })
+                  }
+                  className="rounded-full px-3 py-2 text-xs font-semibold text-gray-500 hover:bg-white hover:text-orange-600"
+                >
+                  Clear location
+                </button>
+              )}
+            </div>
           </div>
 
           <div className="mb-4 flex justify-end md:hidden">
@@ -1351,57 +1374,12 @@ export default function MarketplaceClient({
             </Sheet>
           </div>
 
-          <div className="hidden md:flex md:flex-wrap md:items-center md:justify-center md:gap-2 md:pb-2">
-            {MARKETPLACE_CATEGORIES.map(({ key, label, icon: Icon }) => (
-              <button
-                key={key}
-                type="button"
-                aria-pressed={listingType === key}
-                onClick={() => setListingType(key)}
-                className={`flex min-h-11 items-center justify-center gap-2 whitespace-nowrap rounded-full px-5 py-2.5 text-sm font-semibold transition-all ${
-                  listingType === key
-                    ? 'bg-orange-500 text-white shadow-md shadow-orange-500/25'
-                    : 'border border-gray-200 bg-white text-gray-600 hover:bg-gray-100'
-                }`}
-              >
-                <Icon className="h-4 w-4 shrink-0" />
-                {label}
-              </button>
-            ))}
-          </div>
-
-          {/* Location filter — sits with the type filters, like Amazon/Jumia */}
-          <div className="mt-4 hidden flex-wrap items-center justify-center gap-2 md:flex">
-            <MarketplaceLocationPicker
-              selection={locationSelection}
-              resolved={resolvedLocation}
-              isResolving={isResolvingLocation}
-              onSelect={handleLocationSelect}
-              onUseMyLocation={handleUseMyLocation}
-            />
-            {activeScope && (
-              <button
-                type="button"
-                onClick={() =>
-                  handleLocationSelect({
-                    level: 'all',
-                    name: 'All locations',
-                  })
-                }
-                className="rounded-full px-3 py-2 text-xs font-semibold text-gray-500 hover:bg-white hover:text-orange-600"
-              >
-                Clear location
-              </button>
-            )}
-          </div>
         </div>
 
         {/* 2. Main Layout Split */}
-        <div className="flex flex-col lg:flex-row gap-8">
+        <div className="flex flex-col md:flex-row gap-8">
           {/* Left Sidebar */}
-          <aside
-            className={`${listingType === 'all' ? 'hidden' : 'hidden lg:block'} w-64 flex-shrink-0`}
-          >
+          <aside className="hidden w-64 flex-shrink-0 md:block">
             <div className="sticky top-28 space-y-8 max-h-[calc(100vh-8rem)] overflow-y-auto custom-scrollbar">
               {/* Category / Type Selector */}
               <div className="bg-white p-5 rounded-xl shadow-sm border border-gray-100">
@@ -1537,7 +1515,8 @@ export default function MarketplaceClient({
 
               <MarketplaceSidebar
                 categories={sidebarCategories}
-                brands={brandStats}
+                brands={brandFacets}
+                showBrands={listingType === 'products'}
                 onFilterChange={handleFilterChange}
                 initialFilters={filters}
               />

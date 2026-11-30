@@ -496,7 +496,8 @@ export class ProductService {
   }
 
   async findAllPublic(searchDto: ProductSearchDto): Promise<PageDto<Product>> {
-    const { page, limit, search, minPrice, maxPrice, category } = searchDto;
+    const { page, limit, search, minPrice, maxPrice, category, brands } =
+      searchDto;
 
     const queryBuilder = this.productRepository.createQueryBuilder('product');
 
@@ -542,6 +543,18 @@ export class ProductService {
       queryBuilder.andWhere('product.category = :category', { category });
     }
 
+    if (brands) {
+      const brandList = brands
+        .split(',')
+        .map((brand) => brand.trim())
+        .filter(Boolean);
+      if (brandList.length) {
+        queryBuilder.andWhere('product.brand IN (:...brandList)', {
+          brandList,
+        });
+      }
+    }
+
     applyBusinessLocationFilter(
       queryBuilder,
       'business',
@@ -565,6 +578,81 @@ export class ProductService {
     });
 
     return new PageDto(items, pageMetaDto);
+  }
+
+  /**
+   * Brand facets for the public catalogue. Uses the same visibility and
+   * location rules as the product search so the counts match the grid.
+   */
+  async findPublicBrands(
+    searchDto: ProductSearchDto,
+  ): Promise<{ name: string; count: number }[]> {
+    const { search, minPrice, maxPrice, category } = searchDto;
+
+    const queryBuilder = this.productRepository.createQueryBuilder('product');
+
+    queryBuilder
+      .leftJoin('product.business', 'business')
+      .leftJoin('business.location', 'businessLocation')
+      .where('product.approvalStatus = :approvalStatus', {
+        approvalStatus: ApprovalStatus.APPROVED,
+      })
+      .andWhere('product.productStatus = :status', { status: 'published' })
+      .andWhere('product.visibility = :visibility', { visibility: 'public' })
+      .andWhere('product.adminDisabled = :adminDisabled', {
+        adminDisabled: false,
+      })
+      .andWhere('business.status = :businessStatus', {
+        businessStatus: BusinessStatus.PUBLISHED,
+      })
+      .andWhere(
+        '(product.enableStockManagement = :disableStockManagement OR product.stock > :minStock OR (product.variations IS NOT NULL AND jsonb_path_exists(product.variations, :jsonPath)))',
+        {
+          disableStockManagement: false,
+          minStock: 0,
+          jsonPath: '$[*] ? (@.stock > 0)',
+        },
+      )
+      .andWhere("product.brand IS NOT NULL")
+      .andWhere("TRIM(product.brand) <> ''");
+
+    if (search) {
+      queryBuilder.andWhere(
+        '(product.title ILIKE :search OR product.description ILIKE :search OR product.shortDescription ILIKE :search)',
+        { search: `%${search}%` },
+      );
+    }
+    if (minPrice !== undefined) {
+      queryBuilder.andWhere('product.price >= :minPrice', { minPrice });
+    }
+    if (maxPrice !== undefined) {
+      queryBuilder.andWhere('product.price <= :maxPrice', { maxPrice });
+    }
+    if (category) {
+      queryBuilder.andWhere('product.category = :category', { category });
+    }
+
+    applyBusinessLocationFilter(
+      queryBuilder,
+      'business',
+      searchDto,
+      'loc',
+      'businessLocation',
+    );
+
+    const rows = await queryBuilder
+      .select('product.brand', 'name')
+      .addSelect('COUNT(*)', 'count')
+      .groupBy('product.brand')
+      .orderBy('COUNT(*)', 'DESC')
+      .addOrderBy('product.brand', 'ASC')
+      .limit(100)
+      .getRawMany<{ name: string; count: string }>();
+
+    return rows.map((row) => ({
+      name: row.name,
+      count: Number(row.count),
+    }));
   }
 
   /**

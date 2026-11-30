@@ -11,6 +11,7 @@ import {
   Link2,
   Loader2,
   Pause,
+  Pencil,
   Rocket,
   Save,
   X,
@@ -38,12 +39,71 @@ import {
 } from '@/service/takeads/hook';
 import {
   TakeadsCommissionModel,
+  TakeadsOffer,
   TakeadsOfferType,
   TakeadsPromotionMethod,
   TakeadsVisibility,
   UpdateTakeadsOfferPayload,
 } from '@/service/takeads/types';
 import PlanVariantMultiSelect from '@/app/admin/takeads/components/PlanVariantMultiSelect';
+import { OfferImagesEditor } from '@/app/admin/takeads/components/OfferImagesEditor';
+import {
+  OfferActionDialog,
+  OfferActionKind,
+} from '@/app/admin/takeads/components/OfferActionDialog';
+
+const buildOfferForm = (
+  offer: TakeadsOffer,
+): UpdateTakeadsOfferPayload => ({
+  title: offer.title,
+  shortDescription: offer.shortDescription ?? '',
+  description: offer.description ?? '',
+  images: offer.images ?? [],
+  imageSource: offer.imageSource ?? '',
+  mcomSectorId: offer.mcomSectorId ?? '',
+  mcomCategoryId: offer.mcomCategoryId ?? '',
+  mcomSubCategoryId: offer.mcomSubCategoryId ?? '',
+  offerType: offer.offerType,
+  promotionMethod: offer.promotionMethod ?? undefined,
+  campaignLabel: offer.campaignLabel ?? '',
+  termsAndConditions: offer.termsAndConditions ?? '',
+  countryCode: offer.countryCode,
+  currency: 'GBP',
+  commissionModel: offer.commissionModel ?? 'auto',
+  visibility: offer.visibility ?? 'public',
+  allowedPlanVariantIds: offer.allowedPlanVariantIds ?? [],
+  isFeatured: offer.isFeatured,
+  displayOrder: offer.displayOrder,
+  adminDisabled: offer.adminDisabled,
+  startDate: offer.startDate ? offer.startDate.slice(0, 10) : '',
+  endDate: offer.endDate ? offer.endDate.slice(0, 10) : '',
+});
+
+const promotionMethodLabels: Record<TakeadsPromotionMethod, string> = {
+  specific_destination: 'Specific destination',
+  whole_merchant: 'Whole merchant',
+};
+
+const commissionModelLabels: Record<TakeadsCommissionModel, string> = {
+  auto: 'Auto — TakeAds chooses',
+  CPA: 'CPA — commission per action',
+  CPC: 'CPC — paid per click',
+};
+
+function ReadOnlyField({
+  label,
+  children,
+}: {
+  label: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="space-y-1">
+      <p className="text-xs font-semibold uppercase text-slate-400">{label}</p>
+      <div className="text-sm text-slate-700">{children}</div>
+    </div>
+  );
+}
 
 export default function TakeadsOfferDetailPage() {
   const params = useParams();
@@ -56,35 +116,20 @@ export default function TakeadsOfferDetailPage() {
   const reject = useRejectTakeadsOffer();
 
   const [form, setForm] = useState<UpdateTakeadsOfferPayload>({});
-  const [imagesText, setImagesText] = useState('');
+  const [isEditing, setIsEditing] = useState(false);
+  const [pendingAction, setPendingAction] = useState<OfferActionKind | null>(
+    null,
+  );
 
+  const offerId = offer?.id;
   useEffect(() => {
     if (!offer) return;
-    setForm({
-      title: offer.title,
-      shortDescription: offer.shortDescription ?? '',
-      description: offer.description ?? '',
-      imageSource: offer.imageSource ?? '',
-      mcomSectorId: offer.mcomSectorId ?? '',
-      mcomCategoryId: offer.mcomCategoryId ?? '',
-      mcomSubCategoryId: offer.mcomSubCategoryId ?? '',
-      offerType: offer.offerType,
-      promotionMethod: offer.promotionMethod ?? undefined,
-      campaignLabel: offer.campaignLabel ?? '',
-      termsAndConditions: offer.termsAndConditions ?? '',
-      countryCode: offer.countryCode,
-      currency: 'GBP',
-      commissionModel: offer.commissionModel ?? 'auto',
-      visibility: offer.visibility ?? 'public',
-      allowedPlanVariantIds: offer.allowedPlanVariantIds ?? [],
-      isFeatured: offer.isFeatured,
-      displayOrder: offer.displayOrder,
-      adminDisabled: offer.adminDisabled,
-      startDate: offer.startDate ? offer.startDate.slice(0, 10) : '',
-      endDate: offer.endDate ? offer.endDate.slice(0, 10) : '',
-    });
-    setImagesText((offer.images ?? []).join('\n'));
-  }, [offer]);
+    setForm(buildOfferForm(offer));
+    setIsEditing(false);
+    // Only re-initialise when switching offers; background refetches must not
+    // discard in-progress edits.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [offerId]);
 
   if (isLoading) {
     return (
@@ -112,19 +157,63 @@ export default function TakeadsOfferDetailPage() {
     form.visibility !== 'plan_only' ||
     (form.allowedPlanVariantIds?.length ?? 0) > 0;
 
-  const save = () => {
-    update.mutate({
-      id: offer.id,
-      payload: {
-        ...form,
-        images: imagesText
-          .split('\n')
-          .map((line) => line.trim())
-          .filter(Boolean),
-        startDate: form.startDate || undefined,
-        endDate: form.endDate || undefined,
+  const startEditing = () => {
+    setForm(buildOfferForm(offer));
+    setIsEditing(true);
+  };
+
+  const cancelEditing = () => {
+    setForm(buildOfferForm(offer));
+    setIsEditing(false);
+  };
+
+  const save = (onSuccess?: () => void) => {
+    update.mutate(
+      {
+        id: offer.id,
+        payload: {
+          ...form,
+          images: form.images ?? [],
+          startDate: form.startDate || undefined,
+          endDate: form.endDate || undefined,
+        },
       },
-    });
+      {
+        onSuccess: () => {
+          setIsEditing(false);
+          onSuccess?.();
+        },
+      },
+    );
+  };
+
+  const actionPending =
+    update.isPending ||
+    action.isPending ||
+    reject.isPending ||
+    resolve.isPending;
+
+  const confirmAction = () => {
+    if (!pendingAction) return;
+    const close = () => setPendingAction(null);
+
+    if (pendingAction === 'save') return save(close);
+    if (pendingAction === 'resolve') {
+      return resolve.mutate(offer.id, { onSuccess: close });
+    }
+    if (pendingAction === 'reject') {
+      return reject.mutate(
+        {
+          id: offer.id,
+          reviewNote: 'Rejected from the offer detail page.',
+        },
+        { onSuccess: close },
+      );
+    }
+    return action.mutate(
+      { id: offer.id, action: pendingAction },
+      { onSuccess: close },
+    );
   };
 
   return (
@@ -176,6 +265,19 @@ export default function TakeadsOfferDetailPage() {
           </div>
         </div>
         <div className="flex flex-wrap gap-2">
+          {isEditing ? (
+            <Badge
+              variant="outline"
+              className="self-center border-sky-200 bg-sky-50 px-3 py-1 text-sky-700"
+            >
+              Editing
+            </Badge>
+          ) : (
+            <Button onClick={startEditing}>
+              <Pencil className="mr-2 h-4 w-4" />
+              Edit offer
+            </Button>
+          )}
           <Button variant="outline" asChild>
             <Link href={`/admin/takeads/offers/${offer.id}/preview`}>
               <Eye className="mr-2 h-4 w-4" />
@@ -184,7 +286,7 @@ export default function TakeadsOfferDetailPage() {
           </Button>
           <Button
             variant="outline"
-            onClick={() => resolve.mutate(offer.id)}
+            onClick={() => setPendingAction('resolve')}
             disabled={resolve.isPending}
           >
             <Link2 className="mr-2 h-4 w-4" />
@@ -193,7 +295,7 @@ export default function TakeadsOfferDetailPage() {
           {offer.approvalStatus === 'pending' && (
             <Button
               variant="outline"
-              onClick={() => action.mutate({ id: offer.id, action: 'approve' })}
+              onClick={() => setPendingAction('approve')}
               disabled={action.isPending || !offer.resolvedTrackingUrl}
             >
               <Check className="mr-2 h-4 w-4" />
@@ -203,7 +305,7 @@ export default function TakeadsOfferDetailPage() {
           {offer.approvalStatus === 'approved' &&
             offer.publicationStatus !== 'published' && (
               <Button
-                onClick={() => action.mutate({ id: offer.id, action: 'publish' })}
+                onClick={() => setPendingAction('publish')}
                 disabled={action.isPending}
               >
                 <Rocket className="mr-2 h-4 w-4" />
@@ -213,7 +315,7 @@ export default function TakeadsOfferDetailPage() {
           {offer.publicationStatus === 'published' && (
             <Button
               variant="outline"
-              onClick={() => action.mutate({ id: offer.id, action: 'pause' })}
+              onClick={() => setPendingAction('pause')}
               disabled={action.isPending}
             >
               <Pause className="mr-2 h-4 w-4" />
@@ -223,12 +325,7 @@ export default function TakeadsOfferDetailPage() {
           {offer.approvalStatus !== 'rejected' && (
             <Button
               variant="ghost"
-              onClick={() =>
-                reject.mutate({
-                  id: offer.id,
-                  reviewNote: 'Rejected from the offer detail page.',
-                })
-              }
+              onClick={() => setPendingAction('reject')}
               disabled={reject.isPending}
             >
               <X className="mr-2 h-4 w-4" />
@@ -245,6 +342,8 @@ export default function TakeadsOfferDetailPage() {
               <CardTitle className="text-base">MCOM presentation</CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
+              {isEditing ? (
+                <>
               <div className="space-y-2">
                 <Label>Display title</Label>
                 <Input
@@ -270,16 +369,11 @@ export default function TakeadsOfferDetailPage() {
                 />
               </div>
               <div className="space-y-2">
-                <Label>Images (one URL per line)</Label>
-                <Textarea
-                  rows={3}
-                  value={imagesText}
-                  onChange={(event) => setImagesText(event.target.value)}
+                <Label>Images</Label>
+                <OfferImagesEditor
+                  value={form.images ?? []}
+                  onChange={(images) => set('images', images)}
                 />
-                <p className="text-xs text-slate-500">
-                  Use only images MCOM is authorised to display. Record the
-                  source below.
-                </p>
               </div>
               <div className="space-y-2">
                 <Label>Image source / usage note</Label>
@@ -428,17 +522,132 @@ export default function TakeadsOfferDetailPage() {
                   <Label>Admin disabled</Label>
                 </div>
               </div>
-              <Button
-                onClick={save}
-                disabled={update.isPending || !audienceReady}
-              >
-                {update.isPending ? (
-                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                ) : (
-                  <Save className="mr-2 h-4 w-4" />
-                )}
-                Save changes
-              </Button>
+                </>
+              ) : (
+                <>
+                  <ReadOnlyField label="Display title">
+                    <p className="text-base font-semibold text-slate-900">
+                      {offer.title}
+                    </p>
+                  </ReadOnlyField>
+                  <ReadOnlyField label="Short description">
+                    {offer.shortDescription || (
+                      <span className="text-slate-400">Not set</span>
+                    )}
+                  </ReadOnlyField>
+                  <ReadOnlyField label="Description">
+                    {offer.description ? (
+                      <p className="whitespace-pre-wrap">{offer.description}</p>
+                    ) : (
+                      <span className="text-slate-400">Not set</span>
+                    )}
+                  </ReadOnlyField>
+                  <ReadOnlyField label="Images">
+                    {offer.images?.length ? (
+                      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                        {offer.images.map((url, index) => (
+                          <a
+                            key={`${url}-${index}`}
+                            href={url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="group relative aspect-video overflow-hidden rounded-lg border border-slate-200 bg-slate-50"
+                          >
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img
+                              src={url}
+                              alt={`Offer image ${index + 1}`}
+                              className="h-full w-full object-cover"
+                            />
+                            {index === 0 && (
+                              <span className="absolute left-2 top-2 rounded-full bg-slate-900/80 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-white">
+                                Primary
+                              </span>
+                            )}
+                          </a>
+                        ))}
+                      </div>
+                    ) : (
+                      <span className="text-slate-400">No images</span>
+                    )}
+                  </ReadOnlyField>
+                  <ReadOnlyField label="Image source / usage note">
+                    {offer.imageSource || (
+                      <span className="text-slate-400">Not set</span>
+                    )}
+                  </ReadOnlyField>
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <ReadOnlyField label="Promotion method">
+                      {offer.promotionMethod
+                        ? promotionMethodLabels[offer.promotionMethod]
+                        : '—'}
+                    </ReadOnlyField>
+                    <ReadOnlyField label="Offer type">
+                      <span className="capitalize">{offer.offerType}</span>
+                    </ReadOnlyField>
+                    <ReadOnlyField label="Campaign label">
+                      {offer.campaignLabel || '—'}
+                    </ReadOnlyField>
+                    <ReadOnlyField label="Display order">
+                      {offer.displayOrder}
+                    </ReadOnlyField>
+                    <ReadOnlyField label="Start date">
+                      {offer.startDate
+                        ? new Date(offer.startDate).toLocaleDateString()
+                        : 'Not set'}
+                    </ReadOnlyField>
+                    <ReadOnlyField label="End date">
+                      {offer.endDate
+                        ? new Date(offer.endDate).toLocaleDateString()
+                        : 'Not set'}
+                    </ReadOnlyField>
+                    <ReadOnlyField label="Country">
+                      {offer.countryCode}
+                    </ReadOnlyField>
+                    <ReadOnlyField label="Currency">
+                      {offer.currency}
+                    </ReadOnlyField>
+                    <ReadOnlyField label="Earning model">
+                      {commissionModelLabels[offer.commissionModel ?? 'auto']}
+                    </ReadOnlyField>
+                    <ReadOnlyField label="Flags">
+                      <div className="flex flex-wrap gap-2">
+                        <Badge
+                          variant="outline"
+                          className={
+                            offer.isFeatured
+                              ? 'border-violet-200 bg-violet-50 text-violet-700'
+                              : 'border-slate-200 bg-slate-50 text-slate-600'
+                          }
+                        >
+                          {offer.isFeatured ? 'Featured' : 'Not featured'}
+                        </Badge>
+                        <Badge
+                          variant="outline"
+                          className={
+                            offer.adminDisabled
+                              ? 'border-red-200 bg-red-50 text-red-700'
+                              : 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                          }
+                        >
+                          {offer.adminDisabled
+                            ? 'Admin disabled'
+                            : 'Admin enabled'}
+                        </Badge>
+                      </div>
+                    </ReadOnlyField>
+                  </div>
+                  <ReadOnlyField label="Terms / conditions">
+                    {offer.termsAndConditions ? (
+                      <p className="whitespace-pre-wrap">
+                        {offer.termsAndConditions}
+                      </p>
+                    ) : (
+                      <span className="text-slate-400">Not set</span>
+                    )}
+                  </ReadOnlyField>
+                </>
+              )}
             </CardContent>
           </Card>
 
@@ -447,6 +656,8 @@ export default function TakeadsOfferDetailPage() {
               <CardTitle className="text-base">Audience</CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
+              {isEditing ? (
+                <>
               <div className="space-y-2">
                 <Label>Visibility</Label>
                 <Select
@@ -482,6 +693,35 @@ export default function TakeadsOfferDetailPage() {
                   Select at least one plan variant before saving a plan-only
                   offer.
                 </p>
+              )}
+                </>
+              ) : (
+                <>
+                  <ReadOnlyField label="Visibility">
+                    <Badge
+                      variant="outline"
+                      className={
+                        offer.visibility === 'plan_only'
+                          ? 'border-violet-200 bg-violet-50 text-violet-700'
+                          : 'border-slate-200 bg-slate-50 text-slate-600'
+                      }
+                    >
+                      {offer.visibility === 'plan_only'
+                        ? 'Plan-only'
+                        : 'Public'}
+                    </Badge>
+                    <p className="mt-1 text-xs text-slate-500">
+                      {offer.visibility === 'plan_only'
+                        ? 'Visible only to selected business plans in the Marketing dashboard, not on the public storefront.'
+                        : 'Visible to all shoppers on the public storefront.'}
+                    </p>
+                  </ReadOnlyField>
+                  {offer.visibility === 'plan_only' && (
+                    <ReadOnlyField label="Plan variants">
+                      {offer.allowedPlanVariantIds?.length ?? 0} selected
+                    </ReadOnlyField>
+                  )}
+                </>
               )}
             </CardContent>
           </Card>
@@ -631,6 +871,42 @@ export default function TakeadsOfferDetailPage() {
           </Card>
         </div>
       </div>
+
+      {isEditing && (
+        <div className="sticky bottom-0 z-10 -mx-4 border-t border-sky-200 bg-sky-50/95 px-4 py-3 backdrop-blur-sm md:-mx-6 md:px-6">
+          <div className="flex flex-wrap items-center justify-end gap-3">
+            <p className="mr-auto text-xs text-slate-600">
+              Editing — presentation and audience changes are saved together.
+            </p>
+            <Button
+              variant="outline"
+              onClick={cancelEditing}
+              disabled={update.isPending}
+            >
+              Cancel
+            </Button>
+            <Button
+              onClick={() => setPendingAction('save')}
+              disabled={update.isPending || !audienceReady}
+            >
+              {update.isPending ? (
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+              ) : (
+                <Save className="mr-2 h-4 w-4" />
+              )}
+              Save changes
+            </Button>
+          </div>
+        </div>
+      )}
+
+      <OfferActionDialog
+        action={pendingAction}
+        offerTitle={offer.title}
+        isPending={actionPending}
+        onCancel={() => setPendingAction(null)}
+        onConfirm={confirmAction}
+      />
     </div>
   );
 }

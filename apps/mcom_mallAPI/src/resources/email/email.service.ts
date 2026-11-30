@@ -120,4 +120,64 @@ export class EmailService {
       `booking notification to ${receiver.email}`,
     );
   }
+
+  /**
+   * Access-pass delivery is retried by a durable outbox, so these methods
+   * deliberately rethrow: the worker must see a failure to schedule a retry.
+   * The outbox worker is the only caller.
+   */
+  async sendAccessPassCode(context: {
+    recipientEmail: string;
+    code: string;
+    planName: string;
+    durationDays: number;
+    expiresAt?: string | Date | null;
+    redemptionUrl?: string;
+    recipientName?: string;
+  }) {
+    try {
+      return await this.mailerService.sendMail({
+        to: context.recipientEmail,
+        subject: `Your ${context.planName} access pass`,
+        template: './access-pass-code',
+        context: {
+          ...context,
+          year: new Date().getFullYear(),
+        },
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.logger.warn(
+        `Failed to send access-pass code to ${context.recipientEmail}: ${message}`,
+      );
+      throw error;
+    }
+  }
+
+  async sendAccessPassRevoked(context: {
+    recipientEmail: string;
+    planName: string;
+    reason: string;
+    revokedAt?: string | Date | null;
+    recipientName?: string;
+    supportUrl?: string;
+  }) {
+    try {
+      return await this.mailerService.sendMail({
+        to: context.recipientEmail,
+        subject: `Your ${context.planName} access pass was revoked`,
+        template: './access-pass-revoked',
+        context: {
+          ...context,
+          year: new Date().getFullYear(),
+        },
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.logger.warn(
+        `Failed to send access-pass revocation to ${context.recipientEmail}: ${message}`,
+      );
+      throw error;
+    }
+  }
 }

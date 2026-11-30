@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Your access pass code</title>
+  <style>
+    body { font-family: sans-serif; background-color: #f4f4f4; margin: 0; padding: 0; }
+    .container { max-width: 600px; margin: 0 auto; padding: 20px; background-color: #ffffff; }
+    .header { background-color: #ea580c; color: #ffffff; padding: 20px; text-align: center; }
+    .content { padding: 20px; }
+    .code { margin: 24px 0; padding: 18px; text-align: center; font-size: 26px; letter-spacing: 4px; font-weight: bold; background-color: #fff7ed; border: 1px dashed #ea580c; border-radius: 8px; }
+    .meta { color: #475569; font-size: 14px; }
+    .button { display: inline-block; margin-top: 18px; padding: 12px 22px; background-color: #ea580c; color: #ffffff; text-decoration: none; border-radius: 6px; font-weight: bold; }
+    .footer { background-color: #f4f4f4; padding: 20px; text-align: center; font-size: 12px; color: #666666; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <h1>Your access pass is ready</h1>
+    </div>
+    <div class="content">
+      <p>Hi {{recipientName}},</p>
+      <p>You have been sent a <strong>{{planName}}</strong> access pass for MCOM Mall.</p>
+      <div class="code">{{code}}</div>
+      <p class="meta">
+        This pass gives you {{durationDays}} days of access once redeemed.
+        {{#if expiresAt}}The code must be redeemed by {{expiresAt}}.{{/if}}
+      </p>
+      {{#if redemptionUrl}}
+      <p><a class="button" href="{{redemptionUrl}}">Redeem my pass</a></p>
+      {{/if}}
+      <p class="meta">If you were not expecting this email, you can safely ignore it.</p>
+      <p>Thanks,<br>The MCOM Mall Team</p>
+    </div>
+    <div class="footer">
+      <p>&copy; {{year}} MCOM Mall. All rights reserved.</p>
+    </div>
+  </div>
+</body>
+</html>

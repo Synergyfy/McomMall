@@ -36,10 +36,12 @@ import {
 } from '@/service/takeads/hook';
 import {
   TakeadsApprovalStatus,
+  TakeadsOffer,
   TakeadsOfferFilters,
   TakeadsPublicationStatus,
   TakeadsVisibility,
 } from '@/service/takeads/types';
+import { OfferActionDialog } from '@/app/admin/takeads/components/OfferActionDialog';
 
 const approvalStyles: Record<TakeadsApprovalStatus, string> = {
   pending: 'border-amber-200 bg-amber-50 text-amber-700',
@@ -63,6 +65,18 @@ export default function TakeadsOffersPage() {
   const [search, setSearch] = useState('');
   const { data, isLoading, isError } = useGetTakeadsOffers(filters);
   const action = useTakeadsOfferAction();
+  const [pendingAction, setPendingAction] = useState<{
+    offer: TakeadsOffer;
+    action: 'approve' | 'publish' | 'pause';
+  } | null>(null);
+
+  const confirmAction = () => {
+    if (!pendingAction) return;
+    action.mutate(
+      { id: pendingAction.offer.id, action: pendingAction.action },
+      { onSuccess: () => setPendingAction(null) },
+    );
+  };
 
   useEffect(() => {
     const merchantId = new URLSearchParams(window.location.search).get(
@@ -290,7 +304,7 @@ export default function TakeadsOffersPage() {
                             variant="outline"
                             disabled={action.isPending}
                             onClick={() =>
-                              action.mutate({ id: offer.id, action: 'approve' })
+                              setPendingAction({ offer, action: 'approve' })
                             }
                           >
                             <Check className="mr-1 h-3.5 w-3.5" />
@@ -304,10 +318,7 @@ export default function TakeadsOffersPage() {
                               variant="outline"
                               disabled={action.isPending}
                               onClick={() =>
-                                action.mutate({
-                                  id: offer.id,
-                                  action: 'publish',
-                                })
+                                setPendingAction({ offer, action: 'publish' })
                               }
                             >
                               <Rocket className="mr-1 h-3.5 w-3.5" />
@@ -320,7 +331,7 @@ export default function TakeadsOffersPage() {
                             variant="ghost"
                             disabled={action.isPending}
                             onClick={() =>
-                              action.mutate({ id: offer.id, action: 'pause' })
+                              setPendingAction({ offer, action: 'pause' })
                             }
                           >
                             <Pause className="mr-1 h-3.5 w-3.5" />
@@ -377,6 +388,14 @@ export default function TakeadsOffersPage() {
           </div>
         </div>
       )}
+
+      <OfferActionDialog
+        action={pendingAction?.action ?? null}
+        offerTitle={pendingAction?.offer.title ?? ''}
+        isPending={action.isPending}
+        onCancel={() => setPendingAction(null)}
+        onConfirm={confirmAction}
+      />
     </div>
   );
 }

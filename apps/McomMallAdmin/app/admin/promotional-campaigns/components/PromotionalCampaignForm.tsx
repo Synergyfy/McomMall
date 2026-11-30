@@ -484,7 +484,7 @@ export default function PromotionalCampaignForm({
                             {offer.name}
                           </p>
                           <p className="truncate text-xs text-slate-500">
-                            {offer.advertiserName || 'External advertiser'}
+                            {offer.brand || 'MCOM promotion'}
                             {offer.price
                               ? ` · £${Number(offer.salePrice ?? offer.price).toFixed(2)}`
                               : ''}

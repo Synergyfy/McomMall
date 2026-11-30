@@ -6,7 +6,6 @@ import {
     BarChart3,
     BadgePercent,
     Globe,
-    Settings,
     Store,
     Ticket,
 } from 'lucide-react';
@@ -18,11 +17,28 @@ const tabs = [
     { href: '/admin/takeads/coupons', label: 'Coupons', icon: Ticket },
     { href: '/admin/takeads/offers', label: 'Offers', icon: BadgePercent },
     { href: '/admin/takeads/reports', label: 'Reports', icon: BarChart3 },
-    { href: '/admin/takeads/settings', label: 'Settings', icon: Settings },
 ] as const;
+
+// Detail screens (a single merchant, offer or offer preview) are focused
+// flows with their own back navigation, so the section tabs are hidden there.
+// `/offers/new` is a creation flow and keeps the tabs.
+const isDetailRoute = (pathname: string) => {
+    const [, section, module, resource, id] = pathname.split('/');
+    return (
+        section === 'admin' &&
+        module === 'takeads' &&
+        (resource === 'merchants' ||
+            resource === 'offers' ||
+            resource === 'coupons') &&
+        Boolean(id) &&
+        id !== 'new'
+    );
+};
 
 export function TakeadsNav() {
     const pathname = usePathname();
+
+    if (isDetailRoute(pathname)) return null;
 
     return (
         <nav

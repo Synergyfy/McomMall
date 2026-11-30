@@ -13,7 +13,13 @@ import {
   Save,
   Ticket,
 } from 'lucide-react';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -54,6 +60,7 @@ import {
   TakeadsVisibility,
 } from '@/service/takeads/types';
 import MerchantEarnings from '@/app/admin/takeads/components/MerchantEarnings';
+import { OfferImagesEditor } from '@/app/admin/takeads/components/OfferImagesEditor';
 import PlanVariantMultiSelect from '@/app/admin/takeads/components/PlanVariantMultiSelect';
 import {
   FieldLabel,
@@ -353,11 +360,16 @@ function NewTakeadsOfferForm() {
 
       <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
         <div className="space-y-6">
-          <Card className="overflow-hidden rounded-2xl border-slate-200 shadow-sm">
+          <Card className="gap-0 overflow-hidden rounded-2xl border-slate-200 py-0 shadow-sm">
             <CardHeader className="border-b border-slate-100 bg-slate-50/70 px-5 py-4 sm:px-6">
               <CardTitle className="text-base font-bold text-slate-900">
                 1. Approved source
               </CardTitle>
+              <CardDescription className="text-xs leading-5 text-slate-500">
+                Choose where the offer comes from and generate the tracked link.
+                Only merchants and coupons you have already approved can be
+                used here.
+              </CardDescription>
             </CardHeader>
             <CardContent className="space-y-5 px-5 py-5 sm:px-6">
               <div className="space-y-2">
@@ -524,6 +536,32 @@ function NewTakeadsOfferForm() {
                     )}
                   </div>
 
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <div className="space-y-2">
+                      <FieldLabel hint="Optional TakeAds programme identifier. Leave blank and TakeAds will use the eligible programme for this merchant.">
+                        TakeAds programme ID (optional)
+                      </FieldLabel>
+                      <Input
+                        value={form.externalProgramId ?? ''}
+                        onChange={(event) => {
+                          clearResolution();
+                          update('externalProgramId', event.target.value);
+                        }}
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <FieldLabel hint="Display label for the merchant. It is prefilled from the accepted merchant record and can be adjusted here.">
+                        Merchant name
+                      </FieldLabel>
+                      <Input
+                        value={form.merchantName ?? ''}
+                        onChange={(event) =>
+                          update('merchantName', event.target.value)
+                        }
+                      />
+                    </div>
+                  </div>
+
                   {form.externalMerchantId && (
                     <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-4">
                       <FieldLabel hint="Promote the merchant's main website, or send customers to a specific product, service, subscription, event or deal page.">
@@ -614,32 +652,6 @@ function NewTakeadsOfferForm() {
                     </p>
                   </div>
 
-                  <div className="grid gap-4 sm:grid-cols-2">
-                    <div className="space-y-2">
-                      <FieldLabel hint="Optional TakeAds programme identifier. Leave blank and TakeAds will use the eligible programme for this merchant.">
-                        TakeAds programme ID (optional)
-                      </FieldLabel>
-                      <Input
-                        value={form.externalProgramId ?? ''}
-                        onChange={(event) => {
-                          clearResolution();
-                          update('externalProgramId', event.target.value);
-                        }}
-                      />
-                    </div>
-                    <div className="space-y-2">
-                      <FieldLabel hint="Display label for the merchant. It is prefilled from the accepted merchant record and can be adjusted here.">
-                        Merchant name
-                      </FieldLabel>
-                      <Input
-                        value={form.merchantName ?? ''}
-                        onChange={(event) =>
-                          update('merchantName', event.target.value)
-                        }
-                      />
-                    </div>
-                  </div>
-
                   <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
                     <div className="flex flex-wrap items-center justify-between gap-3">
                       <div>
@@ -647,8 +659,9 @@ function NewTakeadsOfferForm() {
                           2. Generate affiliate tracking link
                         </p>
                         <p className="mt-1 text-xs text-slate-500">
-                          TakeAds checks eligibility and returns a subId for
-                          reporting.
+                          TakeAds checks the destination and returns an
+                          attribution subId. This only creates the tracking link
+                          — no offer is saved yet.
                         </p>
                       </div>
                       <Tooltip>
@@ -707,11 +720,16 @@ function NewTakeadsOfferForm() {
             </CardContent>
           </Card>
 
-          <Card className="overflow-hidden rounded-2xl border-slate-200 shadow-sm">
+          <Card className="gap-0 overflow-hidden rounded-2xl border-slate-200 py-0 shadow-sm">
             <CardHeader className="border-b border-slate-100 bg-slate-50/70 px-5 py-4 sm:px-6">
               <CardTitle className="text-base font-bold text-slate-900">
                 3. MCOM presentation
               </CardTitle>
+              <CardDescription className="text-xs leading-5 text-slate-500">
+                How the offer looks to shoppers: title, descriptions, type and
+                terms. This is what appears on the storefront card and detail
+                page.
+              </CardDescription>
             </CardHeader>
             <CardContent className="space-y-5 px-5 py-5 sm:px-6">
               <div className="space-y-2">
@@ -743,6 +761,27 @@ function NewTakeadsOfferForm() {
                   rows={4}
                   value={form.description ?? ''}
                   onChange={(event) => update('description', event.target.value)}
+                />
+              </div>
+              <div className="space-y-2">
+                <FieldLabel hint="Upload or paste the images shown on the offer card and detail page. The first image is the primary thumbnail.">
+                  Images
+                </FieldLabel>
+                <OfferImagesEditor
+                  value={form.images ?? []}
+                  onChange={(images) => update('images', images)}
+                />
+              </div>
+              <div className="space-y-2">
+                <FieldLabel hint="Record where each image came from and any usage rights or attribution attached to it.">
+                  Image source / usage note
+                </FieldLabel>
+                <Input
+                  value={form.imageSource ?? ''}
+                  onChange={(event) =>
+                    update('imageSource', event.target.value)
+                  }
+                  placeholder="e.g. Supplied by TakeAds merchant feed"
                 />
               </div>
               <div className="grid gap-4 sm:grid-cols-2">
@@ -795,17 +834,18 @@ function NewTakeadsOfferForm() {
             </CardContent>
           </Card>
 
-          <Card className="overflow-hidden rounded-2xl border-slate-200 shadow-sm">
+          <Card className="gap-0 overflow-hidden rounded-2xl border-slate-200 py-0 shadow-sm">
             <CardHeader className="border-b border-slate-100 bg-slate-50/70 px-5 py-4 sm:px-6">
               <CardTitle className="text-base font-bold text-slate-900">
                 4. MCOM taxonomy
               </CardTitle>
+              <CardDescription className="text-xs leading-5 text-slate-500">
+                Where the offer is filed in the MCOM catalogue. Customers use
+                this to browse and filter, and it does not change the TakeAds
+                data. Options are synced from MCOM Central Hub.
+              </CardDescription>
             </CardHeader>
             <CardContent className="space-y-5 px-5 py-5 sm:px-6">
-              <p className="text-xs text-slate-500">
-                Sectors, categories and subcategories are synced from MCOM
-                Central Hub. Type to search within each dropdown.
-              </p>
               <div className="grid gap-4 sm:grid-cols-3">
                 <TaxonomyCombobox
                   label="Sector"
@@ -873,11 +913,15 @@ function NewTakeadsOfferForm() {
             </CardContent>
           </Card>
 
-          <Card className="overflow-hidden rounded-2xl border-slate-200 shadow-sm">
+          <Card className="gap-0 overflow-hidden rounded-2xl border-slate-200 py-0 shadow-sm">
             <CardHeader className="border-b border-slate-100 bg-slate-50/70 px-5 py-4 sm:px-6">
               <CardTitle className="text-base font-bold text-slate-900">
                 5. Audience
               </CardTitle>
+              <CardDescription className="text-xs leading-5 text-slate-500">
+                Who can see the offer once it is published: every shopper, or
+                only selected business plans in the Marketing dashboard.
+              </CardDescription>
             </CardHeader>
             <CardContent className="space-y-5 px-5 py-5 sm:px-6">
               <div className="space-y-2">
@@ -932,11 +976,15 @@ function NewTakeadsOfferForm() {
             />
           )}
 
-          <Card className="overflow-hidden rounded-2xl border-slate-200 shadow-sm">
+          <Card className="gap-0 overflow-hidden rounded-2xl border-slate-200 py-0 shadow-sm">
             <CardHeader className="border-b border-slate-100 bg-slate-50/70 px-5 py-4">
               <CardTitle className="text-base font-bold text-slate-900">
                 Save offer
               </CardTitle>
+              <CardDescription className="text-xs leading-5 text-slate-500">
+                Create a draft and choose whether to approve it now. Nothing
+                goes live until you publish it from the offers list.
+              </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4 px-5 py-5">
               <div className="flex items-center gap-2">
@@ -1042,7 +1090,7 @@ function NewTakeadsOfferForm() {
             </CardContent>
           </Card>
 
-          <Card className="rounded-2xl border-slate-200 shadow-sm">
+          <Card className="gap-0 rounded-2xl border-slate-200 py-0 shadow-sm">
             <CardContent className="space-y-2 p-4 text-xs text-slate-500">
               <p className="flex items-center gap-2">
                 <Badge variant="outline">National Brand</Badge>

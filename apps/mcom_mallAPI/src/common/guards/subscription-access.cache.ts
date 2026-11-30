@@ -8,26 +8,37 @@
 export class SubscriptionAccessCache {
   private static readonly cache = new Map<
     string,
-    { result: boolean; timestamp: number }
+    { result: boolean; timestamp: number; expiresAt?: number }
   >();
 
   private static readonly TTL_MS = 5 * 60 * 1000;
 
   static get(key: string): boolean | null {
     const cached = SubscriptionAccessCache.cache.get(key);
+    const now = Date.now();
     if (
       !cached ||
-      Date.now() - cached.timestamp >= SubscriptionAccessCache.TTL_MS
+      now - cached.timestamp >= SubscriptionAccessCache.TTL_MS ||
+      (cached.expiresAt !== undefined && now >= cached.expiresAt)
     ) {
+      if (cached) {
+        SubscriptionAccessCache.cache.delete(key);
+      }
       return null;
     }
     return cached.result;
   }
 
-  static set(key: string, result: boolean): void {
+  /**
+   * `expiresAt` caps the cached `true` decision at the entitlement's own
+   * expiry so a pass cannot remain cached past the instant it stops granting
+   * access.
+   */
+  static set(key: string, result: boolean, expiresAt?: Date | null): void {
     SubscriptionAccessCache.cache.set(key, {
       result,
       timestamp: Date.now(),
+      expiresAt: expiresAt ? new Date(expiresAt).getTime() : undefined,
     });
   }
 

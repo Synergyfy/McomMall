@@ -4,7 +4,6 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
-  BadgePercent,
   Edit,
   ExternalLink,
   Loader2,
@@ -15,7 +14,6 @@ import {
   Sparkles,
   Store,
   Trash2,
-  Users,
 } from 'lucide-react';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -47,19 +45,19 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import {
-  useDeletePromotionalOffer,
-  useGetPromotionalOfferStats,
-  useGetPromotionalOffers,
-  useUpdatePromotionalOffer,
+  useDeletePromotionOffer,
+  useGetPromotionOfferStats,
+  useGetPromotionOffers,
+  useUpdatePromotionOffer,
 } from '@/service/promotional-offers/hook';
 import {
-  AdminPromotionalOffer,
-  PromotionalOfferFilters,
-  PromotionalOfferingType,
-  PromotionalOfferStatus,
+  AdminPromotionOffer,
+  PromotionOfferFilters,
+  PromotionOfferingType,
+  PromotionOfferStatus,
 } from '@/service/promotional-offers/types';
 
-const statusStyles: Record<PromotionalOfferStatus, string> = {
+const statusStyles: Record<PromotionOfferStatus, string> = {
   active: 'bg-emerald-100 text-emerald-700 border-emerald-200',
   draft: 'bg-amber-100 text-amber-800 border-amber-200',
   inactive: 'bg-slate-100 text-slate-700 border-slate-200',
@@ -101,20 +99,20 @@ function StatCard({
   );
 }
 
-export default function PromotionalOffersPage() {
+export default function PromotionOffersPage() {
   const router = useRouter();
-  const [filters, setFilters] = useState<PromotionalOfferFilters>({
+  const [filters, setFilters] = useState<PromotionOfferFilters>({
     page: 1,
     limit: 20,
   });
   const [search, setSearch] = useState('');
   const [offerToArchive, setOfferToArchive] =
-    useState<AdminPromotionalOffer | null>(null);
+    useState<AdminPromotionOffer | null>(null);
 
-  const { data: stats } = useGetPromotionalOfferStats();
-  const { data, isLoading, isError, error } = useGetPromotionalOffers(filters);
-  const archiveOffer = useDeletePromotionalOffer();
-  const updateOffer = useUpdatePromotionalOffer();
+  const { data: stats } = useGetPromotionOfferStats();
+  const { data, isLoading, isError, error } = useGetPromotionOffers(filters);
+  const archiveOffer = useDeletePromotionOffer();
+  const updateOffer = useUpdatePromotionOffer();
 
   const applySearch = () => {
     setFilters((current) => ({ ...current, search, page: 1 }));
@@ -132,11 +130,12 @@ export default function PromotionalOffersPage() {
       <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
         <div>
           <h1 className="text-3xl font-bold text-slate-900">
-            Promotional Products &amp; Services
+            Promotional Offers
           </h1>
           <p className="mt-1 text-sm text-slate-500">
-            External advertiser offers that MCOM can make available to selected
-            businesses. These are separate from merchant-owned catalogue items.
+            External products and services that link customers straight to the
+            page where they buy or pay. No affiliate network or tracking is
+            involved.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -152,12 +151,6 @@ export default function PromotionalOffersPage() {
               New promotional service
             </Link>
           </Button>
-          <Button asChild variant="outline">
-            <Link href="/admin/affiliate">
-              <BadgePercent className="mr-2 h-4 w-4" />
-              Affiliate reporting
-            </Link>
-          </Button>
         </div>
       </div>
 
@@ -165,7 +158,7 @@ export default function PromotionalOffersPage() {
         <StatCard
           label="Total offers"
           value={stats?.total ?? 0}
-          icon={BadgePercent}
+          icon={Package}
         />
         <StatCard
           label="Live offers"
@@ -174,15 +167,15 @@ export default function PromotionalOffersPage() {
           tone="emerald"
         />
         <StatCard
-          label="Storefront imports"
+          label="Storefront adds"
           value={stats?.imported ?? 0}
           icon={Store}
           tone="sky"
         />
         <StatCard
-          label="Affiliate clicks"
-          value={stats?.clicks ?? 0}
-          icon={Users}
+          label="Drafts"
+          value={stats?.draft ?? 0}
+          icon={Edit}
           tone="slate"
         />
       </div>
@@ -198,7 +191,7 @@ export default function PromotionalOffersPage() {
                 onKeyDown={(event) => {
                   if (event.key === 'Enter') applySearch();
                 }}
-                placeholder="Search by offer, advertiser or category…"
+                placeholder="Search by offer, brand or category…"
                 className="pl-9"
               />
             </div>
@@ -210,7 +203,7 @@ export default function PromotionalOffersPage() {
                   offeringType:
                     value === 'all'
                       ? undefined
-                      : (value as PromotionalOfferingType),
+                      : (value as PromotionOfferingType),
                   page: 1,
                 }))
               }
@@ -233,7 +226,7 @@ export default function PromotionalOffersPage() {
                   status:
                     value === 'all'
                       ? undefined
-                      : (value as PromotionalOfferStatus),
+                      : (value as PromotionOfferStatus),
                   page: 1,
                 }))
               }
@@ -260,9 +253,8 @@ export default function PromotionalOffersPage() {
                 <TableRow>
                   <TableHead>Offer</TableHead>
                   <TableHead>Type</TableHead>
-                  <TableHead>Advertiser</TableHead>
                   <TableHead>Price</TableHead>
-                  <TableHead>Availability</TableHead>
+                  <TableHead>Plan access</TableHead>
                   <TableHead>Imports</TableHead>
                   <TableHead>Status</TableHead>
                   <TableHead className="text-right">Actions</TableHead>
@@ -271,14 +263,14 @@ export default function PromotionalOffersPage() {
               <TableBody>
                 {isLoading ? (
                   <TableRow>
-                    <TableCell colSpan={8} className="h-24 text-center">
+                    <TableCell colSpan={7} className="h-24 text-center">
                       <Loader2 className="mx-auto h-5 w-5 animate-spin text-orange-500" />
                     </TableCell>
                   </TableRow>
                 ) : isError ? (
                   <TableRow>
                     <TableCell
-                      colSpan={8}
+                      colSpan={7}
                       className="h-24 text-center text-red-600"
                     >
                       {error instanceof Error
@@ -310,7 +302,7 @@ export default function PromotionalOffersPage() {
                             </p>
                             <p className="text-xs text-slate-500">
                               {offer.category || 'Uncategorised'}
-                              {offer.sector ? ` · ${offer.sector}` : ''}
+                              {offer.brand ? ` · ${offer.brand}` : ''}
                             </p>
                           </div>
                         </div>
@@ -319,26 +311,24 @@ export default function PromotionalOffersPage() {
                         {offer.offeringType}
                       </TableCell>
                       <TableCell>
-                        <p className="text-sm text-slate-700">
-                          {offer.advertiserName || '—'}
-                        </p>
-                        {offer.advertiserId ? (
-                          <p className="text-xs text-slate-400">
-                            ID {offer.advertiserId}
-                          </p>
-                        ) : null}
-                      </TableCell>
-                      <TableCell>
                         {offer.price !== null && offer.price !== undefined
                           ? `£${Number(offer.salePrice ?? offer.price).toFixed(2)}`
                           : '—'}
                       </TableCell>
                       <TableCell>
-                        <Badge variant="outline">
-                          {offer.availability === 'all'
-                            ? 'All businesses'
-                            : `${offer.selectedBusinesses?.length ?? 0} selected`}
-                        </Badge>
+                        {offer.visibility === 'plan_only' ? (
+                          <Badge
+                            variant="outline"
+                            className="border-sky-200 bg-sky-50 text-sky-700"
+                          >
+                            {offer.allowedPlanVariantIds?.length ?? 0} plan
+                            {(offer.allowedPlanVariantIds?.length ?? 0) === 1
+                              ? ''
+                              : 's'}
+                          </Badge>
+                        ) : (
+                          <Badge variant="outline">All plans</Badge>
+                        )}
                       </TableCell>
                       <TableCell>
                         <span className="font-semibold text-slate-900">
@@ -358,7 +348,7 @@ export default function PromotionalOffersPage() {
                           <Button
                             variant="ghost"
                             size="icon"
-                            title="Preview advertiser page"
+                            title="Open external purchase link"
                             asChild
                           >
                             <a
@@ -418,15 +408,13 @@ export default function PromotionalOffersPage() {
                   ))
                 ) : (
                   <TableRow>
-                    <TableCell colSpan={8} className="h-32 text-center">
+                    <TableCell colSpan={7} className="h-32 text-center">
                       <div className="flex flex-col items-center gap-2 text-slate-500">
-                        <BadgePercent className="h-8 w-8 text-slate-300" />
-                        <p className="font-semibold">
-                          No promotional offers yet
-                        </p>
+                        <Package className="h-8 w-8 text-slate-300" />
+                        <p className="font-semibold">No promotional offers yet</p>
                         <p className="text-sm">
-                          Create an external product or service to make it
-                          available to businesses.
+                          Add an external product or service with a purchase
+                          link to make it available to businesses.
                         </p>
                       </div>
                     </TableCell>
@@ -483,8 +471,7 @@ export default function PromotionalOffersPage() {
             <AlertDialogTitle>Archive this promotional offer?</AlertDialogTitle>
             <AlertDialogDescription>
               It will be removed from the marketplace and from any business
-              storefronts that imported it. Existing click and transaction
-              history is retained.
+              storefronts that added it. You can create a new promotion later.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

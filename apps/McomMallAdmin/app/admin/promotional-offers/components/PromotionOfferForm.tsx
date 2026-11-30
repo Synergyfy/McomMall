@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo } from 'react';
+import type { ReactNode } from 'react';
 import { useForm } from 'react-hook-form';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -9,6 +10,7 @@ import {
   ChevronLeft,
   Eye,
   Image as ImageIcon,
+  Info,
   Link2,
   Loader2,
   Package,
@@ -19,7 +21,13 @@ import {
 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -33,39 +41,81 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from '@/components/ui/tooltip';
 import { ImageUpload } from '@/components/ui/image-upload';
+import PlanVariantMultiSelect from '@/app/admin/takeads/components/PlanVariantMultiSelect';
 import {
   fetchCategories,
   fetchSectors,
   fetchSubcategories,
 } from '@/app/admin/content/api';
-import { useGetAdminBusinesses } from '@/service/admin/hook';
 import {
-  AdminPromotionalOffer,
-  CreatePromotionalOfferPayload,
-  PromotionalOfferingType,
+  AdminPromotionOffer,
+  CreatePromotionOfferPayload,
+  PromotionOfferingType,
 } from '@/service/promotional-offers/types';
 
-interface PromotionalOfferFormProps {
-  offeringType: PromotionalOfferingType;
-  initial?: AdminPromotionalOffer;
+interface PromotionOfferFormProps {
+  offeringType: PromotionOfferingType;
+  initial?: AdminPromotionOffer;
   isSaving?: boolean;
-  onSubmit: (payload: CreatePromotionalOfferPayload) => void;
+  onSubmit: (payload: CreatePromotionOfferPayload) => void;
 }
+
+function FieldLabel({
+  children,
+  hint,
+}: {
+  children: ReactNode;
+  hint: string;
+}) {
+  return (
+    <div className="flex items-center gap-1.5">
+      <Label>{children}</Label>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <button
+            type="button"
+            aria-label="Field help"
+            className="inline-flex h-4 w-4 items-center justify-center rounded-full text-slate-400 transition-colors hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
+          >
+            <Info className="h-3.5 w-3.5" />
+          </button>
+        </TooltipTrigger>
+        <TooltipContent side="top" className="max-w-xs">
+          {hint}
+        </TooltipContent>
+      </Tooltip>
+    </div>
+  );
+}
+
+const isValidHttpUrl = (value: string) => {
+  try {
+    const url = new URL(value);
+    return url.protocol === 'http:' || url.protocol === 'https:';
+  } catch {
+    return false;
+  }
+};
 
 // Selects use the stable MCOM Central Hub ID, falling back to the local
 // taxonomy ID for rows that have not been mirrored yet.
 const taxonomyValue = (row: { id: string; centralId?: string | null }) =>
-    row.centralId || row.id;
+  row.centralId || row.id;
 
 const sameTaxonomyName = (left?: string | null, right?: string | null) =>
-    !!left &&
-    !!right &&
-    left.trim().toLowerCase() === right.trim().toLowerCase();
+  !!left &&
+  !!right &&
+  left.trim().toLowerCase() === right.trim().toLowerCase();
 
 const emptyDefaults = (
-  offeringType: PromotionalOfferingType,
-): CreatePromotionalOfferPayload => ({
+  offeringType: PromotionOfferingType,
+): CreatePromotionOfferPayload => ({
   name: '',
   offeringType,
   sectorId: '',
@@ -83,16 +133,9 @@ const emptyDefaults = (
   salePrice: undefined,
   currency: 'GBP',
   destinationUrl: '',
-  affiliateTrackingUrl: '',
-  affiliateNetwork: 'awin',
-  advertiserId: '',
-  advertiserName: '',
-  advertiserProgramme: '',
-  awinProductId: '',
-  commissionRate: 0,
-  businessCommissionRate: 0,
-  availability: 'all',
-  businessIds: [],
+  ctaText: 'Buy now',
+  visibility: 'public',
+  allowedPlanVariantIds: [],
   status: 'draft',
   startDate: '',
   endDate: '',
@@ -101,36 +144,31 @@ const emptyDefaults = (
   displayOrder: 0,
 });
 
-export default function PromotionalOfferForm({
+export default function PromotionOfferForm({
   offeringType,
   initial,
   isSaving,
   onSubmit,
-}: PromotionalOfferFormProps) {
+}: PromotionOfferFormProps) {
   const router = useRouter();
   const { register, handleSubmit, setValue, watch, reset } =
-    useForm<CreatePromotionalOfferPayload>({
+    useForm<CreatePromotionOfferPayload>({
       defaultValues: emptyDefaults(offeringType),
     });
 
-  const [businessSearch, setBusinessSearch] = useState('');
-
   const values = watch();
   const images = values.images ?? [];
-  const availability = values.availability ?? 'all';
-  const selectedBusinessIds = values.businessIds ?? [];
+  const visibility = values.visibility ?? 'public';
+  const selectedPlanVariantIds = values.allowedPlanVariantIds ?? [];
 
   const { data: sectors = [] } = useQuery({
-    queryKey: ['admin-promotional-sectors'],
+    queryKey: ['admin-promotion-sectors'],
     queryFn: fetchSectors,
   });
   const { data: categories = [] } = useQuery({
-    queryKey: ['admin-promotional-categories'],
+    queryKey: ['admin-promotion-categories'],
     queryFn: fetchCategories,
   });
-  const { data: businessesData, isLoading: businessesLoading } = useGetAdminBusinesses(
-    { page: 1, limit: 200 },
-  );
 
   const filteredSectors = sectors;
   const selectedSector = useMemo(
@@ -162,7 +200,7 @@ export default function PromotionalOfferForm({
     [categories, selectedSector],
   );
   const { data: subcategories = [] } = useQuery({
-    queryKey: ['admin-promotional-subcategories', localCategoryId],
+    queryKey: ['admin-promotion-subcategories', localCategoryId],
     queryFn: () => fetchSubcategories(localCategoryId as string),
     enabled: !!localCategoryId,
   });
@@ -186,15 +224,9 @@ export default function PromotionalOfferForm({
       tags: initial.tags ?? [],
       currency: initial.currency ?? 'GBP',
       destinationUrl: initial.destinationUrl,
-      affiliateTrackingUrl: initial.affiliateTrackingUrl ?? '',
-      affiliateNetwork: initial.affiliateNetwork ?? 'awin',
-      advertiserId: initial.advertiserId ?? '',
-      advertiserName: initial.advertiserName ?? '',
-      advertiserProgramme: initial.advertiserProgramme ?? '',
-      awinProductId: initial.awinProductId ?? '',
-      availability: initial.availability,
-      businessIds:
-        initial.selectedBusinesses?.map((business) => business.id) ?? [],
+      ctaText: initial.ctaText ?? 'Buy now',
+      visibility: initial.visibility ?? 'public',
+      allowedPlanVariantIds: initial.allowedPlanVariantIds ?? [],
       status: initial.status ?? 'draft',
       startDate: initial.startDate
         ? new Date(initial.startDate).toISOString().slice(0, 16)
@@ -205,8 +237,6 @@ export default function PromotionalOfferForm({
       termsAndConditions: initial.termsAndConditions ?? '',
       price: initial.price ?? undefined,
       salePrice: initial.salePrice ?? undefined,
-      commissionRate: initial.commissionRate ?? 0,
-      businessCommissionRate: initial.businessCommissionRate ?? 0,
       isFeatured: initial.isFeatured ?? false,
       displayOrder: initial.displayOrder ?? 0,
     });
@@ -261,28 +291,67 @@ export default function PromotionalOfferForm({
     setValue('images', next.length ? next : ['']);
   };
 
-  const toggleBusiness = (id: string, checked: boolean) => {
-    const next = checked
-      ? Array.from(new Set([...selectedBusinessIds, id]))
-      : selectedBusinessIds.filter((businessId) => businessId !== id);
-    setValue('businessIds', next);
-  };
-
   const submitWithStatus = (status: 'draft' | 'active') => {
     handleSubmit((data) => {
       if (!data.name?.trim()) {
         toast.error('Offer name is required.');
         return;
       }
+
       if (!data.destinationUrl?.trim()) {
-        toast.error('Advertiser destination URL is required.');
+        toast.error('External purchase link is required.');
         return;
+      }
+      if (!isValidHttpUrl(data.destinationUrl.trim())) {
+        toast.error(
+          'External purchase link must be a valid http:// or https:// URL.',
+        );
+        return;
+      }
+
+      if (data.startDate && data.endDate) {
+        const start = new Date(data.startDate);
+        const end = new Date(data.endDate);
+        if (
+          Number.isNaN(start.getTime()) ||
+          Number.isNaN(end.getTime())
+        ) {
+          toast.error('Please enter valid start and end dates.');
+          return;
+        }
+        if (start.getTime() > end.getTime()) {
+          toast.error('Start date cannot be later than the end date.');
+          return;
+        }
       }
 
       const numeric = (value: unknown) => {
         const parsed = Number(value);
         return Number.isFinite(parsed) ? parsed : undefined;
       };
+
+      const price = numeric(data.price);
+      const salePrice = numeric(data.salePrice);
+
+      if (salePrice !== undefined) {
+        if (price === undefined) {
+          toast.error('Display price is required when a sale price is set.');
+          return;
+        }
+        if (salePrice >= price) {
+          toast.error('Sale price must be lower than the display price.');
+          return;
+        }
+      }
+
+      const planVariantIds =
+        data.visibility === 'plan_only'
+          ? data.allowedPlanVariantIds ?? []
+          : [];
+      if (data.visibility === 'plan_only' && planVariantIds.length === 0) {
+        toast.error('Select at least one plan variant for plan-only access.');
+        return;
+      }
 
       onSubmit({
         ...data,
@@ -303,29 +372,18 @@ export default function PromotionalOfferForm({
           )?.name ?? data.subCategory,
         images: (data.images ?? []).filter(Boolean),
         tags: (data.tags ?? []).filter(Boolean),
-        price: numeric(data.price),
-        salePrice: numeric(data.salePrice),
-        commissionRate: numeric(data.commissionRate) ?? 0,
-        businessCommissionRate:
-          numeric(data.businessCommissionRate) ?? 0,
-        businessIds:
-          data.availability === 'selected' ? data.businessIds ?? [] : [],
+        ctaText: data.ctaText?.trim() || 'View offer',
+        price,
+        salePrice,
+        visibility: data.visibility ?? 'public',
+        allowedPlanVariantIds: planVariantIds,
         startDate: data.startDate || undefined,
         endDate: data.endDate || undefined,
       });
     })();
   };
 
-  const filteredBusinesses = (businessesData?.data ?? []).filter((business) =>
-    businessSearch
-      ? business.name
-          .toLowerCase()
-          .includes(businessSearch.toLowerCase())
-      : true,
-  );
-
-  const previewPrice =
-    values.salePrice ?? values.price ?? undefined;
+  const previewPrice = values.salePrice ?? values.price ?? undefined;
 
   return (
     <div className="space-y-6 pb-20">
@@ -336,8 +394,8 @@ export default function PromotionalOfferForm({
             {offeringType === 'service' ? 'Service' : 'Product'}
           </h1>
           <p className="mt-1 text-sm text-slate-500">
-            This is an external advertiser offer managed by MCOM. Businesses can
-            add it to their storefront, but cannot edit it.
+            Add the external page where customers buy the product or pay for the
+            service. This promotion is independent of affiliate networks.
           </p>
         </div>
         <Button
@@ -357,12 +415,16 @@ export default function PromotionalOfferForm({
                 <Package className="h-4 w-4 text-orange-500" />
                 Offer details
               </CardTitle>
+              <CardDescription>
+                The name, taxonomy, brand and copy shown to businesses and
+                customers. Only the name is required.
+              </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
               <div className="space-y-2">
-                <Label>
+                <FieldLabel hint="The public title of the offer. Keep it short and descriptive.">
                   Name <span className="text-red-500">*</span>
-                </Label>
+                </FieldLabel>
                 <Input
                   {...register('name', { required: true })}
                   placeholder={
@@ -375,7 +437,9 @@ export default function PromotionalOfferForm({
 
               <div className="grid gap-4 md:grid-cols-3">
                 <div className="space-y-2">
-                  <Label>Sector</Label>
+                  <FieldLabel hint="Top-level category used for filtering in the marketplace.">
+                    Sector
+                  </FieldLabel>
                   <Select
                     value={values.sectorId || ''}
                     onValueChange={(value) => {
@@ -408,7 +472,9 @@ export default function PromotionalOfferForm({
                   </Select>
                 </div>
                 <div className="space-y-2">
-                  <Label>Category</Label>
+                  <FieldLabel hint="Second-level category. Options are limited to the chosen sector.">
+                    Category
+                  </FieldLabel>
                   <Select
                     value={values.categoryId || ''}
                     onValueChange={(value) => {
@@ -439,7 +505,9 @@ export default function PromotionalOfferForm({
                   </Select>
                 </div>
                 <div className="space-y-2">
-                  <Label>Subcategory</Label>
+                  <FieldLabel hint="Most specific category. Options depend on the chosen category.">
+                    Subcategory
+                  </FieldLabel>
                   <Select
                     value={values.subCategoryId || ''}
                     onValueChange={(value) => {
@@ -472,14 +540,18 @@ export default function PromotionalOfferForm({
 
               <div className="grid gap-4 md:grid-cols-2">
                 <div className="space-y-2">
-                  <Label>Brand (optional)</Label>
+                  <FieldLabel hint="Optional brand or provider name shown on the offer card.">
+                    Brand (optional)
+                  </FieldLabel>
                   <Input
                     {...register('brand')}
-                    placeholder="Advertiser brand"
+                    placeholder="Brand or provider name"
                   />
                 </div>
                 <div className="space-y-2">
-                  <Label>Tags (comma separated)</Label>
+                  <FieldLabel hint="Comma-separated keywords used for search and discovery.">
+                    Tags (comma separated)
+                  </FieldLabel>
                   <Input
                     value={(values.tags ?? []).join(', ')}
                     onChange={(event) =>
@@ -497,7 +569,9 @@ export default function PromotionalOfferForm({
               </div>
 
               <div className="space-y-2">
-                <Label>Short description</Label>
+                <FieldLabel hint="One-line summary used on cards and previews.">
+                  Short description
+                </FieldLabel>
                 <Textarea
                   {...register('shortDescription')}
                   rows={2}
@@ -505,11 +579,13 @@ export default function PromotionalOfferForm({
                 />
               </div>
               <div className="space-y-2">
-                <Label>Full description</Label>
+                <FieldLabel hint="Detailed description shown on the offer detail view.">
+                  Full description
+                </FieldLabel>
                 <Textarea
                   {...register('description')}
                   rows={5}
-                  placeholder="Describe the product or service and the advertiser terms."
+                  placeholder="Describe the product or service and what the customer gets."
                 />
               </div>
             </CardContent>
@@ -521,14 +597,18 @@ export default function PromotionalOfferForm({
                 <ImageIcon className="h-4 w-4 text-orange-500" />
                 Images
               </CardTitle>
+              <CardDescription>
+                The first image is used on cards and previews; extra images are
+                available on the offer detail view.
+              </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
               {(images.length ? images : ['']).map((image, index) => (
                 <div key={index} className="rounded-xl border p-3">
                   <div className="mb-2 flex items-center justify-between">
-                    <span className="text-xs font-semibold text-slate-500">
+                    <FieldLabel hint="Upload or paste an image URL. The first image is used as the cover.">
                       Image {index + 1}
-                    </span>
+                    </FieldLabel>
                     {(images.length > 1 || image) && (
                       <Button
                         type="button"
@@ -562,12 +642,18 @@ export default function PromotionalOfferForm({
             <CardHeader>
               <CardTitle className="flex items-center gap-2 text-base">
                 <Sparkles className="h-4 w-4 text-orange-500" />
-                Pricing &amp; commission
+                Pricing
               </CardTitle>
+              <CardDescription>
+                Display price is what customers see. Sale price is optional and
+                must be lower than the display price.
+              </CardDescription>
             </CardHeader>
             <CardContent className="grid gap-4 md:grid-cols-2">
               <div className="space-y-2">
-                <Label>Display price (£)</Label>
+                <FieldLabel hint="The normal price shown to customers. Required when a sale price is set.">
+                  Display price (£)
+                </FieldLabel>
                 <Input
                   type="number"
                   step="0.01"
@@ -577,33 +663,15 @@ export default function PromotionalOfferForm({
                 />
               </div>
               <div className="space-y-2">
-                <Label>Sale price (£)</Label>
+                <FieldLabel hint="Optional discounted price. Must be lower than the display price.">
+                  Sale price (£)
+                </FieldLabel>
                 <Input
                   type="number"
                   step="0.01"
                   min="0"
                   {...register('salePrice', { valueAsNumber: true })}
                   placeholder="Optional"
-                />
-              </div>
-              <div className="space-y-2">
-                <Label>Platform commission rate (%)</Label>
-                <Input
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  {...register('commissionRate', { valueAsNumber: true })}
-                />
-              </div>
-              <div className="space-y-2">
-                <Label>Business commission share (%)</Label>
-                <Input
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  {...register('businessCommissionRate', {
-                    valueAsNumber: true,
-                  })}
                 />
               </div>
             </CardContent>
@@ -613,65 +681,40 @@ export default function PromotionalOfferForm({
             <CardHeader>
               <CardTitle className="flex items-center gap-2 text-base">
                 <Link2 className="h-4 w-4 text-orange-500" />
-                Advertiser &amp; tracking
+                External purchase link
               </CardTitle>
+              <CardDescription>
+                Customers are sent directly to this page to complete the
+                purchase or payment. No affiliate tracking is added.
+              </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
               <div className="space-y-2">
-                <Label>
-                  Destination URL <span className="text-red-500">*</span>
-                </Label>
+                <FieldLabel hint="The full http:// or https:// URL where the customer buys the product or pays for the service.">
+                  Purchase / payment link{' '}
+                  <span className="text-red-500">*</span>
+                </FieldLabel>
                 <Input
                   {...register('destinationUrl', { required: true })}
-                  placeholder="https://advertiser.example.com/product/123"
+                  placeholder="https://example.com/product/123"
                 />
                 <p className="text-xs text-slate-500">
-                  Where customers complete the purchase. Awin is optional: even
-                  without Awin keys, MCOM appends a reference containing the
-                  promoting business ID to this link.
+                  Customers are sent directly to this page to buy the product or
+                  pay for the service. No affiliate tracking is added.
                 </p>
               </div>
-              <div className="grid gap-4 md:grid-cols-2">
-                <div className="space-y-2">
-                  <Label>Awin advertiser ID</Label>
-                  <Input
-                    {...register('advertiserId')}
-                    placeholder="e.g. 12345"
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label>Advertiser name</Label>
-                  <Input
-                    {...register('advertiserName')}
-                    placeholder="e.g. Fashion Brand UK"
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label>Advertiser programme</Label>
-                  <Input
-                    {...register('advertiserProgramme')}
-                    placeholder="Programme / campaign name"
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label>Awin product ID</Label>
-                  <Input
-                    {...register('awinProductId')}
-                    placeholder="Optional feed product ID"
-                  />
-                </div>
-              </div>
               <div className="space-y-2">
-                <Label>Pre-built affiliate URL (optional)</Label>
+                <FieldLabel hint="Text shown on the button customers click to open the external link.">
+                  Button text
+                </FieldLabel>
                 <Input
-                  {...register('affiliateTrackingUrl')}
-                  placeholder="https://www.awin1.com/cread.php?...&clickref={clickref}"
+                  {...register('ctaText')}
+                  maxLength={60}
+                  placeholder="Buy now, Click here…"
                 />
                 <p className="text-xs text-slate-500">
-                  Leave blank to let MCOM build the link automatically. Use{' '}
-                  {'{clickref}'} as a placeholder when supplying your own. Awin
-                  advertiser fields are optional until the Awin account is
-                  connected.
+                  Used on the storefront button, e.g. “Buy now” or “Click here”.
+                  Leave blank to use “View offer”.
                 </p>
               </div>
             </CardContent>
@@ -681,95 +724,65 @@ export default function PromotionalOfferForm({
             <CardHeader>
               <CardTitle className="flex items-center gap-2 text-base">
                 <Building2 className="h-4 w-4 text-orange-500" />
-                Availability
+                Plan access
               </CardTitle>
+              <CardDescription>
+                Limit this offer to businesses on selected subscription plans.
+                Choose all plans to make it available to every eligible
+                business.
+              </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
-              <div className="grid gap-3 sm:grid-cols-2">
-                <button
-                  type="button"
-                  onClick={() => setValue('availability', 'all')}
-                  className={`rounded-xl border p-4 text-left ${
-                    availability === 'all'
-                      ? 'border-orange-500 bg-orange-50'
-                      : 'border-slate-200'
-                  }`}
-                >
-                  <p className="font-semibold text-slate-900">
-                    All businesses
-                  </p>
-                  <p className="mt-1 text-xs text-slate-500">
-                    Every eligible business can add this offer to its
-                    storefront.
-                  </p>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setValue('availability', 'selected')}
-                  className={`rounded-xl border p-4 text-left ${
-                    availability === 'selected'
-                      ? 'border-orange-500 bg-orange-50'
-                      : 'border-slate-200'
-                  }`}
-                >
-                  <p className="font-semibold text-slate-900">
-                    Selected businesses
-                  </p>
-                  <p className="mt-1 text-xs text-slate-500">
-                    Only the businesses you choose can see and import it.
-                  </p>
-                </button>
-              </div>
-
-              {availability === 'selected' && (
-                <div className="space-y-3 rounded-xl border p-4">
-                  <Input
-                    value={businessSearch}
-                    onChange={(event) => setBusinessSearch(event.target.value)}
-                    placeholder="Search businesses…"
-                  />
-                  <div className="max-h-64 space-y-2 overflow-y-auto pr-1">
-                    {businessesLoading ? (
-                      <div className="flex items-center gap-2 text-sm text-slate-500">
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                        Loading businesses…
-                      </div>
-                    ) : filteredBusinesses.length ? (
-                      filteredBusinesses.map((business) => (
-                        <label
-                          key={business.id}
-                          className="flex cursor-pointer items-center gap-3 rounded-lg border border-slate-100 p-2 hover:bg-slate-50"
-                        >
-                          <Checkbox
-                            checked={selectedBusinessIds.includes(
-                              business.id,
-                            )}
-                            onCheckedChange={(checked) =>
-                              toggleBusiness(business.id, !!checked)
-                            }
-                          />
-                          <span className="text-sm font-medium text-slate-700">
-                            {business.name}
-                          </span>
-                          {business.sector ? (
-                            <span className="ml-auto text-xs text-slate-400">
-                              {business.sector}
-                            </span>
-                          ) : null}
-                        </label>
-                      ))
-                    ) : (
-                      <p className="text-sm text-slate-500">
-                        No businesses found.
-                      </p>
-                    )}
-                  </div>
-                  <p className="text-xs text-slate-500">
-                    {selectedBusinessIds.length} business
-                    {selectedBusinessIds.length === 1 ? '' : 'es'} selected
-                  </p>
+              <div className="space-y-3">
+                <FieldLabel hint="Limit the offer to businesses on selected subscription plans. Plan-only offers are hidden from everyone else.">
+                  Plan access
+                </FieldLabel>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setValue('visibility', 'public');
+                      setValue('allowedPlanVariantIds', []);
+                    }}
+                    className={`rounded-xl border p-4 text-left ${
+                      visibility === 'public'
+                        ? 'border-orange-500 bg-orange-50'
+                        : 'border-slate-200'
+                    }`}
+                  >
+                    <p className="font-semibold text-slate-900">
+                      All plans
+                    </p>
+                    <p className="mt-1 text-xs text-slate-500">
+                      Any eligible business can see and add this offer.
+                    </p>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setValue('visibility', 'plan_only')}
+                    className={`rounded-xl border p-4 text-left ${
+                      visibility === 'plan_only'
+                        ? 'border-orange-500 bg-orange-50'
+                        : 'border-slate-200'
+                    }`}
+                  >
+                    <p className="font-semibold text-slate-900">
+                      Selected plan variants
+                    </p>
+                    <p className="mt-1 text-xs text-slate-500">
+                      Only businesses on the chosen plans can see and add it.
+                    </p>
+                  </button>
                 </div>
-              )}
+                {visibility === 'plan_only' && (
+                  <PlanVariantMultiSelect
+                    value={selectedPlanVariantIds}
+                    onChange={(ids) =>
+                      setValue('allowedPlanVariantIds', ids)
+                    }
+                  />
+                )}
+              </div>
             </CardContent>
           </Card>
 
@@ -779,23 +792,33 @@ export default function PromotionalOfferForm({
                 <BadgePercent className="h-4 w-4 text-orange-500" />
                 Promotion window &amp; terms
               </CardTitle>
+              <CardDescription>
+                The offer is hidden outside this window. Terms are shown wherever
+                the offer is displayed.
+              </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
               <div className="grid gap-4 md:grid-cols-2">
                 <div className="space-y-2">
-                  <Label>Start date</Label>
+                  <FieldLabel hint="When the offer becomes visible. It cannot be later than the end date.">
+                    Start date
+                  </FieldLabel>
                   <Input
                     type="datetime-local"
                     {...register('startDate')}
                   />
                 </div>
                 <div className="space-y-2">
-                  <Label>End date</Label>
+                  <FieldLabel hint="When the offer stops being visible. It must be on or after the start date.">
+                    End date
+                  </FieldLabel>
                   <Input type="datetime-local" {...register('endDate')} />
                 </div>
               </div>
               <div className="space-y-2">
-                <Label>Terms and conditions</Label>
+                <FieldLabel hint="Conditions customers should know before completing the purchase.">
+                  Terms and conditions
+                </FieldLabel>
                 <Textarea
                   {...register('termsAndConditions')}
                   rows={4}
@@ -810,12 +833,12 @@ export default function PromotionalOfferForm({
                   }
                 />
                 <div>
-                  <Label className="cursor-pointer">
+                  <FieldLabel hint="Moves this offer to the top of the marketplace once a business adds it.">
                     Prioritise this offer in the marketplace
-                  </Label>
+                  </FieldLabel>
                   <p className="mt-1 text-xs text-slate-500">
                     The offer only appears in the marketplace after a business
-                    claims it, and it is shown under that business&apos;s name.
+                    adds it, and it is shown under that business&apos;s name.
                     This flag moves claimed offers to the top.
                   </p>
                 </div>
@@ -856,6 +879,10 @@ export default function PromotionalOfferForm({
                 <Eye className="h-4 w-4 text-orange-500" />
                 Storefront preview
               </CardTitle>
+              <CardDescription>
+                How the offer will look once a business adds it to its
+                storefront.
+              </CardDescription>
             </CardHeader>
             <CardContent>
               <div className="overflow-hidden rounded-2xl border border-dashed border-sky-200 bg-white shadow-sm">
@@ -877,7 +904,7 @@ export default function PromotionalOfferForm({
                 </div>
                 <div className="p-4">
                   <p className="text-[11px] font-bold uppercase tracking-wide text-sky-700">
-                    {values.advertiserName || 'External advertiser'}
+                    {values.brand || 'MCOM promotion'}
                   </p>
                   <h3 className="mt-1 font-bold text-slate-900">
                     {values.name || 'Offer name'}
@@ -890,17 +917,16 @@ export default function PromotionalOfferForm({
                   <p className="mt-3 text-lg font-black text-slate-900">
                     {previewPrice
                       ? `£${Number(previewPrice).toFixed(2)}`
-                      : 'Price at advertiser'}
+                      : 'Price on partner site'}
                   </p>
                   <div className="mt-3 rounded-xl bg-sky-600 px-4 py-2 text-center text-sm font-bold text-white">
-                    View at advertiser
+                    {values.ctaText?.trim() || 'View offer'}
                   </div>
                 </div>
               </div>
               <p className="mt-3 text-xs text-slate-500">
-                Customers are taken to the advertiser&apos;s site to complete
-                the purchase. The affiliate click is recorded against the
-                business whose storefront sent them.
+                Customers are taken to the external page to complete the
+                purchase or payment.
               </p>
             </CardContent>
           </Card>

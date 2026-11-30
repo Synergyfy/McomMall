@@ -27,4 +27,11 @@ export class ProductSearchDto extends LocationFilterDto {
   @IsOptional()
   @IsString()
   category?: string;
+
+  @ApiPropertyOptional({
+    description: 'Comma-separated list of brands to include',
+  })
+  @IsOptional()
+  @IsString()
+  brands?: string;
 }

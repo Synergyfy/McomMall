@@ -33,6 +33,7 @@ import {
 export type NavGroupId =
     | 'overview'
     | 'commerce'
+    | 'promotions'
     | 'payments'
     | 'people'
     | 'trust'
@@ -62,15 +63,18 @@ export const navItems: NavItem[] = [
     { title: 'Catalog Approvals', href: '/admin/moderation', icon: ShieldCheck, description: 'Approve gift cards, vouchers and coupons before they go live', group: 'commerce' },
     { title: 'Products', href: '/admin/products', icon: Package, description: 'Manage marketplace products', group: 'commerce' },
     { title: 'Services', href: '/admin/services', icon: Briefcase, description: 'Manage service listings', group: 'commerce' },
-    { title: 'Promotional Offers', href: '/admin/promotional-offers', icon: BadgePercent, description: 'Admin-managed external products and services', group: 'commerce' },
-    { title: 'Promotional Campaigns', href: '/admin/promotional-campaigns', icon: Megaphone, description: 'Campaigns available to selected businesses', group: 'commerce' },
-    { title: 'Affiliate Reporting', href: '/admin/affiliate', icon: MousePointerClick, description: 'Clicks, transactions and commission attribution', group: 'commerce' },
-    { title: 'Affiliate Marketing', href: '/admin/takeads', icon: Globe, description: 'TakeAds merchants, affiliate products and performance', group: 'commerce' },
     { title: 'Marketplace', href: '/admin/marketplace', icon: Store, description: 'Main marketplace settings', group: 'commerce' },
     { title: 'Coupons & Vouchers', href: '/admin/coupons-vouchers', icon: Ticket, description: 'Manage digital coupons and vouchers', group: 'commerce' },
     { title: 'Vouchers', href: '/admin/moderation?resource=voucher-products', icon: Ticket, description: 'Review and manage business vouchers', group: 'commerce' },
 
+    { title: 'Promotional Offers', href: '/admin/promotional-offers', icon: BadgePercent, description: 'External products and services with direct purchase links', group: 'promotions' },
+    { title: 'Affiliate Offers', href: '/admin/affiliate-offers', icon: MousePointerClick, description: 'Awin-tracked offers (kept for later configuration)', group: 'promotions' },
+    { title: 'Promotional Campaigns', href: '/admin/promotional-campaigns', icon: Megaphone, description: 'Campaigns available to selected businesses', group: 'promotions' },
+    { title: 'Affiliate Reporting', href: '/admin/affiliate', icon: MousePointerClick, description: 'Clicks, transactions and commission attribution', group: 'promotions' },
+    { title: 'Affiliate Marketing', href: '/admin/takeads', icon: Globe, description: 'TakeAds merchants, affiliate products and performance', group: 'promotions' },
+
     { title: 'Plans', href: '/admin/plans', icon: Layers, description: 'Manage pricing and subscription plans', group: 'payments' },
+    { title: 'Access Passes', href: '/admin/access-passes', icon: Ticket, description: 'Create prepaid access passes, codes and grants', group: 'payments' },
     { title: 'Bookings', href: '/admin/bookings', icon: Clock, description: 'Manage service and product bookings', group: 'payments' },
     { title: 'Transactions', href: '/admin/transactions', icon: CreditCard, description: 'Financial transactions and payouts', group: 'payments' },
     { title: 'Terminal Cashback', href: '/admin/terminal-cashback', icon: QrCode, description: 'Manage QR-based terminal cashback', group: 'payments' },
@@ -101,6 +105,7 @@ export const navItems: NavItem[] = [
 export const navGroups: NavGroup[] = [
     { id: 'overview', title: 'Overview & Insights', icon: LayoutDashboard, items: navItems.filter((item) => item.group === 'overview') },
     { id: 'commerce', title: 'Commerce & Catalog', icon: Store, items: navItems.filter((item) => item.group === 'commerce') },
+    { id: 'promotions', title: 'Affiliates & Promotions', icon: Megaphone, items: navItems.filter((item) => item.group === 'promotions') },
     { id: 'payments', title: 'Bookings & Payments', icon: CreditCard, items: navItems.filter((item) => item.group === 'payments') },
     { id: 'people', title: 'People & Relationships', icon: Users, items: navItems.filter((item) => item.group === 'people') },
     { id: 'trust', title: 'Support & Trust', icon: ShieldCheck, items: navItems.filter((item) => item.group === 'trust') },

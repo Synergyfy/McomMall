@@ -57,16 +57,6 @@ export interface TakeadsOverview {
   actions: TakeadsActionSummary;
 }
 
-export interface TakeadsSettings {
-  baseUrl: string;
-  platformConfigured: boolean;
-  accountConfigured: boolean;
-  dedicatedAccountKey: boolean;
-  syncEnabled: boolean;
-  defaultCountry: string;
-  defaultLanguage: string;
-}
-
 export interface TakeadsMerchantCommissionRate {
   fixedCommission?: number;
   percentageCommission?: number;
@@ -126,8 +116,8 @@ export interface TakeadsMerchant {
   mcomCategoryId?: string | null;
   mcomSubCategoryId?: string | null;
   reviewNote?: string | null;
-  created_at?: string;
-  updated_at?: string;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 export interface TakeadsCoupon {
@@ -143,13 +133,23 @@ export interface TakeadsCoupon {
   startDate?: string | null;
   endDate?: string | null;
   isActive: boolean;
+  languageCodes?: string[] | null;
   countryCodes?: string[] | null;
+  upstreamCategoryIds?: string[] | null;
+  rawPayload?: Record<string, unknown> | null;
   approvalStatus: TakeadsApprovalStatus;
   publicationStatus: TakeadsPublicationStatus;
   adminDisabled: boolean;
   reviewNote?: string | null;
+  reviewedBy?: string | null;
+  reviewedAt?: string | null;
   lastSyncedAt?: string | null;
-  created_at?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface TakeadsCouponDetail extends TakeadsCoupon {
+  merchant?: TakeadsMerchant | null;
 }
 
 export interface TakeadsOffer {
@@ -190,8 +190,8 @@ export interface TakeadsOffer {
   isFeatured: boolean;
   displayOrder: number;
   reviewNote?: string | null;
-  created_at?: string;
-  updated_at?: string;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 export interface PagedTakeads<T> {
@@ -253,7 +253,8 @@ export interface TakeadsMcomClick {
   subId?: string | null;
   source?: string | null;
   placement?: string | null;
-  created_at: string;
+  // The API interceptor converts snake_case columns to camelCase.
+  createdAt: string;
 }
 
 export interface TakeadsClickReport {

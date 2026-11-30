@@ -2,18 +2,18 @@
 
 import { useParams, useRouter } from 'next/navigation';
 import { Loader2 } from 'lucide-react';
-import PromotionalOfferForm from '@/app/admin/promotional-offers/components/PromotionalOfferForm';
+import PromotionOfferForm from '@/app/admin/promotional-offers/components/PromotionOfferForm';
 import {
-  useGetPromotionalOffer,
-  useUpdatePromotionalOffer,
+  useGetPromotionOffer,
+  useUpdatePromotionOffer,
 } from '@/service/promotional-offers/hook';
 
-export default function EditPromotionalOfferPage() {
+export default function EditPromotionOfferPage() {
   const params = useParams();
   const id = Array.isArray(params.id) ? params.id[0] : params.id;
   const router = useRouter();
-  const { data: offer, isLoading } = useGetPromotionalOffer(id);
-  const updateOffer = useUpdatePromotionalOffer();
+  const { data: offer, isLoading } = useGetPromotionOffer(id);
+  const updateOffer = useUpdatePromotionOffer();
 
   if (isLoading) {
     return (
@@ -33,7 +33,7 @@ export default function EditPromotionalOfferPage() {
   }
 
   return (
-    <PromotionalOfferForm
+    <PromotionOfferForm
       offeringType={offer.offeringType}
       initial={offer}
       isSaving={updateOffer.isPending}

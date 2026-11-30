@@ -9,7 +9,13 @@ import {
   RefreshCw,
   Wallet,
 } from 'lucide-react';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -36,6 +42,12 @@ const statusStyles: Record<string, string> = {
   CONFIRMED: 'border-emerald-200 bg-emerald-50 text-emerald-700',
   CANCELED: 'border-red-200 bg-red-50 text-red-700',
   SETTLED: 'border-sky-200 bg-sky-50 text-sky-700',
+};
+
+const formatDateTime = (value?: string | null) => {
+  if (!value) return '—';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? '—' : date.toLocaleString();
 };
 
 export default function TakeadsReportsPage() {
@@ -113,6 +125,10 @@ export default function TakeadsReportsPage() {
                 <p className="text-2xl font-black text-slate-900">
                   {summary.mcomClicks}
                 </p>
+                <p className="mt-1 text-xs leading-5 text-slate-500">
+                  Outbound clicks MCOM recorded on its own offer links during
+                  this period.
+                </p>
               </CardContent>
             </Card>
             <Card className="border-slate-200 shadow-sm">
@@ -122,6 +138,10 @@ export default function TakeadsReportsPage() {
                 </p>
                 <p className="text-2xl font-black text-slate-900">
                   {summary.takeadsClicks}
+                </p>
+                <p className="mt-1 text-xs leading-5 text-slate-500">
+                  Clicks TakeAds reported for our subIds. Small differences from
+                  MCOM clicks are normal due to tracking lag.
                 </p>
               </CardContent>
             </Card>
@@ -143,6 +163,10 @@ export default function TakeadsReportsPage() {
                       : `${summary.actions.validatedRevenue.toFixed(2)} (currency unknown)`}
                   </span>
                 </p>
+                <p className="mt-1 text-xs leading-5 text-slate-500">
+                  Publisher revenue from confirmed and settled actions only.
+                  Pending and cancelled revenue is excluded.
+                </p>
               </CardContent>
             </Card>
             <Card className="border-slate-200 shadow-sm">
@@ -152,6 +176,10 @@ export default function TakeadsReportsPage() {
                 </p>
                 <p className="text-2xl font-black text-amber-700">
                   {summary.actions.byStatus.PENDING}
+                </p>
+                <p className="mt-1 text-xs leading-5 text-slate-500">
+                  Actions TakeAds has not confirmed yet. They may still be
+                  cancelled, so they are not payable revenue.
                 </p>
               </CardContent>
             </Card>
@@ -163,6 +191,11 @@ export default function TakeadsReportsPage() {
                 <Package className="h-4 w-4" />
                 Per-product performance
               </CardTitle>
+              <CardDescription className="text-xs leading-5">
+                Joins MCOM clicks, TakeAds clicks and actions per offer using the
+                offer&apos;s subId, so you can see which products actually
+                convert.
+              </CardDescription>
             </CardHeader>
             <CardContent className="p-0">
               {!performance?.data.length ? (
@@ -256,6 +289,11 @@ export default function TakeadsReportsPage() {
                 <MousePointerClick className="h-4 w-4" />
                 TakeAds actions
               </CardTitle>
+              <CardDescription className="text-xs leading-5">
+                Tracked sales or leads TakeAds reported. Status shows whether the
+                action is pending, confirmed, settled or cancelled; revenue is
+                the publisher share.
+              </CardDescription>
             </CardHeader>
             <CardContent className="p-0">
               {!actions?.data.length ? (
@@ -322,6 +360,11 @@ export default function TakeadsReportsPage() {
             <Card className="border-slate-200 shadow-sm">
               <CardHeader>
                 <CardTitle className="text-base">MCOM click ledger</CardTitle>
+                <CardDescription className="text-xs leading-5">
+                  The raw record of every outbound affiliate click MCOM sent,
+                  with its source and subId, so it can be reconciled with
+                  TakeAds reports.
+                </CardDescription>
               </CardHeader>
               <CardContent className="p-0">
                 {!mcomClicks?.data.length ? (
@@ -349,7 +392,7 @@ export default function TakeadsReportsPage() {
                             {click.subId || '—'}
                           </TableCell>
                           <TableCell className="text-xs text-slate-500">
-                            {new Date(click.created_at).toLocaleString()}
+                            {formatDateTime(click.createdAt)}
                           </TableCell>
                         </TableRow>
                       ))}
@@ -364,6 +407,10 @@ export default function TakeadsReportsPage() {
                 <CardTitle className="text-base">
                   TakeAds click aggregates
                 </CardTitle>
+                <CardDescription className="text-xs leading-5">
+                  Daily click totals returned by TakeAds, grouped by merchant and
+                  subId. These are aggregates, not individual click events.
+                </CardDescription>
               </CardHeader>
               <CardContent className="p-0">
                 {!clickReports?.data.length ? (
