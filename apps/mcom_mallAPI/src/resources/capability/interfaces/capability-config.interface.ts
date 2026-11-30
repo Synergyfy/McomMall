@@ -21,6 +21,11 @@ export interface CapabilityFeatureFlags {
 export interface CapabilityConfig {
   quotas: CapabilityQuotas;
   featureFlags: CapabilityFeatureFlags;
+  /**
+   * Dashboard navigation entries hidden for this entitlement. Shared by plan
+   * variants and access passes so the frontend only has one rule to apply.
+   */
+  disabledNavIds?: string[];
   trialDurationDays?: number;
 }
 

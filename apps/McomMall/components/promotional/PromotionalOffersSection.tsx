@@ -50,12 +50,12 @@ export default function PromotionalOffersSection({
           </h3>
           <p className="mt-1 max-w-2xl text-sm font-medium text-gray-500">
             {description ||
-              'External offers selected by this business. Purchases are completed securely on the advertiser\u2019s website.'}
+              'Offers selected by this business. Complete your purchase on the partner\u2019s website.'}
           </p>
         </div>
         <span className="inline-flex items-center gap-1 rounded-full border border-sky-200 bg-sky-50 px-3 py-1 text-xs font-bold text-sky-700">
           <ExternalLink className="h-3.5 w-3.5" />
-          External advertiser offers
+          External partner offers
         </span>
       </div>
 

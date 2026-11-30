@@ -29,7 +29,7 @@ import {
   useGetAffiliateSummary,
   useGetAffiliateTransactions,
   useSyncAwin,
-} from '@/service/promotional-offers/hook';
+} from '@/service/affiliate-offers/hook';
 
 function SummaryCard({
   label,
@@ -120,7 +120,7 @@ export default function AffiliateReportingPage() {
         </div>
         <div className="flex flex-wrap gap-2">
           <Button asChild variant="outline">
-            <Link href="/admin/promotional-offers">
+            <Link href="/admin/affiliate-offers">
               <BadgePercent className="mr-2 h-4 w-4" />
               Manage offers
             </Link>

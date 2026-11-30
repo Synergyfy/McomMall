@@ -47,6 +47,7 @@ import { MembershipModule } from './resources/membership/membership.module';
 import { SearchModule } from './resources/search/search.module';
 import { DisputeModule } from './resources/dispute/dispute.module';
 import { PlansModule } from './resources/plans/plans.module';
+import { AccessPassModule } from './resources/access-passes/access-passes.module';
 import { TaxonomyModule } from './resources/taxonomy/taxonomy.module';
 import { MoneyEngineModule } from './resources/money-engine/money-engine.module';
 import { MarketplaceModule } from './resources/marketplace/marketplace.module';
@@ -94,6 +95,7 @@ import { InstitutionalPartnersModule } from './resources/institutional-partners/
 import { DealsModule } from './resources/deals/deals.module';
 import { InstrumentsModule } from './resources/instruments/instruments.module';
 import { PromotionalOfferModule } from './resources/promotional-offer/promotional-offer.module';
+import { PromotionOfferModule } from './resources/promotion-offer/promotion-offer.module';
 import { PromotionalCampaignModule } from './resources/promotional-campaign/promotional-campaign.module';
 import { TakeadsModule } from './resources/takeads/takeads.module';
 
@@ -117,6 +119,7 @@ import { TakeadsModule } from './resources/takeads/takeads.module';
     DealsModule,
     InstrumentsModule,
     PromotionalOfferModule,
+    PromotionOfferModule,
     PromotionalCampaignModule,
     TakeadsModule,
     // Single global EventEmitter instance. Modules (order, shipping, …) inject
@@ -139,6 +142,7 @@ import { TakeadsModule } from './resources/takeads/takeads.module';
     DisputeModule,
     SearchModule,
     MembershipModule,
+    AccessPassModule,
     TeamModule,
     ServiceProviderProfileModule,
     PartnershipModule,

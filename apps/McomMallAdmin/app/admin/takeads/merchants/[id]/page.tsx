@@ -13,11 +13,22 @@ import {
   Store,
   X,
 } from 'lucide-react';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import {
+  Card,
+  CardContent,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from '@/components/ui/tooltip';
 import {
   Table,
   TableBody,
@@ -42,6 +53,13 @@ import {
   TaxonomyCombobox,
   taxonomyValue,
 } from '@/app/admin/takeads/components/TaxonomyCombobox';
+import {
+  MerchantReviewDecision,
+  MerchantReviewDialog,
+} from '@/app/admin/takeads/components/MerchantReviewDialog';
+
+// TakeAds can list 100+ markets. Show the first few inline and the rest on hover.
+const VISIBLE_MARKET_CODES = 6;
 
 const statusStyles: Record<TakeadsMerchantStatus, string> = {
   not_reviewed: 'border-amber-200 bg-amber-50 text-amber-700',
@@ -49,6 +67,87 @@ const statusStyles: Record<TakeadsMerchantStatus, string> = {
   rejected: 'border-red-200 bg-red-50 text-red-700',
   inactive: 'border-slate-200 bg-slate-50 text-slate-600',
 };
+
+function domainHref(domain: string) {
+  const trimmed = domain.trim();
+  return /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+}
+
+function DomainLinks({
+  domains,
+  fallbackDomain,
+}: {
+  domains?: string[] | null;
+  fallbackDomain?: string | null;
+}) {
+  const list = domains?.length ? domains : fallbackDomain ? [fallbackDomain] : [];
+  if (!list.length) return <p className="text-sm text-slate-700">—</p>;
+
+  return (
+    <ul className="flex flex-wrap gap-x-3 gap-y-1">
+      {list.map((domain) => (
+        <li key={domain}>
+          <a
+            href={domainHref(domain)}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex items-center gap-1 text-sm text-sky-700 hover:underline"
+          >
+            {domain}
+            <ExternalLink className="h-3 w-3 shrink-0" />
+          </a>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function MarketSummary({ countryCodes }: { countryCodes?: string[] | null }) {
+  const codes = countryCodes ?? [];
+  if (!codes.length) return <p className="text-sm text-slate-700">—</p>;
+
+  const visible = codes.slice(0, VISIBLE_MARKET_CODES);
+  const remaining = codes.length - visible.length;
+
+  const badges = (
+    <span className="flex flex-wrap items-center gap-1">
+      {visible.map((code) => (
+        <Badge
+          key={code}
+          variant="outline"
+          className="border-slate-200 bg-slate-50 px-1.5 py-0 font-mono text-xs font-normal text-slate-700"
+        >
+          {code}
+        </Badge>
+      ))}
+      {remaining > 0 && (
+        <span className="text-xs font-medium text-sky-700 underline decoration-dotted underline-offset-2">
+          +{remaining} more
+        </span>
+      )}
+    </span>
+  );
+
+  if (remaining <= 0) return badges;
+
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <button
+          type="button"
+          aria-label={`Show all ${codes.length} markets`}
+          className="rounded-sm text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
+        >
+          {badges}
+        </button>
+      </TooltipTrigger>
+      <TooltipContent side="top" className="max-w-sm">
+        <p className="mb-1 font-semibold">{codes.length} markets</p>
+        <p className="leading-relaxed">{codes.join(' · ')}</p>
+      </TooltipContent>
+    </Tooltip>
+  );
+}
 
 export default function TakeadsMerchantDetailPage() {
   const params = useParams();
@@ -61,6 +160,8 @@ export default function TakeadsMerchantDetailPage() {
   const [categoryId, setCategoryId] = useState('');
   const [subCategoryId, setSubCategoryId] = useState('');
   const [reviewNote, setReviewNote] = useState('');
+  const [pendingReview, setPendingReview] =
+    useState<MerchantReviewDecision | null>(null);
 
   useEffect(() => {
     if (!merchant) return;
@@ -157,17 +258,27 @@ export default function TakeadsMerchantDetailPage() {
     );
   }
 
-  const reviewAs = (status: TakeadsMerchantStatus) =>
-    review.mutate({
-      id: merchant.id,
-      payload: {
-        status,
-        mcomSectorId: sectorId || undefined,
-        mcomCategoryId: categoryId || undefined,
-        mcomSubCategoryId: subCategoryId || undefined,
-        reviewNote: reviewNote || undefined,
+  const reviewAs = (status: TakeadsMerchantStatus) => {
+    if (status !== 'accepted' && status !== 'rejected') return;
+    setPendingReview(status);
+  };
+
+  const confirmReview = () => {
+    if (!pendingReview) return;
+    review.mutate(
+      {
+        id: merchant.id,
+        payload: {
+          status: pendingReview,
+          mcomSectorId: sectorId || undefined,
+          mcomCategoryId: categoryId || undefined,
+          mcomSubCategoryId: subCategoryId || undefined,
+          reviewNote: reviewNote || undefined,
+        },
       },
-    });
+      { onSuccess: () => setPendingReview(null) },
+    );
+  };
 
   return (
     <div className="space-y-6">
@@ -270,9 +381,7 @@ export default function TakeadsMerchantDetailPage() {
                   <p className="text-xs font-semibold uppercase text-slate-400">
                     Market
                   </p>
-                  <p className="text-sm text-slate-700">
-                    {merchant.countryCodes?.join(', ') || '—'}
-                  </p>
+                  <MarketSummary countryCodes={merchant.countryCodes} />
                 </div>
                 <div className="space-y-1">
                   <p className="text-xs font-semibold uppercase text-slate-400">
@@ -303,9 +412,10 @@ export default function TakeadsMerchantDetailPage() {
                 <p className="text-xs font-semibold uppercase text-slate-400">
                   Domains
                 </p>
-                <p className="text-sm text-slate-700">
-                  {merchant.domains?.join(', ') || merchant.defaultDomain || '—'}
-                </p>
+                <DomainLinks
+                  domains={merchant.domains}
+                  fallbackDomain={merchant.defaultDomain}
+                />
               </div>
               <MerchantEarnings
                 commission={merchant.commissionMetadata}
@@ -321,6 +431,12 @@ export default function TakeadsMerchantDetailPage() {
                 <p className="text-xs font-semibold uppercase text-slate-400">
                   Upstream tracking link
                 </p>
+                <p className="text-xs text-slate-500">
+                  The merchant-level affiliate link TakeAds supplied for this
+                  merchant. It is reference only — MCOM does not use it for your
+                  listings. Each published offer gets its own tracking link and
+                  subId when you resolve it.
+                </p>
                 {merchant.trackingLink ? (
                   <a
                     href={merchant.trackingLink}
@@ -328,7 +444,7 @@ export default function TakeadsMerchantDetailPage() {
                     rel="noreferrer"
                     className="inline-flex items-center gap-1 text-sm text-sky-700 hover:underline"
                   >
-                    Open source link
+                    Open tracking link
                     <ExternalLink className="h-3 w-3" />
                   </a>
                 ) : (
@@ -340,7 +456,9 @@ export default function TakeadsMerchantDetailPage() {
 
           <Card className="border-slate-200 shadow-sm">
             <CardHeader>
-              <CardTitle className="text-base">MCOM categorisation</CardTitle>
+              <CardTitle className="text-base">
+                MCOM Mall classification
+              </CardTitle>
             </CardHeader>
             <CardContent className="grid gap-4 sm:grid-cols-3">
               <TaxonomyCombobox
@@ -413,6 +531,15 @@ export default function TakeadsMerchantDetailPage() {
                 </Button>
               </div>
             </CardContent>
+            <CardFooter className="border-t border-slate-100 pt-4">
+              <p className="text-xs leading-5 text-slate-500">
+                This section is only a way of classifying the merchant in MCOM
+                Mall. Choosing a sector, category and subcategory decides where
+                the merchant and its products are listed, so shoppers can browse
+                and filter them. It does not change the TakeAds data we store or
+                publish anything.
+              </p>
+            </CardFooter>
           </Card>
         </div>
 
@@ -493,6 +620,14 @@ export default function TakeadsMerchantDetailPage() {
           </Card>
         </div>
       </div>
+
+      <MerchantReviewDialog
+        decision={pendingReview}
+        merchantName={merchant.name}
+        isPending={review.isPending}
+        onCancel={() => setPendingReview(null)}
+        onConfirm={confirmReview}
+      />
     </div>
   );
 }

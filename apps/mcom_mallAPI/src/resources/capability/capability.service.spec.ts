@@ -1,3 +1,9 @@
+// @nestjs/schedule v12 ships ESM-only; stub the decorator surface for Jest.
+jest.mock('@nestjs/schedule', () => ({
+  Cron: () => () => undefined,
+  CronExpression: { EVERY_MINUTE: '* * * * *', EVERY_HOUR: '0 * * * *' },
+}));
+
 import { ForbiddenException } from '@nestjs/common';
 import { ActionType, CapabilityService } from './capability.service';
 
@@ -40,6 +46,10 @@ describe('CapabilityService plan enforcement', () => {
     countFeaturedForUser: jest.Mock;
   };
   let plansService: { resolveActivePrice: jest.Mock; findAll: jest.Mock };
+  let giftCardService: { countTemplatesForOwner: jest.Mock };
+  let couponService: { countForUser: jest.Mock };
+  let offerService: { countForUser: jest.Mock };
+  let accessPassEntitlementService: { getEffectivePass: jest.Mock };
   let planConfig: any;
 
   beforeEach(() => {
@@ -65,15 +75,24 @@ describe('CapabilityService plan enforcement', () => {
         .mockResolvedValue({ variant: { configuration: planConfig } }),
       findAll: jest.fn().mockResolvedValue([]),
     };
+    giftCardService = {
+      countTemplatesForOwner: jest.fn().mockResolvedValue(0),
+    };
+    couponService = { countForUser: jest.fn().mockResolvedValue(0) };
+    offerService = { countForUser: jest.fn().mockResolvedValue(0) };
+    accessPassEntitlementService = {
+      getEffectivePass: jest.fn().mockResolvedValue(null),
+    };
 
     service = new CapabilityService(
       membershipService as any,
       productService as any,
       servicesService as any,
-      {} as any,
-      {} as any,
-      {} as any,
+      giftCardService as any,
+      couponService as any,
+      offerService as any,
       plansService as any,
+      accessPassEntitlementService as any,
     );
   });
 
@@ -89,6 +108,34 @@ describe('CapabilityService plan enforcement', () => {
 
     // The old bug fell back to the first plan in the catalogue.
     expect(plansService.findAll).not.toHaveBeenCalled();
+  });
+
+  it('falls back to an access pass when no membership is active', async () => {
+    membershipService.findActiveWithTier.mockResolvedValue(null);
+    accessPassEntitlementService.getEffectivePass.mockResolvedValue({
+      id: 'grant-1',
+      planName: 'Summer Boost',
+      source: 'admin',
+      status: 'active',
+      expiresAt: FUTURE,
+      configuration: config({
+        quotas: { maxProducts: 5 },
+      }),
+    });
+
+    const effective = await service.getEffectiveConfig('user-1');
+    expect(effective?.quotas.maxProducts).toBe(5);
+
+    const summary = await service.getUsageSummary('user-1');
+    expect(summary.source).toBe('access_pass');
+    expect(summary.planName).toBe('Summer Boost');
+    expect(summary.quotas.products.limit).toBe(5);
+
+    await expect(
+      service.checkPermission('user-1', ActionType.CREATE_PRODUCT, {
+        currentCount: 4,
+      }),
+    ).resolves.toBeUndefined();
   });
 
   it('enforces the product quota', async () => {

@@ -16,6 +16,20 @@ multer({ storage });
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ folder: string }> }) {
   try {
+    if (
+      !process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME ||
+      !process.env.CLOUDINARY_API_KEY ||
+      !process.env.CLOUDINARY_API_SECRET
+    ) {
+      return NextResponse.json(
+        {
+          error:
+            'Image uploads are not configured. Set NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY and CLOUDINARY_API_SECRET for this app.',
+        },
+        { status: 500 }
+      );
+    }
+
     const { folder } = await params;
     if (!folder || typeof folder !== 'string') {
       return NextResponse.json({ error: 'Folder name is required' }, { status: 400 });

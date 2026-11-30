@@ -21,6 +21,7 @@ import {
   MapPin,
   Megaphone,
   BadgePercent,
+  Ticket,
 } from 'lucide-react';
 
 export interface SubMenuItem {
@@ -160,6 +161,11 @@ export const accountMenuItems: MenuItem[] = [
     title: 'My Subscription',
     href: '/dashboard/subscription',
     icon: CreditCard,
+  },
+  {
+    title: 'Access Passes',
+    href: '/dashboard/access-passes',
+    icon: Ticket,
   },
   { title: 'Wallet', href: '/dashboard/wallet', icon: Wallet },
   { title: 'Cashback', href: '/dashboard/cashback', icon: Coins },

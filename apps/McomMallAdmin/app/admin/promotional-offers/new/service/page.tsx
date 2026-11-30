@@ -1,15 +1,15 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import PromotionalOfferForm from '@/app/admin/promotional-offers/components/PromotionalOfferForm';
-import { useCreatePromotionalOffer } from '@/service/promotional-offers/hook';
+import PromotionOfferForm from '@/app/admin/promotional-offers/components/PromotionOfferForm';
+import { useCreatePromotionOffer } from '@/service/promotional-offers/hook';
 
 export default function NewPromotionalServicePage() {
   const router = useRouter();
-  const createOffer = useCreatePromotionalOffer();
+  const createOffer = useCreatePromotionOffer();
 
   return (
-    <PromotionalOfferForm
+    <PromotionOfferForm
       offeringType="service"
       isSaving={createOffer.isPending}
       onSubmit={(payload) =>

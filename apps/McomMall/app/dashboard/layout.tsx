@@ -165,6 +165,7 @@ export default function DashboardLayout({
                         <Button
                           variant="ghost"
                           size="icon"
+                          aria-label="Open navigation menu"
                           className="hover:bg-gray-100"
                         >
                           <Menu className="h-5 w-5 text-gray-700" />
@@ -210,6 +211,9 @@ export default function DashboardLayout({
                   <Button
                     variant="ghost"
                     size="icon"
+                    aria-label={
+                      isSidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'
+                    }
                     className="hidden md:flex hover:bg-gray-100"
                     onClick={() => setIsSidebarCollapsed(!isSidebarCollapsed)}
                   >

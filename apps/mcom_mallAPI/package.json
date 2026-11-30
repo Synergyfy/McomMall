@@ -30,6 +30,7 @@
     "seed:taxonomy": "dotenv -e .env -- ts-node -P tsconfig.json --transpile-only -r tsconfig-paths/register src/database/seeds/taxonomy.seed.ts",
     "seed:admin": "dotenv -e .env -- ts-node -P tsconfig.json --transpile-only -r tsconfig-paths/register src/database/seeds/admin.seed.ts",
     "seed:plans": "dotenv -e .env -- ts-node -P tsconfig.json --transpile-only -r tsconfig-paths/register src/database/seeds/plans.seed.ts",
+    "seed:access-passes": "dotenv -e .env -- ts-node -P tsconfig.json --transpile-only -r tsconfig-paths/register src/database/seeds/access-pass-plans.seed.ts",
     "seed:testman-catalog": "dotenv -e .env -- ts-node -P tsconfig.json --transpile-only -r tsconfig-paths/register src/database/seeds/seed-testman-catalog.ts",
     "seed:products": "dotenv -e .env -- ts-node -P tsconfig.json --transpile-only -r tsconfig-paths/register src/database/seeds/seed-products.ts",
     "geo:backfill": "dotenv -e .env -- ts-node -P tsconfig.json --transpile-only -r tsconfig-paths/register scripts/backfill-marketplace-geo.ts",

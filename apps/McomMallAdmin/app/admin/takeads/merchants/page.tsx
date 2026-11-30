@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { ArrowLeft, Check, Loader2, Search, UserPlus, X } from 'lucide-react';
+import { ArrowLeft, Loader2, Search, UserPlus } from 'lucide-react';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -22,7 +22,6 @@ import {
 } from '@/components/ui/tooltip';
 import {
   useGetTakeadsMerchants,
-  useReviewTakeadsMerchant,
 } from '@/service/takeads/hook';
 import {
   TakeadsMerchantFilters,
@@ -88,7 +87,6 @@ export default function TakeadsMerchantsPage() {
   });
   const [search, setSearch] = useState('');
   const { data, isLoading, isError } = useGetTakeadsMerchants(filters);
-  const review = useReviewTakeadsMerchant();
 
   const switchView = (next: 'accepted' | 'review') => {
     setView(next);
@@ -251,43 +249,6 @@ export default function TakeadsMerchantsPage() {
                     </TableCell>
                     <TableCell>
                       <div className="flex justify-end gap-1">
-                        {view === 'review' && (
-                          <>
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              disabled={review.isPending}
-                              onClick={() =>
-                                review.mutate(
-                                  {
-                                    id: merchant.id,
-                                    payload: { status: 'accepted' },
-                                  },
-                                  {
-                                    onSuccess: () => switchView('accepted'),
-                                  },
-                                )
-                              }
-                            >
-                              <Check className="mr-1 h-3.5 w-3.5" />
-                              Accept
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              disabled={review.isPending}
-                              onClick={() =>
-                                review.mutate({
-                                  id: merchant.id,
-                                  payload: { status: 'rejected' },
-                                })
-                              }
-                            >
-                              <X className="mr-1 h-3.5 w-3.5" />
-                              Reject
-                            </Button>
-                          </>
-                        )}
                         <Button size="sm" variant="ghost" asChild>
                           <Link
                             href={`/admin/takeads/merchants/${merchant.id}`}

@@ -25,7 +25,7 @@ import {
 
 @ApiTags('admin')
 @ApiBearerAuth()
-@Controller('admin/promotional-offers')
+@Controller('admin/affiliate-offers')
 @UseGuards(RolesGuard)
 @Roles(UserRole.ADMIN)
 export class PromotionalOffersAdminController {
@@ -72,7 +72,7 @@ export class PromotionalOffersAdminController {
     return this.adminService.remove(id);
   }
 
-  @Post('affiliate/sync')
+  @Post('sync')
   @ApiOperation({ summary: 'Synchronise transactions from Awin' })
   sync(@Body() dto: SyncAwinTransactionsDto) {
     return this.adminService.syncAwin(dto.startDate, dto.endDate);

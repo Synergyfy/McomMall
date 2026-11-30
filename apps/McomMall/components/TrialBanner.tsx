@@ -9,6 +9,7 @@ import { useGetTrialStatus, buildTrialStatusFromEntitlement } from '@/service/pa
 import { redirectToMcomSolutionsSubscription } from '@/service/auth/hook';
 import { TrialStatusResponse } from '@/service/payments/types';
 import { Button } from '@/components/ui/button';
+import { useHasPaidEntitlement } from '@/service/auth/useHasPaidEntitlement';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -29,6 +30,7 @@ function splitRemaining(ms: number) {
 export default function TrialBanner() {
   const { data: queriedTrial } = useGetTrialStatus();
   const entitlement = useSelector((state: RootState) => state.auth.entitlement);
+  const hasPaidEntitlement = useHasPaidEntitlement();
 
   // Prefer the live query, but never lose the trial state if the re-check is
   // unavailable — the login entitlement is authoritative.
@@ -53,16 +55,91 @@ export default function TrialBanner() {
     return () => clearInterval(interval);
   }, [trialStatus?.isActive]);
 
+  const programmeTasks: any[] =
+    trialStatus?.programmeTasks ||
+    entitlement?.trialContext?.programmeTasks ||
+    [];
+  const completedTasks = programmeTasks.filter(
+    (t) => t.status === 'COMPLETED',
+  ).length;
+  const pendingTasks = programmeTasks.filter(
+    (t) => t.status !== 'COMPLETED',
+  );
+
+  // A paid plan or access pass supersedes the trial window. Keep the
+  // onboarding tasks visible, but never show a trial countdown or upgrade CTA.
+  if (hasPaidEntitlement) {
+    if (pendingTasks.length === 0) return null;
+
+    return (
+      <div className="w-full border-b border-emerald-200 bg-gradient-to-r from-emerald-50 via-teal-50 to-emerald-50 px-4 py-2.5">
+        <div className="flex max-w-full flex-wrap items-center justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-3">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-100">
+              <CheckCircle2 className="h-4.5 w-4.5 text-emerald-600" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-sm font-semibold leading-tight text-gray-900">
+                Finish your onboarding tasks
+              </p>
+              <p className="truncate text-xs leading-tight text-gray-600">
+                {completedTasks}/{programmeTasks.length} tasks done · Complete
+                them to finish setting up your storefront.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex shrink-0 items-center gap-2">
+            <Button
+              asChild
+              variant="ghost"
+              size="sm"
+              className="text-emerald-700 hover:bg-emerald-100 hover:text-emerald-800"
+            >
+              <Link href="/dashboard/my-subscription">
+                View tasks <ArrowRight className="ml-1 h-3.5 w-3.5" />
+              </Link>
+            </Button>
+          </div>
+        </div>
+
+        <div className="mt-2 flex flex-wrap items-center gap-2 pl-12">
+          {programmeTasks.slice(0, 4).map((task, index) => {
+            const done = task.status === 'COMPLETED';
+            return (
+              <span
+                key={task.taskId || task.id || index}
+                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium ${
+                  done
+                    ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                    : 'border-teal-200 bg-white text-gray-700'
+                }`}
+              >
+                {done ? (
+                  <CheckCircle2 className="h-3 w-3 shrink-0 text-emerald-500" />
+                ) : (
+                  <Circle className="h-3 w-3 shrink-0 text-teal-500" />
+                )}
+                <span className="max-w-[16rem] truncate">{task.title}</span>
+              </span>
+            );
+          })}
+          {programmeTasks.length > 4 && (
+            <span className="text-[11px] font-medium text-gray-500">
+              +{programmeTasks.length - 4} more
+            </span>
+          )}
+        </div>
+      </div>
+    );
+  }
+
   if (!trialStatus) return null;
 
   const expired = remainingTime <= 0 && Boolean(trialStatus.expiresAt);
   if (!trialStatus.isActive && !expired) return null;
 
   const { days, hours, minutes } = splitRemaining(remainingTime);
-  const programmeTasks: any[] = trialStatus.programmeTasks || [];
-  const completedTasks = programmeTasks.filter(
-    (t) => t.status === 'COMPLETED',
-  ).length;
 
   const expiryLabel = trialStatus.expiresAt
     ? new Date(trialStatus.expiresAt).toLocaleDateString('en-GB', {

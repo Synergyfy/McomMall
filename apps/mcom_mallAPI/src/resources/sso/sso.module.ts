@@ -8,6 +8,7 @@ import { SsoController } from './sso.controller';
 import { McomWebhookController } from './mcom-webhook.controller';
 import { SsoService } from './sso.service';
 import { McomCentralService } from './mcom-central.service';
+import { CentralAccessPassSyncService } from '../access-passes/central/central-access-pass-sync.service';
 
 @Module({
   imports: [
@@ -25,7 +26,7 @@ import { McomCentralService } from './mcom-central.service';
     forwardRef(() => UsersModule),
   ],
   controllers: [SsoController, McomWebhookController],
-  providers: [SsoService, McomCentralService],
-  exports: [McomCentralService],
+  providers: [SsoService, McomCentralService, CentralAccessPassSyncService],
+  exports: [McomCentralService, CentralAccessPassSyncService],
 })
 export class SsoModule {}

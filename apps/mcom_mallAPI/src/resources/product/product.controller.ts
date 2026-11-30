@@ -120,6 +120,16 @@ export class ProductController {
   ): Promise<PageDto<Product>> {
     return this.productService.findAllPublic(searchDto);
   }
+
+  @Public()
+  @Get('public/brands')
+  @Header('Cache-Control', 'public, max-age=30, stale-while-revalidate=120')
+  findPublicBrands(
+    @Query() searchDto: ProductSearchDto,
+  ): Promise<{ name: string; count: number }[]> {
+    return this.productService.findPublicBrands(searchDto);
+  }
+
   @Public()
   @UseGuards(OptionalJwtAuthGuard)
   @Get(':id')

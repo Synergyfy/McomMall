@@ -21,6 +21,7 @@ export interface PromotionalOffer {
   salePrice?: number | null;
   currency?: string;
   destinationUrl: string;
+  ctaText?: string | null;
   affiliateTrackingUrl?: string | null;
   affiliateNetwork?: string;
   advertiserId?: string | null;

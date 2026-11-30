@@ -27,6 +27,7 @@ export interface DiscoveryQueryParams {
   minAmount?: number;
   maxAmount?: number;
   category?: string;
+  brands?: string;
   locationType?: MarketplaceLocationLevel;
   locationId?: string;
   locationName?: string;
@@ -48,6 +49,34 @@ export const useGetPublicProducts = (params: DiscoveryQueryParams = {}, options?
     staleTime: 60 * 1000,
     placeholderData: keepPreviousData,
     ...options
+  });
+};
+
+export interface PublicProductBrandFacet {
+  name: string;
+  count: number;
+}
+
+/**
+ * Distinct product brands with counts, using the same visibility, category and
+ * location filters as the public product grid.
+ */
+export const useGetPublicProductBrands = (
+  params: DiscoveryQueryParams = {},
+  options?: Partial<UseQueryOptions<PublicProductBrandFacet[]>>,
+) => {
+  return useQuery({
+    queryKey: ['discovery', 'product-brands', params],
+    queryFn: async () => {
+      const { data } = await api.get<PublicProductBrandFacet[]>(
+        '/product/public/brands',
+        { params },
+      );
+      return data;
+    },
+    staleTime: 60 * 1000,
+    placeholderData: keepPreviousData,
+    ...options,
   });
 };
 

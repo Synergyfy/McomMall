@@ -45,7 +45,7 @@ const TAB_ITEMS: Array<{
   icon: React.ComponentType<{ className?: string }>;
 }> = [
   { key: 'campaigns', label: 'Available Promotions', icon: Megaphone },
-  { key: 'affiliate', label: 'Affiliate Offers', icon: BadgePercent },
+  { key: 'affiliate', label: 'MCOM Promotions', icon: BadgePercent },
   { key: 'partnerships', label: 'Business Partnerships', icon: Handshake },
 ];
 
@@ -519,7 +519,7 @@ export default function PromotionsHubPage() {
         {tab === 'affiliate' && (
           <div className="space-y-8">
             <div className="rounded-2xl border border-sky-200 bg-sky-50 p-4 text-sm text-sky-900">
-              <p className="font-semibold">Approved external offers</p>
+              <p className="font-semibold">MCOM promotions</p>
               <p className="mt-1">
                 Add MCOM-managed products and services to your storefront. You
                 can remove them at any time, but you cannot edit them.

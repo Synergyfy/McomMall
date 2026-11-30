@@ -12,19 +12,19 @@ import {
   AccordionItem,
   AccordionTrigger,
 } from '@/components/ui/accordion';
-import { Star, Filter, Search } from 'lucide-react';
+import { Filter, Search } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 export type MarketplaceFiltersState = {
   categories: string[];
   priceRange: [number, number];
   brands: string[];
-  minRating: number | null;
 };
 
 interface MarketplaceSidebarProps {
   categories: { name: string; count?: number }[];
   brands: { name: string; count?: number }[];
+  showBrands?: boolean;
   maxPrice?: number;
   initialFilters?: Partial<MarketplaceFiltersState>;
   onFilterChange: (filters: MarketplaceFiltersState) => void;
@@ -34,6 +34,7 @@ interface MarketplaceSidebarProps {
 export default function MarketplaceSidebar({
   categories,
   brands,
+  showBrands = true,
   maxPrice = 5000,
   initialFilters,
   onFilterChange,
@@ -42,14 +43,12 @@ export default function MarketplaceSidebar({
   const [selectedCategories, setSelectedCategories] = useState<string[]>(initialFilters?.categories || []);
   const [priceRange, setPriceRange] = useState<[number, number]>(initialFilters?.priceRange || [0, maxPrice]);
   const [selectedBrands, setSelectedBrands] = useState<string[]>(initialFilters?.brands || []);
-  const [minRating, setMinRating] = useState<number | null>(initialFilters?.minRating || null);
   const [brandSearch, setBrandSearch] = useState('');
 
   useEffect(() => {
     setSelectedCategories(initialFilters?.categories || []);
     setPriceRange(initialFilters?.priceRange || [0, maxPrice]);
     setSelectedBrands(initialFilters?.brands || []);
-    setMinRating(initialFilters?.minRating || null);
   }, [initialFilters, maxPrice]);
 
   const handleCategoryChange = (category: string) => {
@@ -81,18 +80,11 @@ export default function MarketplaceSidebar({
     triggerChange({ priceRange: newRange });
   };
 
-  const handleRatingChange = (rating: number) => {
-    const newRating = minRating === rating ? null : rating;
-    setMinRating(newRating);
-    triggerChange({ minRating: newRating });
-  };
-
   const triggerChange = (updates: Partial<MarketplaceFiltersState>) => {
     onFilterChange({
       categories: selectedCategories,
       priceRange,
       brands: selectedBrands,
-      minRating,
       ...updates,
     });
   };
@@ -101,12 +93,10 @@ export default function MarketplaceSidebar({
     setSelectedCategories([]);
     setPriceRange([0, maxPrice]);
     setSelectedBrands([]);
-    setMinRating(null);
     onFilterChange({
       categories: [],
       priceRange: [0, maxPrice],
       brands: [],
-      minRating: null,
     });
   };
 
@@ -130,7 +120,7 @@ export default function MarketplaceSidebar({
         </Button>
       </div>
 
-      <Accordion type="multiple" defaultValue={['category', 'price', 'brand', 'rating']} className="w-full">
+      <Accordion type="multiple" defaultValue={['category', 'price', 'brand']} className="w-full">
         {/* Category Filter */}
         <AccordionItem value="category">
           <AccordionTrigger className="text-sm font-semibold text-gray-800 hover:no-underline">
@@ -205,6 +195,7 @@ export default function MarketplaceSidebar({
         </AccordionItem>
 
         {/* Brand Filter */}
+        {showBrands && (
         <AccordionItem value="brand">
           <AccordionTrigger className="text-sm font-semibold text-gray-800 hover:no-underline">
             Brand
@@ -245,40 +236,8 @@ export default function MarketplaceSidebar({
             </div>
           </AccordionContent>
         </AccordionItem>
+        )}
 
-        {/* Rating Filter */}
-        <AccordionItem value="rating">
-          <AccordionTrigger className="text-sm font-semibold text-gray-800 hover:no-underline">
-            Product Rating
-          </AccordionTrigger>
-          <AccordionContent>
-            <div className="space-y-2">
-              {[4, 3, 2, 1].map((stars) => (
-                <div
-                  key={stars}
-                  className={cn(
-                    "flex items-center cursor-pointer p-1.5 rounded-md hover:bg-gray-50 transition-colors",
-                    minRating === stars && "bg-orange-50 ring-1 ring-orange-200"
-                  )}
-                  onClick={() => handleRatingChange(stars)}
-                >
-                  <div className="flex items-center mr-2">
-                    {[...Array(5)].map((_, i) => (
-                      <Star
-                        key={i}
-                        className={cn(
-                          "w-4 h-4 mr-0.5",
-                          i < stars ? "text-yellow-400 fill-yellow-400" : "text-gray-200"
-                        )}
-                      />
-                    ))}
-                  </div>
-                  <span className="text-xs text-gray-600">& up</span>
-                </div>
-              ))}
-            </div>
-          </AccordionContent>
-        </AccordionItem>
       </Accordion>
     </div>
   );

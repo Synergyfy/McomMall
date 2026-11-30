@@ -237,12 +237,8 @@ export class McomCentralService {
       if (!data?.postcode) return null;
 
       return {
-        city: data.city
-          ? { id: null, name: data.city }
-          : null,
-        borough: data.borough
-          ? { id: null, name: data.borough }
-          : null,
+        city: data.city ? { id: null, name: data.city } : null,
+        borough: data.borough ? { id: null, name: data.borough } : null,
         highStreet: data.highStreet
           ? {
               id: null,
@@ -251,9 +247,7 @@ export class McomCentralService {
               longitude: data.longitude ?? null,
             }
           : null,
-        mall: data.localMall
-          ? { id: null, name: data.localMall }
-          : null,
+        mall: data.localMall ? { id: null, name: data.localMall } : null,
         latitude: data.latitude ?? null,
         longitude: data.longitude ?? null,
       };
@@ -270,6 +264,19 @@ export class McomCentralService {
   }
 
   async getIntrospectedEntitlement(
+    userId: string,
+    accessToken?: string,
+  ): Promise<any | null> {
+    const snapshot = await this.getEntitlementSnapshot(userId, accessToken);
+    return snapshot?.entitlement ?? null;
+  }
+
+  /**
+   * Full live entitlement view from Central. Unlike
+   * {@link getIntrospectedEntitlement}, this keeps the `packages` list so the
+   * access-pass reconciler can materialise Central-purchased passes.
+   */
+  async getEntitlementSnapshot(
     userId: string,
     accessToken?: string,
   ): Promise<any | null> {
@@ -308,7 +315,7 @@ export class McomCentralService {
       }
 
       const body = await response.json();
-      return body.entitlement || body.data?.entitlement || null;
+      return body?.data ?? body ?? null;
     } catch (error) {
       this.logger.error(
         'Failed to introspect entitlement from MCOM Central:',
@@ -336,10 +343,8 @@ export class McomCentralService {
   } | null> {
     // 1. Try real-time entitlement introspection first (Standard Protocol Version: 2026-10-01)
     try {
-      const entitlement = await this.getIntrospectedEntitlement(
-        userId,
-        accessToken,
-      );
+      const snapshot = await this.getEntitlementSnapshot(userId, accessToken);
+      const entitlement = snapshot?.entitlement;
       if (entitlement && entitlement.access) {
         const hasAccess = Boolean(entitlement.access.hasAccess);
         const tierId =
@@ -351,7 +356,7 @@ export class McomCentralService {
         return {
           tierId,
           isActive: hasAccess,
-          packages: [],
+          packages: Array.isArray(snapshot?.packages) ? snapshot.packages : [],
           entitlement,
           accessType: entitlement.access.accessType,
           reason: entitlement.access.reason,

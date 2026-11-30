@@ -2,7 +2,14 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { ArrowLeft, Check, Loader2, Plus, Search, Ticket, X } from 'lucide-react';
+import {
+  ArrowLeft,
+  ExternalLink,
+  Loader2,
+  Plus,
+  Search,
+  Ticket,
+} from 'lucide-react';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -17,7 +24,6 @@ import {
 } from '@/components/ui/table';
 import {
   useGetTakeadsCoupons,
-  useReviewTakeadsCoupon,
 } from '@/service/takeads/hook';
 import { TakeadsCouponFilters } from '@/service/takeads/types';
 
@@ -36,7 +42,6 @@ export default function TakeadsCouponsPage() {
   });
   const [search, setSearch] = useState('');
   const { data, isLoading, isError } = useGetTakeadsCoupons(filters);
-  const review = useReviewTakeadsCoupon();
 
   const switchView = (next: 'approved' | 'review') => {
     setView(next);
@@ -141,9 +146,12 @@ export default function TakeadsCouponsPage() {
                 {data.data.map((coupon) => (
                   <TableRow key={coupon.id}>
                     <TableCell>
-                      <p className="font-semibold text-slate-900">
+                      <Link
+                        href={`/admin/takeads/coupons/${coupon.id}`}
+                        className="font-semibold text-slate-900 hover:text-sky-700"
+                      >
                         {coupon.name}
-                      </p>
+                      </Link>
                       <p className="text-xs text-slate-500">
                         {coupon.code
                           ? `Code: ${coupon.code}`
@@ -184,42 +192,22 @@ export default function TakeadsCouponsPage() {
                     </TableCell>
                     <TableCell>
                       <div className="flex justify-end gap-1">
+                        <Button size="sm" variant="ghost" asChild>
+                          <Link
+                            href={`/admin/takeads/coupons/${coupon.id}`}
+                            aria-label={`View ${coupon.name}`}
+                          >
+                            <ExternalLink className="h-3.5 w-3.5" />
+                          </Link>
+                        </Button>
                         {view === 'review' ? (
-                          <>
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              disabled={review.isPending}
-                              onClick={() =>
-                                review.mutate(
-                                  {
-                                    id: coupon.id,
-                                    payload: { approvalStatus: 'approved' },
-                                  },
-                                  {
-                                    onSuccess: () => switchView('approved'),
-                                  },
-                                )
-                              }
+                          <Button size="sm" variant="outline" asChild>
+                            <Link
+                              href={`/admin/takeads/coupons/${coupon.id}`}
                             >
-                              <Check className="mr-1 h-3.5 w-3.5" />
-                              Approve
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              disabled={review.isPending}
-                              onClick={() =>
-                                review.mutate({
-                                  id: coupon.id,
-                                  payload: { approvalStatus: 'rejected' },
-                                })
-                              }
-                            >
-                              <X className="mr-1 h-3.5 w-3.5" />
-                              Reject
-                            </Button>
-                          </>
+                              Review
+                            </Link>
+                          </Button>
                         ) : (
                           <Button size="sm" variant="outline" asChild>
                             <Link

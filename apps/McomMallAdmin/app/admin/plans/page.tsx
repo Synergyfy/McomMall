@@ -125,11 +125,6 @@ function QuotaPreview({ variant }: { variant?: PlanVariant }) {
             <Check className="h-2.5 w-2.5" /> Analytics
           </span>
         )}
-        {flags?.allowCustomBranding && (
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 text-[10px] font-medium border border-blue-200">
-            <Check className="h-2.5 w-2.5" /> Custom Branding
-          </span>
-        )}
         {flags?.priorityInSearch && (
           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-50 text-amber-700 text-[10px] font-medium border border-amber-200">
             <Check className="h-2.5 w-2.5" /> Priority Search
