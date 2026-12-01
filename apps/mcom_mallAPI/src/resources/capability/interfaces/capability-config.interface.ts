@@ -1,13 +1,23 @@
 export interface CapabilityQuotas {
   allowProductListing: boolean;
   allowServiceListing: boolean;
+  allowCouponCreation: boolean;
+  allowVoucherCreation: boolean;
+  allowGiftCardCreation: boolean;
+  allowLoyaltyPrograms: boolean;
+  allowPromotionalProductImports: boolean;
+  allowPromotionalServiceImports: boolean;
+
   maxProducts: number; // -1 for unlimited
   maxServices: number; // -1 for unlimited
-  maxGiftCardTemplates: number; // -1 for unlimited
   maxCouponTemplates: number; // -1 for unlimited
+  maxVoucherTemplates: number; // -1 for unlimited
+  maxGiftCardTemplates: number; // -1 for unlimited
   maxLoyaltyPrograms: number; // -1 for unlimited
-  maxImagesPerListing: number;
-  featuredListingAllowance: number;
+  maxPromotionalProductImports: number; // -1 for unlimited
+  maxPromotionalServiceImports: number; // -1 for unlimited
+  maxImagesPerListing: number; // -1 for unlimited
+  featuredListingAllowance: number; // -1 for unlimited
 }
 
 export interface CapabilityFeatureFlags {

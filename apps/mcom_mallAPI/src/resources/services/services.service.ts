@@ -38,6 +38,7 @@ import {
   ActionType,
   CapabilityService,
 } from '../capability/capability.service';
+import { QuotaLockService } from '../capability/quota-lock.service';
 import { ServiceSearchDto } from './dto/service-search.dto';
 import { PageDto } from '../../common/dto/page.dto';
 import { PageMetaDto } from '../../common/dto/page-meta.dto';
@@ -73,6 +74,7 @@ export class ServicesService {
     private readonly activitiesService: ActivitiesService,
     @Inject(forwardRef(() => CapabilityService))
     private readonly capabilityService: CapabilityService,
+    private readonly quotaLockService: QuotaLockService,
   ) {}
 
   async countForUser(userId: string): Promise<number> {
@@ -330,11 +332,12 @@ export class ServicesService {
       where: { user: { id: userId } },
     });
     const businessIds = businesses.map((b) => b.id);
-    return this.serviceRepository.find({
+    const services = await this.serviceRepository.find({
       where: { businessId: In(businessIds) },
       relations: ['bundledServices', 'configurableAddons'],
       order: { created_at: 'DESC' },
     });
+    return this.quotaLockService.annotateRows(userId, ['service'], services);
   }
 
   async findOne(id: string): Promise<Service> {
@@ -369,6 +372,17 @@ export class ServicesService {
 
     const isOwner = !!user && service.business?.user?.id === user.id;
     const isAdmin = user?.role === UserRole.ADMIN;
+    const isQuotaLocked = service.business?.user?.id
+      ? (
+          await this.quotaLockService.getLockedIdSetForUser(
+            service.business.user.id,
+            ['service'],
+          )
+        ).has(service.id)
+      : false;
+    const lockedService = Object.assign(service, {
+      quotaLocked: isQuotaLocked,
+    });
     const businessIsLive =
       service.business?.status === BusinessStatus.PUBLISHED &&
       service.business?.user?.isActive !== false &&
@@ -381,7 +395,11 @@ export class ServicesService {
       service.isActive === true &&
       !service.adminDisabled;
 
-    if (isOwner || isAdmin || isPubliclyVisible) {
+    if (isOwner || isAdmin) {
+      return lockedService;
+    }
+
+    if (isPubliclyVisible && !isQuotaLocked) {
       return service;
     }
 
@@ -623,6 +641,7 @@ export class ServicesService {
       'service',
       service.name,
     );
+    await this.capabilityService.recomputeQuotaLocks(userId);
   }
 
   async addBundledService(
@@ -1032,7 +1051,7 @@ export class ServicesService {
 
   async search(searchServiceDto: SearchServiceDto): Promise<Service[]> {
     const { term } = searchServiceDto;
-    return this.serviceRepository.find({
+    const services = await this.serviceRepository.find({
       where: [
         {
           name: ILike(`%${term}%`),
@@ -1051,6 +1070,8 @@ export class ServicesService {
       ],
       relations: ['bundledServices', 'configurableAddons', 'business'],
     });
+    const locked = await this.quotaLockService.getAllLockedIdSet('service');
+    return services.filter((service) => !locked.has(service.id));
   }
 
   async findAllPublic(searchDto: ServiceSearchDto): Promise<PageDto<Service>> {
@@ -1072,6 +1093,12 @@ export class ServicesService {
       .andWhere('business.status = :businessStatus', {
         businessStatus: BusinessStatus.PUBLISHED,
       });
+
+    this.quotaLockService.applyLockExclusion(
+      queryBuilder,
+      'service',
+      'service',
+    );
 
     if (search) {
       queryBuilder.andWhere(

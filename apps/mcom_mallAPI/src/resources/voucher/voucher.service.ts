@@ -70,6 +70,11 @@ import {
 import { InstrumentScopeDto } from '../partner-instruments/dto/instrument-scope.dto';
 import { PartnerRequestContext } from '../partner-instruments/instrument-scope.service';
 import { markReplayed } from '../partner-instruments/replay';
+import {
+  ActionType,
+  CapabilityService,
+} from '../capability/capability.service';
+import { QuotaLockService } from '../capability/quota-lock.service';
 
 @Injectable()
 export class VoucherService {
@@ -95,6 +100,9 @@ export class VoucherService {
     private readonly centralIntegrationService: CentralIntegrationService,
     @Inject(forwardRef(() => WalletService))
     private readonly walletService: WalletService,
+    @Inject(forwardRef(() => CapabilityService))
+    private readonly capabilityService: CapabilityService,
+    private readonly quotaLockService: QuotaLockService,
     private readonly dataSource: DataSource,
     private readonly digitalValueService: DigitalValueService,
     @Optional()
@@ -132,6 +140,11 @@ export class VoucherService {
         'Custom amount vouchers need a positive minimum and maximum.',
       );
     }
+
+    await this.capabilityService.checkPermission(
+      userId,
+      ActionType.CREATE_VOUCHER,
+    );
 
     const newProduct = this.voucherProductRepository.create({
       ...stripModerationFields({ ...createDto } as Record<string, any>),
@@ -209,9 +222,14 @@ export class VoucherService {
   }
 
   async findVoucherProductsForUser(userId: string): Promise<VoucherProduct[]> {
-    return this.voucherProductRepository.find({
+    const products = await this.voucherProductRepository.find({
       where: { user: { id: userId } },
     });
+    return this.quotaLockService.annotateRows(
+      userId,
+      ['voucher_product'],
+      products,
+    );
   }
 
   async findVoucherProductById(
@@ -261,7 +279,7 @@ export class VoucherService {
         `Business with ID "${businessId}" not found.`,
       );
     }
-    return this.voucherProductRepository.find({
+    const products = await this.voucherProductRepository.find({
       where: {
         user: { id: business.user.id },
         isEnabled: true,
@@ -269,8 +287,12 @@ export class VoucherService {
         adminDisabled: false,
       },
     });
+    const locked = await this.quotaLockService.getLockedIdSetForUser(
+      business.user.id,
+      ['voucher_product'],
+    );
+    return products.filter((product) => !locked.has(product.id));
   }
-
   async findVouchersSoldByBusiness(businessId: string): Promise<Voucher[]> {
     const business = await this.businessRepository.findOne({
       where: { id: businessId },
@@ -312,7 +334,9 @@ export class VoucherService {
     }
     product.isEnabled = false;
     product.status = 'archived';
-    return this.voucherProductRepository.save(product);
+    const saved = await this.voucherProductRepository.save(product);
+    await this.capabilityService.recomputeQuotaLocks(ownerId);
+    return saved;
   }
 
   async updateVoucherProductStatus(
@@ -378,6 +402,16 @@ export class VoucherService {
     });
     if (!product) {
       throw new NotFoundException('Voucher product not found or is inactive.');
+    }
+
+    if (product.user?.id) {
+      const locked = await this.quotaLockService.getLockedIdSetForUser(
+        product.user.id,
+        ['voucher_product'],
+      );
+      if (locked.has(product.id)) {
+        throw new NotFoundException('Voucher product not found or is inactive.');
+      }
     }
 
     if (!product.user || !product.user.isActive) {
@@ -2219,6 +2253,12 @@ export class VoucherService {
         )`,
         { voucherOwnerStatus: BusinessStatus.PUBLISHED },
       );
+
+    this.quotaLockService.applyLockExclusion(
+      queryBuilder,
+      'voucherProduct',
+      'voucher_product',
+    );
 
     if (search) {
       queryBuilder.andWhere(

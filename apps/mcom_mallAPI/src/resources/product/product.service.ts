@@ -25,6 +25,7 @@ import {
   CapabilityService,
   ActionType,
 } from '../capability/capability.service';
+import { QuotaLockService } from '../capability/quota-lock.service';
 import { ProductSearchDto } from './dto/product-search.dto';
 import {
   applyBusinessLocationFilter,
@@ -55,6 +56,7 @@ export class ProductService {
     private readonly activitiesService: ActivitiesService,
     @Inject(forwardRef(() => CapabilityService))
     private readonly capabilityService: CapabilityService,
+    private readonly quotaLockService: QuotaLockService,
   ) {}
 
   async countForUser(userId: string): Promise<number> {
@@ -232,7 +234,7 @@ export class ProductService {
       where: { business: { user: { id: userId } } },
       relations: ['business'],
     });
-    return products;
+    return this.quotaLockService.annotateRows(userId, ['product'], products);
   }
 
   async findOne(id: string) {
@@ -265,6 +267,15 @@ export class ProductService {
 
     const isOwner = !!user && product.business?.user?.id === user.id;
     const isAdmin = user?.role === UserRole.ADMIN;
+    const isQuotaLocked = product.business?.user?.id
+      ? (
+          await this.quotaLockService.getLockedIdSetForUser(
+            product.business.user.id,
+            ['product'],
+          )
+        ).has(product.id)
+      : false;
+    const lockedProduct = Object.assign(product, { quotaLocked: isQuotaLocked });
     const businessIsLive =
       product.business?.status === BusinessStatus.PUBLISHED &&
       product.business?.user?.isActive !== false &&
@@ -277,7 +288,11 @@ export class ProductService {
       product.visibility === 'public' &&
       !product.adminDisabled;
 
-    if (isOwner || isAdmin || isPubliclyVisible) {
+    if (isOwner || isAdmin) {
+      return lockedProduct;
+    }
+
+    if (isPubliclyVisible && !isQuotaLocked) {
       return product;
     }
 
@@ -440,6 +455,7 @@ export class ProductService {
       'product',
       product.title,
     );
+    await this.capabilityService.recomputeQuotaLocks(userId);
     return { message: 'Product removed successfully' };
   }
 
@@ -514,8 +530,15 @@ export class ProductService {
       })
       .andWhere('business.status = :businessStatus', {
         businessStatus: BusinessStatus.PUBLISHED,
-      })
-      .andWhere(
+      });
+
+    this.quotaLockService.applyLockExclusion(
+      queryBuilder,
+      'product',
+      'product',
+    );
+
+    queryBuilder.andWhere(
         '(product.enableStockManagement = :disableStockManagement OR product.stock > :minStock OR (product.variations IS NOT NULL AND jsonb_path_exists(product.variations, :jsonPath)))',
         {
           disableStockManagement: false,
@@ -604,8 +627,15 @@ export class ProductService {
       })
       .andWhere('business.status = :businessStatus', {
         businessStatus: BusinessStatus.PUBLISHED,
-      })
-      .andWhere(
+      });
+
+    this.quotaLockService.applyLockExclusion(
+      queryBuilder,
+      'product',
+      'product',
+    );
+
+    queryBuilder.andWhere(
         '(product.enableStockManagement = :disableStockManagement OR product.stock > :minStock OR (product.variations IS NOT NULL AND jsonb_path_exists(product.variations, :jsonPath)))',
         {
           disableStockManagement: false,

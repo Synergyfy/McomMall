@@ -61,6 +61,51 @@ describe('McomPayService charge verification & allocation', () => {
     expect(result.ok).toBe(true);
   });
 
+  it('confirms an unpaid charge with the asserted Central payer id', async () => {
+    const { service } = build();
+    jest
+      .spyOn(service, 'getCharge')
+      .mockResolvedValueOnce({ ...charge, status: 'pending' } as any);
+    const confirm = jest
+      .spyOn(service, 'confirmCharge')
+      .mockResolvedValueOnce({ charge: { ...charge, status: 'paid' } } as any);
+
+    const result = await service.verifySettledCharge(
+      charge.id,
+      102.7,
+      'GBP',
+      'stripe',
+      { mallUserId: 'user-1', mcomUserId: 'central-1' },
+    );
+
+    expect(result.ok).toBe(true);
+    expect(confirm).toHaveBeenCalledWith(
+      charge.id,
+      { paymentIntentId: 'pi_123' },
+      'central-1',
+    );
+  });
+
+  it('refuses to confirm a charge without a Central payer id', async () => {
+    const { service } = build();
+    jest
+      .spyOn(service, 'getCharge')
+      .mockResolvedValueOnce({ ...charge, status: 'pending' } as any);
+    const confirm = jest.spyOn(service, 'confirmCharge');
+
+    const result = await service.verifySettledCharge(
+      charge.id,
+      102.7,
+      'GBP',
+      'stripe',
+      { mallUserId: 'user-1' },
+    );
+
+    expect(result.ok).toBe(false);
+    expect(result.reason).toMatch(/Central Hub account/i);
+    expect(confirm).not.toHaveBeenCalled();
+  });
+
   it('rejects a charge that belongs to another customer', async () => {
     const { service } = build();
     const result = await service.verifySettledCharge(

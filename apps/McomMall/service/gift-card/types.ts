@@ -23,6 +23,7 @@ export interface GiftCardTemplate {
   approvalStatus?: 'pending' | 'approved' | 'rejected';
   adminDisabled?: boolean;
   reviewNote?: string | null;
+  quotaLocked?: boolean;
 }
 
 export interface CreateGiftCardTemplateDto {

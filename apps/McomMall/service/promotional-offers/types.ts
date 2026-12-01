@@ -40,6 +40,7 @@ export interface PromotionalOffer {
   imported?: boolean;
   importedAt?: string | null;
   removedAt?: string | null;
+  quotaLocked?: boolean;
   businessId?: string | null;
   businessName?: string | null;
   claimedAt?: string | null;

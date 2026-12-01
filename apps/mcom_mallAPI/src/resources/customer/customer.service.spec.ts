@@ -17,6 +17,7 @@ import { ScratchCardLedger } from './entities/scratch-card-ledger.entity';
 import { Challenge } from './entities/challenge.entity';
 import { ChallengeProgress } from './entities/challenge-progress.entity';
 import { EventRsvp } from './entities/event-rsvp.entity';
+import { MarketplaceLocationService } from '../geography/marketplace-location.service';
 import { RewardType } from './reward.enum';
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 
@@ -118,6 +119,12 @@ describe('CustomerService', () => {
         { provide: getRepositoryToken(Challenge), useValue: {} },
         { provide: getRepositoryToken(ChallengeProgress), useValue: {} },
         { provide: getRepositoryToken(EventRsvp), useValue: {} },
+        {
+          provide: MarketplaceLocationService,
+          useValue: {
+            resolveLocation: jest.fn().mockResolvedValue(null),
+          },
+        },
         {
           provide: DataSource,
           useValue: {

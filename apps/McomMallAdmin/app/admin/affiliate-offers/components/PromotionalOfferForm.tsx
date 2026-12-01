@@ -63,6 +63,10 @@ const sameTaxonomyName = (left?: string | null, right?: string | null) =>
     !!right &&
     left.trim().toLowerCase() === right.trim().toLowerCase();
 
+// Radix Select does not allow an empty string item value, so the "All" choices
+// use a sentinel and are normalised back to an empty target on submit.
+const ALL_TAXONOMY_VALUE = '__all__';
+
 const emptyDefaults = (
   offeringType: PromotionalOfferingType,
 ): CreatePromotionalOfferPayload => ({
@@ -158,7 +162,7 @@ export default function PromotionalOfferForm({
         ? categories.filter(
             (category) => category.sectorId === selectedSector.id,
           )
-        : categories,
+        : [],
     [categories, selectedSector],
   );
   const { data: subcategories = [] } = useQuery({
@@ -268,6 +272,48 @@ export default function PromotionalOfferForm({
     setValue('businessIds', next);
   };
 
+  const handleSectorChange = (value: string) => {
+    const isAll = value === ALL_TAXONOMY_VALUE;
+    setValue('sectorId', isAll ? '' : value);
+    setValue(
+      'sector',
+      isAll
+        ? ''
+        : sectors.find((sector) => taxonomyValue(sector) === value)?.name ?? '',
+    );
+    setValue('categoryId', '');
+    setValue('category', '');
+    setValue('subCategoryId', '');
+    setValue('subCategory', '');
+  };
+
+  const handleCategoryChange = (value: string) => {
+    const isAll = value === ALL_TAXONOMY_VALUE;
+    setValue('categoryId', isAll ? '' : value);
+    setValue(
+      'category',
+      isAll
+        ? ''
+        : categories.find((category) => taxonomyValue(category) === value)
+            ?.name ?? '',
+    );
+    setValue('subCategoryId', '');
+    setValue('subCategory', '');
+  };
+
+  const handleSubCategoryChange = (value: string) => {
+    const isAll = value === ALL_TAXONOMY_VALUE;
+    setValue('subCategoryId', isAll ? '' : value);
+    setValue(
+      'subCategory',
+      isAll
+        ? ''
+        : subcategories.find(
+            (subcategory) => taxonomyValue(subcategory) === value,
+          )?.name ?? '',
+    );
+  };
+
   const submitWithStatus = (status: 'draft' | 'active') => {
     handleSubmit((data) => {
       if (!data.name?.trim()) {
@@ -284,23 +330,38 @@ export default function PromotionalOfferForm({
         return Number.isFinite(parsed) ? parsed : undefined;
       };
 
+      // "All" choices are stored as empty taxonomy targets so the API treats
+      // them as unrestricted at that level.
+      const taxonomyId = (value?: string) =>
+        !value || value === ALL_TAXONOMY_VALUE ? '' : value;
+      const sectorId = taxonomyId(data.sectorId);
+      const categoryId = taxonomyId(data.categoryId);
+      const subCategoryId = taxonomyId(data.subCategoryId);
+
       onSubmit({
         ...data,
         offeringType,
         status,
+        sectorId,
+        categoryId,
+        subCategoryId,
         // Send both IDs and canonical names; the API resolves IDs and keeps
         // the legacy name columns in sync.
-        sector:
-          sectors.find((sector) => taxonomyValue(sector) === data.sectorId)
-            ?.name ?? data.sector,
-        category:
-          categories.find(
-            (category) => taxonomyValue(category) === data.categoryId,
-          )?.name ?? data.category,
-        subCategory:
-          subcategories.find(
-            (subcategory) => taxonomyValue(subcategory) === data.subCategoryId,
-          )?.name ?? data.subCategory,
+        sector: sectorId
+          ? sectors.find((sector) => taxonomyValue(sector) === sectorId)?.name ??
+            data.sector
+          : '',
+        category: categoryId
+          ? categories.find(
+              (category) => taxonomyValue(category) === categoryId,
+            )?.name ?? data.category
+          : '',
+        subCategory: subCategoryId
+          ? subcategories.find(
+              (subcategory) =>
+                taxonomyValue(subcategory) === subCategoryId,
+            )?.name ?? data.subCategory
+          : '',
         images: (data.images ?? []).filter(Boolean),
         tags: (data.tags ?? []).filter(Boolean),
         price: numeric(data.price),
@@ -316,13 +377,27 @@ export default function PromotionalOfferForm({
     })();
   };
 
-  const filteredBusinesses = (businessesData?.data ?? []).filter((business) =>
-    businessSearch
-      ? business.name
-          .toLowerCase()
-          .includes(businessSearch.toLowerCase())
-      : true,
-  );
+  const filteredBusinesses = (businessesData?.data ?? []).filter((business) => {
+    if (
+      selectedSector &&
+      !sameTaxonomyName(business.sector, selectedSector.name)
+    ) {
+      return false;
+    }
+    if (
+      selectedCategory &&
+      !sameTaxonomyName(business.category, selectedCategory.name)
+    ) {
+      return false;
+    }
+    if (
+      businessSearch &&
+      !business.name.toLowerCase().includes(businessSearch.toLowerCase())
+    ) {
+      return false;
+    }
+    return true;
+  });
 
   const previewPrice =
     values.salePrice ?? values.price ?? undefined;
@@ -376,25 +451,16 @@ export default function PromotionalOfferForm({
                 <div className="space-y-2">
                   <Label>Sector</Label>
                   <Select
-                    value={values.sectorId || ''}
-                    onValueChange={(value) => {
-                      setValue('sectorId', value);
-                      setValue(
-                        'sector',
-                        sectors.find(
-                          (sector) => taxonomyValue(sector) === value,
-                        )?.name ?? '',
-                      );
-                      setValue('categoryId', '');
-                      setValue('category', '');
-                      setValue('subCategoryId', '');
-                      setValue('subCategory', '');
-                    }}
+                    value={values.sectorId || ALL_TAXONOMY_VALUE}
+                    onValueChange={handleSectorChange}
                   >
                     <SelectTrigger>
                       <SelectValue placeholder="Select sector" />
                     </SelectTrigger>
                     <SelectContent>
+                      <SelectItem value={ALL_TAXONOMY_VALUE}>
+                        All sectors
+                      </SelectItem>
                       {filteredSectors.map((sector) => (
                         <SelectItem
                           key={sector.id}
@@ -405,27 +471,24 @@ export default function PromotionalOfferForm({
                       ))}
                     </SelectContent>
                   </Select>
+                  <p className="text-xs text-slate-500">
+                    All sectors makes the offer available to every business.
+                  </p>
                 </div>
                 <div className="space-y-2">
                   <Label>Category</Label>
                   <Select
-                    value={values.categoryId || ''}
-                    onValueChange={(value) => {
-                      setValue('categoryId', value);
-                      setValue(
-                        'category',
-                        categories.find(
-                          (category) => taxonomyValue(category) === value,
-                        )?.name ?? '',
-                      );
-                      setValue('subCategoryId', '');
-                      setValue('subCategory', '');
-                    }}
+                    value={values.categoryId || ALL_TAXONOMY_VALUE}
+                    onValueChange={handleCategoryChange}
+                    disabled={!values.sectorId}
                   >
                     <SelectTrigger>
                       <SelectValue placeholder="Select category" />
                     </SelectTrigger>
                     <SelectContent>
+                      <SelectItem value={ALL_TAXONOMY_VALUE}>
+                        All categories
+                      </SelectItem>
                       {filteredCategories.map((category) => (
                         <SelectItem
                           key={category.id}
@@ -436,26 +499,26 @@ export default function PromotionalOfferForm({
                       ))}
                     </SelectContent>
                   </Select>
+                  <p className="text-xs text-slate-500">
+                    {values.sectorId
+                      ? 'All categories covers every business in the selected sector.'
+                      : 'Select a sector to choose a category.'}
+                  </p>
                 </div>
                 <div className="space-y-2">
                   <Label>Subcategory</Label>
                   <Select
-                    value={values.subCategoryId || ''}
-                    onValueChange={(value) => {
-                      setValue('subCategoryId', value);
-                      setValue(
-                        'subCategory',
-                        subcategories.find(
-                          (subcategory) => taxonomyValue(subcategory) === value,
-                        )?.name ?? '',
-                      );
-                    }}
+                    value={values.subCategoryId || ALL_TAXONOMY_VALUE}
+                    onValueChange={handleSubCategoryChange}
                     disabled={!values.categoryId}
                   >
                     <SelectTrigger>
                       <SelectValue placeholder="Select subcategory" />
                     </SelectTrigger>
                     <SelectContent>
+                      <SelectItem value={ALL_TAXONOMY_VALUE}>
+                        All subcategories
+                      </SelectItem>
                       {subcategories.map((subcategory) => (
                         <SelectItem
                           key={subcategory.id}
@@ -466,6 +529,11 @@ export default function PromotionalOfferForm({
                       ))}
                     </SelectContent>
                   </Select>
+                  <p className="text-xs text-slate-500">
+                    {values.categoryId
+                      ? 'All subcategories covers every business in the selected category.'
+                      : 'Select a category to choose a subcategory.'}
+                  </p>
                 </div>
               </div>
 
@@ -698,8 +766,8 @@ export default function PromotionalOfferForm({
                     All businesses
                   </p>
                   <p className="mt-1 text-xs text-slate-500">
-                    Every eligible business can add this offer to its
-                    storefront.
+                    Every eligible business in the selected sector, category
+                    and subcategory can add this offer to its storefront.
                   </p>
                 </button>
                 <button

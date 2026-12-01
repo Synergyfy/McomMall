@@ -18,6 +18,7 @@ import { ActivitiesService } from '../activities/activities.service';
 import { ListingPublicDto } from './dto/listing-public.dto';
 import { ApprovalStatus } from '../../common/moderation/catalog-approval';
 import { UserRole } from '../../common/role.enum';
+import { QuotaLockService } from '../capability/quota-lock.service';
 
 @Injectable()
 export class ListingsService {
@@ -32,6 +33,7 @@ export class ListingsService {
     private readonly taxonomySubcategoryRepository: Repository<TaxonomySubcategory>,
     private readonly dataSource: DataSource,
     private readonly activitiesService: ActivitiesService,
+    private readonly quotaLockService: QuotaLockService,
   ) {}
 
   async findAllForUser(userId: string, page = 1, limit = 10, status?: string) {
@@ -153,12 +155,19 @@ export class ListingsService {
     };
 
     if (!canSeeUnapproved) {
+      const ownerId = business.user?.id;
+      const lockedProducts = ownerId
+        ? await this.quotaLockService.getLockedIdSetForUser(ownerId, [
+            'product',
+          ])
+        : new Set<string>();
       response.products = (business.products || []).filter(
         (product) =>
           product.approvalStatus === ApprovalStatus.APPROVED &&
           product.productStatus === 'published' &&
           product.visibility === 'public' &&
-          !product.adminDisabled,
+          !product.adminDisabled &&
+          !lockedProducts.has(product.id),
       );
     }
 

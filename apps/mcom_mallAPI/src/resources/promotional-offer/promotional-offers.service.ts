@@ -17,6 +17,9 @@ import { BusinessPromotionalOffer } from './entities/business-promotional-offer.
 import { AffiliateClick } from './entities/affiliate-click.entity';
 import { AffiliateTransaction } from './entities/affiliate-transaction.entity';
 import { PublicPromotionalOfferQueryDto } from './dto/promotional-offer-query.dto';
+import { Sector } from '../taxonomy/entities/sector.entity';
+import { TaxonomyCategory } from '../taxonomy/entities/taxonomy-category.entity';
+import { TaxonomySubcategory } from '../taxonomy/entities/taxonomy-subcategory.entity';
 
 export interface ClickContext {
   businessId?: string;
@@ -25,6 +28,12 @@ export interface ClickContext {
   referrer?: string;
   userAgent?: string;
   ip?: string;
+}
+
+interface BusinessTaxonomy {
+  sector: Sector | null;
+  category: TaxonomyCategory | null;
+  subCategory: TaxonomySubcategory | null;
 }
 
 @Injectable()
@@ -42,6 +51,12 @@ export class PromotionalOffersService {
     private readonly transactionRepository: Repository<AffiliateTransaction>,
     @InjectRepository(Business)
     private readonly businessRepository: Repository<Business>,
+    @InjectRepository(Sector)
+    private readonly sectorRepository: Repository<Sector>,
+    @InjectRepository(TaxonomyCategory)
+    private readonly categoryRepository: Repository<TaxonomyCategory>,
+    @InjectRepository(TaxonomySubcategory)
+    private readonly subcategoryRepository: Repository<TaxonomySubcategory>,
   ) {}
 
   private async getBusinessForUser(userId: string): Promise<Business> {
@@ -76,19 +91,106 @@ export class PromotionalOffersService {
 
   private async isOfferAvailableToBusiness(
     offer: PromotionalOffer,
-    businessId: string,
+    business: Business,
   ): Promise<boolean> {
-    if (offer.availability === 'all') return true;
+    // Explicitly selected offers are governed by the selection list (or a
+    // prior import) rather than the taxonomy target.
+    if (offer.availability === 'selected') {
+      const selected = await this.offerBusinessRepository.findOne({
+        where: { offerId: offer.id, businessId: business.id },
+      });
+      if (selected) return true;
 
-    const selected = await this.offerBusinessRepository.findOne({
-      where: { offerId: offer.id, businessId },
-    });
-    if (selected) return true;
+      const imported = await this.businessOfferRepository.findOne({
+        where: {
+          offerId: offer.id,
+          businessId: business.id,
+          isActive: true,
+        },
+      });
+      return !!imported;
+    }
 
-    const imported = await this.businessOfferRepository.findOne({
-      where: { offerId: offer.id, businessId, isActive: true },
-    });
-    return !!imported;
+    const taxonomy = await this.getBusinessTaxonomy(business);
+    return this.offerMatchesBusinessTaxonomy(offer, taxonomy);
+  }
+
+  private normaliseTaxonomy(value?: string | null): string {
+    return (value ?? '').trim().toLowerCase();
+  }
+
+  private taxonomyTargetMatches(
+    targetId: string | null | undefined,
+    targetName: string | null | undefined,
+    row: { id: string; name: string; centralId?: string | null } | null,
+  ): boolean {
+    const id = this.normaliseTaxonomy(targetId);
+    const name = this.normaliseTaxonomy(targetName);
+
+    // No target at this level means "all" for that level.
+    if (!id && !name) return true;
+    if (!row) return false;
+
+    if (id) {
+      if (
+        this.normaliseTaxonomy(row.id) === id ||
+        this.normaliseTaxonomy(row.centralId) === id
+      ) {
+        return true;
+      }
+      // Legacy business rows may predate Central Hub IDs. Fall back to the
+      // canonical name that the API stores alongside the ID.
+      if (!name) return false;
+    }
+
+    return this.normaliseTaxonomy(row.name) === name;
+  }
+
+  private async getBusinessTaxonomy(
+    business: Business,
+  ): Promise<BusinessTaxonomy> {
+    const [sector, category, subCategory] = await Promise.all([
+      business.sectorId
+        ? this.sectorRepository.findOne({
+            where: { id: business.sectorId },
+          })
+        : Promise.resolve(null),
+      business.categoryId
+        ? this.categoryRepository.findOne({
+            where: { id: business.categoryId },
+          })
+        : Promise.resolve(null),
+      business.subCategoryId
+        ? this.subcategoryRepository.findOne({
+            where: { id: business.subCategoryId },
+          })
+        : Promise.resolve(null),
+    ]);
+
+    return { sector, category, subCategory };
+  }
+
+  private offerMatchesBusinessTaxonomy(
+    offer: PromotionalOffer,
+    taxonomy: BusinessTaxonomy,
+  ): boolean {
+    return (
+      this.taxonomyTargetMatches(
+        offer.sectorId,
+        offer.sector,
+        taxonomy.sector,
+      ) &&
+      this.taxonomyTargetMatches(
+        offer.categoryId,
+        offer.category,
+        taxonomy.category,
+      ) &&
+      this.taxonomyTargetMatches(
+        offer.subCategoryId,
+        offer.subCategory,
+        taxonomy.subCategory,
+      )
+    );
   }
 
   /**
@@ -247,19 +349,29 @@ export class PromotionalOffersService {
       .addOrderBy('offer.displayOrder', 'ASC')
       .addOrderBy('offer.created_at', 'DESC');
 
-    const [offers, imports] = await Promise.all([
+    const [offers, imports, taxonomy] = await Promise.all([
       qb.getMany(),
       this.businessOfferRepository.find({
         where: { businessId: business.id },
       }),
+      this.getBusinessTaxonomy(business),
     ]);
+
+    // "All businesses" offers are still limited to the offer's sector,
+    // category and subcategory targets. Explicitly selected offers are
+    // governed by the selection list instead.
+    const eligibleOffers = offers.filter(
+      (offer) =>
+        offer.availability === 'selected' ||
+        this.offerMatchesBusinessTaxonomy(offer, taxonomy),
+    );
 
     const importMap = new Map(imports.map((item) => [item.offerId, item]));
 
     return {
       businessId: business.id,
       businessName: business.businessName,
-      data: offers.map((offer) => {
+      data: eligibleOffers.map((offer) => {
         const importRecord = importMap.get(offer.id);
         return {
           ...offer,
@@ -270,8 +382,8 @@ export class PromotionalOffersService {
           removedAt: importRecord?.removedAt ?? null,
         };
       }),
-      total: offers.length,
-      importedCount: offers.filter(
+      total: eligibleOffers.length,
+      importedCount: eligibleOffers.filter(
         (offer) => importMap.get(offer.id)?.isActive,
       ).length,
     };
@@ -283,10 +395,7 @@ export class PromotionalOffersService {
       await this.offersRepository.findOne({ where: { id: offerId } }),
     );
 
-    const available = await this.isOfferAvailableToBusiness(
-      offer,
-      business.id,
-    );
+    const available = await this.isOfferAvailableToBusiness(offer, business);
     if (!available) {
       throw new ForbiddenException(
         'This promotional offer has not been made available to your business.',
@@ -351,10 +460,7 @@ export class PromotionalOffersService {
       if (!business) {
         throw new NotFoundException('Business not found');
       }
-      const available = await this.isOfferAvailableToBusiness(
-        offer,
-        business.id,
-      );
+      const available = await this.isOfferAvailableToBusiness(offer, business);
       if (!available) {
         throw new ForbiddenException(
           'This business cannot promote this promotional offer.',

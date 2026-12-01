@@ -16,7 +16,6 @@ import {
     PoundSterling,
     TrendingUp,
     TrendingDown,
-    AlertTriangle,
     CheckCircle2,
     Clock,
     ArrowRight,
@@ -323,12 +322,6 @@ export default function AdminDashboard() {
                             icon={Eye}
                             href="/admin/analytics"
                             variant="default"
-                        />
-                        <QuickAction
-                            title="Handle Disputes"
-                            icon={AlertTriangle}
-                            href="/admin/disputes"
-                            variant="danger"
                         />
                     </div>
                 </CardContent>

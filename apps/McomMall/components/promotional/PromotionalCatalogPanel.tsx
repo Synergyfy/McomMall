@@ -27,6 +27,9 @@ import {
   PromotionalOffer,
   PromotionalOfferingType,
 } from '@/service/promotional-offers/types';
+import { useCapability } from '@/components/capability/CapabilityProvider';
+import { UsageMeter } from '@/components/capability/UsageMeter';
+import { QuotaLockedBadge } from '@/components/capability/QuotaLockedBadge';
 
 interface PromotionalCatalogPanelProps {
   offeringType: PromotionalOfferingType;
@@ -39,6 +42,11 @@ export default function PromotionalCatalogPanel({
 }: PromotionalCatalogPanelProps) {
   const { data, isLoading, isError, error } =
     useGetMyPromotionalCatalogue(offeringType);
+  const capability = useCapability(
+    offeringType === 'service'
+      ? 'promotionalServiceImports'
+      : 'promotionalProductImports',
+  );
   const importOffer = useImportPromotionalOffer();
   const removeOffer = useRemovePromotionalOffer();
   const [filter, setFilter] = useState<Filter>('all');
@@ -61,6 +69,12 @@ export default function PromotionalCatalogPanel({
   }, [data?.data, filter, search]);
 
   const handleImport = (offer: PromotionalOffer) => {
+    if (!capability.canCreate) {
+      toast.error(
+        'You have reached your plan limit for promotional imports. Upgrade to add more.',
+      );
+      return;
+    }
     importOffer.mutate(offer.id, {
       onSuccess: () =>
         toast.success(`${offer.name} added to your storefront.`),
@@ -127,6 +141,15 @@ export default function PromotionalCatalogPanel({
               Add an offer to your storefront to promote it. You cannot edit its
               price, description or images — and you can remove it at any time.
             </p>
+            <div className="mt-3">
+              <UsageMeter
+                resource={
+                  offeringType === 'service'
+                    ? 'promotionalServiceImports'
+                    : 'promotionalProductImports'
+                }
+              />
+            </div>
           </div>
         </div>
       </div>
@@ -222,9 +245,16 @@ export default function PromotionalCatalogPanel({
             return (
               <div
                 key={offer.id}
-                className="flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"
+                className={`flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm ${
+                  offer.quotaLocked ? 'opacity-50 grayscale' : ''
+                }`}
               >
                 <div className="relative h-44 bg-slate-100">
+                  {offer.quotaLocked ? (
+                    <div className="absolute right-2 top-2 z-10">
+                      <QuotaLockedBadge />
+                    </div>
+                  ) : null}
                   {offer.images?.[0] ? (
                     <img
                       src={offer.images[0]}
@@ -306,7 +336,7 @@ export default function PromotionalCatalogPanel({
                         type="button"
                         size="sm"
                         className="bg-sky-600 hover:bg-sky-700"
-                        disabled={isPending}
+                        disabled={isPending || !capability.canCreate}
                         onClick={() => handleImport(offer)}
                       >
                         {isPending ? (

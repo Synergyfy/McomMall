@@ -2,6 +2,7 @@ import * as z from 'zod';
 import {
   CreatePlanInput,
   Plan,
+  PlanQuota,
   PlanTier,
   UpdatePlanInput,
   getActivePrice,
@@ -11,13 +12,22 @@ import {
 const quotaSchema = z.object({
   allowProductListing: z.boolean(),
   allowServiceListing: z.boolean(),
-  maxProducts: z.coerce.number().min(0),
-  maxServices: z.coerce.number().min(0),
-  maxGiftCardTemplates: z.coerce.number().min(0),
-  maxCouponTemplates: z.coerce.number().min(0),
-  maxLoyaltyPrograms: z.coerce.number().min(0),
-  maxImagesPerListing: z.coerce.number().min(0),
-  featuredListingAllowance: z.coerce.number().min(0),
+  allowCouponCreation: z.boolean(),
+  allowVoucherCreation: z.boolean(),
+  allowGiftCardCreation: z.boolean(),
+  allowLoyaltyPrograms: z.boolean(),
+  allowPromotionalProductImports: z.boolean(),
+  allowPromotionalServiceImports: z.boolean(),
+  maxProducts: z.coerce.number().min(-1),
+  maxServices: z.coerce.number().min(-1),
+  maxGiftCardTemplates: z.coerce.number().min(-1),
+  maxCouponTemplates: z.coerce.number().min(-1),
+  maxVoucherTemplates: z.coerce.number().min(-1),
+  maxLoyaltyPrograms: z.coerce.number().min(-1),
+  maxPromotionalProductImports: z.coerce.number().min(-1),
+  maxPromotionalServiceImports: z.coerce.number().min(-1),
+  maxImagesPerListing: z.coerce.number().min(-1),
+  featuredListingAllowance: z.coerce.number().min(-1),
 });
 
 const featureFlagsSchema = z.object({
@@ -77,11 +87,20 @@ export const DEFAULT_CONFIGURATION = {
   quotas: {
     allowProductListing: true,
     allowServiceListing: true,
+    allowCouponCreation: true,
+    allowVoucherCreation: false,
+    allowGiftCardCreation: true,
+    allowLoyaltyPrograms: false,
+    allowPromotionalProductImports: false,
+    allowPromotionalServiceImports: false,
     maxProducts: 5,
     maxServices: 5,
     maxGiftCardTemplates: 1,
     maxCouponTemplates: 1,
+    maxVoucherTemplates: 0,
     maxLoyaltyPrograms: 0,
+    maxPromotionalProductImports: 0,
+    maxPromotionalServiceImports: 0,
     maxImagesPerListing: 3,
     featuredListingAllowance: 0,
   },
@@ -121,6 +140,43 @@ export function blankPlanValues(): PlanFormValues {
   };
 }
 
+function normalizeQuotas(raw: Partial<PlanQuota> | undefined): PlanQuota {
+  const merged = {
+    ...DEFAULT_CONFIGURATION.quotas,
+    ...(raw ?? {}),
+  };
+  const infer = (explicit: boolean | undefined, limit: number) =>
+    typeof explicit === 'boolean' ? explicit : limit === -1 || limit > 0;
+
+  return {
+    ...merged,
+    allowCouponCreation: infer(
+      raw?.allowCouponCreation,
+      merged.maxCouponTemplates,
+    ),
+    allowVoucherCreation: infer(
+      raw?.allowVoucherCreation,
+      merged.maxVoucherTemplates,
+    ),
+    allowGiftCardCreation: infer(
+      raw?.allowGiftCardCreation,
+      merged.maxGiftCardTemplates,
+    ),
+    allowLoyaltyPrograms: infer(
+      raw?.allowLoyaltyPrograms,
+      merged.maxLoyaltyPrograms,
+    ),
+    allowPromotionalProductImports: infer(
+      raw?.allowPromotionalProductImports,
+      merged.maxPromotionalProductImports,
+    ),
+    allowPromotionalServiceImports: infer(
+      raw?.allowPromotionalServiceImports,
+      merged.maxPromotionalServiceImports,
+    ),
+  };
+}
+
 export function planToFormValues(plan: Plan): PlanFormValues {
   const byTier = new Map(
     (plan.variants ?? []).map((variant) => [
@@ -145,10 +201,7 @@ export function planToFormValues(plan: Plan): PlanFormValues {
         paypalPlanId: activePrice?.paypalPlanId ?? '',
         features: variant?.features ?? [],
         configuration: {
-          quotas: {
-            ...DEFAULT_CONFIGURATION.quotas,
-            ...(variant?.configuration?.quotas ?? {}),
-          },
+          quotas: normalizeQuotas(variant?.configuration?.quotas),
           featureFlags: {
             ...DEFAULT_CONFIGURATION.featureFlags,
             ...(variant?.configuration?.featureFlags ?? {}),

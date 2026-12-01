@@ -18,6 +18,7 @@ import {
   logout as logoutAction,
 } from '../store/authSlice';
 import { AppDispatch } from '../store/store';
+import { redirectToLogin } from '@/lib/auth-session';
 
 export interface ErrorResponse {
   response?: {
@@ -188,6 +189,7 @@ export const useLogout = () => {
   const dispatch: AppDispatch = useDispatch();
   const logout = () => {
     dispatch(logoutAction());
+    redirectToLogin();
   };
   return logout;
 };

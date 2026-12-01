@@ -315,4 +315,5 @@ export interface Service {
   availability?: AvailabilityProfile;
   averageRating?: number;
   reviewCount?: number;
+  quotaLocked?: boolean;
 }

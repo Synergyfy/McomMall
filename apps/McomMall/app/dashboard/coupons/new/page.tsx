@@ -54,6 +54,7 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
+import { RequireCapability } from '@/components/capability/RequireCapability';
 
 // --- Main Coupon Form Component ---
 
@@ -239,6 +240,7 @@ export default function CouponForm() {
   };
 
   return (
+    <RequireCapability resource="coupons" checkLimit>
     <div className="bg-gray-50/50 min-h-screen p-4 sm:p-6 md:p-8">
       <div className="max-w-4xl mx-auto">
         {/* Header */}
@@ -616,5 +618,6 @@ export default function CouponForm() {
         </DialogContent>
       </Dialog>
     </div>
+    </RequireCapability>
   );
 }

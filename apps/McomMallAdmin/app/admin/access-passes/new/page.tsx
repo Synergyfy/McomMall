@@ -28,6 +28,7 @@ import {
   DEFAULT_ACCESS_PASS_CONFIGURATION,
   AccessPassConfiguration,
 } from '@/service/access-passes/types';
+import { QuotaControl, QuotaGrid } from '@/app/admin/components/QuotaControl';
 
 function slugify(value: string) {
   return value
@@ -37,37 +38,69 @@ function slugify(value: string) {
     .replace(/^-+|-+$/g, '');
 }
 
-const QUOTA_FIELDS: Array<{
-  key: keyof AccessPassConfiguration['quotas'];
+const QUOTA_CONTROLS: Array<{
+  limitKey: keyof AccessPassConfiguration['quotas'];
+  allowKey?: keyof AccessPassConfiguration['quotas'];
   label: string;
   hint: string;
 }> = [
-  { key: 'maxProducts', label: 'Products', hint: '-1 = unlimited' },
-  { key: 'maxServices', label: 'Services', hint: '-1 = unlimited' },
   {
-    key: 'maxImagesPerListing',
-    label: 'Images per listing',
-    hint: '-1 = unlimited',
+    limitKey: 'maxProducts',
+    allowKey: 'allowProductListing',
+    label: 'Products',
+    hint: 'Product listings this pass can create',
   },
   {
-    key: 'maxGiftCardTemplates',
-    label: 'Gift card templates',
-    hint: '-1 = unlimited',
+    limitKey: 'maxServices',
+    allowKey: 'allowServiceListing',
+    label: 'Services',
+    hint: 'Service listings this pass can create',
   },
   {
-    key: 'maxCouponTemplates',
-    label: 'Coupon templates',
-    hint: '-1 = unlimited',
+    limitKey: 'maxImagesPerListing',
+    label: 'Images / listing',
+    hint: 'Gallery images allowed per listing',
   },
   {
-    key: 'maxLoyaltyPrograms',
-    label: 'Loyalty programs',
-    hint: '-1 = unlimited',
+    limitKey: 'maxCouponTemplates',
+    allowKey: 'allowCouponCreation',
+    label: 'Coupons',
+    hint: 'Coupon campaigns and coupon products',
   },
   {
-    key: 'featuredListingAllowance',
+    limitKey: 'maxVoucherTemplates',
+    allowKey: 'allowVoucherCreation',
+    label: 'Vouchers',
+    hint: 'Voucher products this pass can create',
+  },
+  {
+    limitKey: 'maxGiftCardTemplates',
+    allowKey: 'allowGiftCardCreation',
+    label: 'Gift cards',
+    hint: 'Gift card templates this pass can create',
+  },
+  {
+    limitKey: 'maxLoyaltyPrograms',
+    allowKey: 'allowLoyaltyPrograms',
+    label: 'Loyalty',
+    hint: 'Loyalty programmes this pass can create',
+  },
+  {
+    limitKey: 'maxPromotionalProductImports',
+    allowKey: 'allowPromotionalProductImports',
+    label: 'Promo products',
+    hint: 'MCOM promotional products the business may import',
+  },
+  {
+    limitKey: 'maxPromotionalServiceImports',
+    allowKey: 'allowPromotionalServiceImports',
+    label: 'Promo services',
+    hint: 'MCOM promotional services the business may import',
+  },
+  {
+    limitKey: 'featuredListingAllowance',
     label: 'Featured listings',
-    hint: '-1 = unlimited',
+    hint: 'Active featured-placement slots',
   },
 ];
 
@@ -141,6 +174,22 @@ export default function CreateAccessPassPage() {
           ? configuration.quotas.maxServices === -1
             ? 'Unlimited'
             : String(configuration.quotas.maxServices)
+          : 'Off',
+      },
+      {
+        label: 'Coupons',
+        value: configuration.quotas.allowCouponCreation
+          ? configuration.quotas.maxCouponTemplates === -1
+            ? 'Unlimited'
+            : String(configuration.quotas.maxCouponTemplates)
+          : 'Off',
+      },
+      {
+        label: 'Vouchers',
+        value: configuration.quotas.allowVoucherCreation
+          ? configuration.quotas.maxVoucherTemplates === -1
+            ? 'Unlimited'
+            : String(configuration.quotas.maxVoucherTemplates)
           : 'Off',
       },
     ],
@@ -493,63 +542,30 @@ export default function CreateAccessPassPage() {
                 Quotas & limits
               </h2>
             </div>
-            <div className="mb-4 grid gap-3 sm:grid-cols-2">
-              <div className="flex items-center justify-between rounded-xl border border-slate-200 p-3">
-                <div>
-                  <p className="text-sm font-semibold text-slate-800">
-                    Product listings
-                  </p>
-                  <p className="text-[11px] text-slate-400">
-                    Allow creating products
-                  </p>
-                </div>
-                <Switch
-                  checked={configuration.quotas.allowProductListing}
-                  onCheckedChange={(checked) =>
-                    updateQuota('allowProductListing', checked)
+            <QuotaGrid>
+              {QUOTA_CONTROLS.map((quota) => (
+                <QuotaControl
+                  key={quota.limitKey}
+                  label={quota.label}
+                  description={quota.hint}
+                  allowed={
+                    quota.allowKey
+                      ? (configuration.quotas[quota.allowKey] as boolean)
+                      : undefined
                   }
-                />
-              </div>
-              <div className="flex items-center justify-between rounded-xl border border-slate-200 p-3">
-                <div>
-                  <p className="text-sm font-semibold text-slate-800">
-                    Service listings
-                  </p>
-                  <p className="text-[11px] text-slate-400">
-                    Allow creating services
-                  </p>
-                </div>
-                <Switch
-                  checked={configuration.quotas.allowServiceListing}
-                  onCheckedChange={(checked) =>
-                    updateQuota('allowServiceListing', checked)
+                  onAllowedChange={
+                    quota.allowKey
+                      ? (next) => updateQuota(quota.allowKey!, next)
+                      : undefined
                   }
+                  limit={
+                    (configuration.quotas[quota.limitKey] as number | undefined) ??
+                    0
+                  }
+                  onLimitChange={(next) => updateQuota(quota.limitKey, next)}
                 />
-              </div>
-            </div>
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {QUOTA_FIELDS.map((field) => (
-                <div key={field.key}>
-                  <Label htmlFor={`quota-${field.key}`}>{field.label}</Label>
-                  <Input
-                    id={`quota-${field.key}`}
-                    type="number"
-                    min={-1}
-                    value={configuration.quotas[field.key] as number}
-                    onChange={(event) =>
-                      updateQuota(
-                        field.key,
-                        Number.parseInt(event.target.value || '0', 10),
-                      )
-                    }
-                    className="mt-1.5 h-11"
-                  />
-                  <p className="mt-1 text-[11px] text-slate-400">
-                    {field.hint}
-                  </p>
-                </div>
               ))}
-            </div>
+            </QuotaGrid>
           </section>
 
           <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">

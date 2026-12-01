@@ -33,6 +33,7 @@ export const metadata: Metadata = {
   verification: {
     other: {
       'mitgo-verification': '75f5694f-b4ab-4cd5-bcf2-d8f430539830',
+      'Takeads-verification': '8c8ed9b8-9d80-47a2-ae20-500e16655455',
     },
   },
   appleWebApp: {

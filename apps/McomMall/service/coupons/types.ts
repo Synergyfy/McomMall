@@ -50,6 +50,7 @@ export interface Coupon {
   campaign?: MarketingCampaign | null;
   created_at: string;
   updated_at: string;
+  quotaLocked?: boolean;
 }
 
 export interface SavedCoupon {

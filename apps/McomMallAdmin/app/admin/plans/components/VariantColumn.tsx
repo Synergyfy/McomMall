@@ -18,15 +18,74 @@ import { cn } from '@/lib/utils';
 import { PlanTier, getTierLabel } from '@/app/admin/types/plan';
 import { PlanFormValues, VARIANT_HINTS } from './plan-schema';
 import { TIER_THEME } from './plan-theme';
+import { QuotaControl, QuotaGrid } from '@/app/admin/components/QuotaControl';
 
-const QUOTA_FIELDS: Array<{ key: string; label: string }> = [
-  { key: 'maxProducts', label: 'Products' },
-  { key: 'maxServices', label: 'Services' },
-  { key: 'maxImagesPerListing', label: 'Images/Listing' },
-  { key: 'maxGiftCardTemplates', label: 'Gift Cards' },
-  { key: 'maxCouponTemplates', label: 'Coupons' },
-  { key: 'maxLoyaltyPrograms', label: 'Loyalty' },
-  { key: 'featuredListingAllowance', label: 'Featured' },
+type QuotaKey = keyof PlanFormValues['variants'][number]['configuration']['quotas'];
+
+const QUOTA_CONTROLS: Array<{
+  limitKey: QuotaKey;
+  allowKey?: QuotaKey;
+  label: string;
+  description: string;
+}> = [
+  {
+    limitKey: 'maxProducts',
+    allowKey: 'allowProductListing',
+    label: 'Products',
+    description: 'Product listings this plan can create.',
+  },
+  {
+    limitKey: 'maxServices',
+    allowKey: 'allowServiceListing',
+    label: 'Services',
+    description: 'Service listings this plan can create.',
+  },
+  {
+    limitKey: 'maxImagesPerListing',
+    label: 'Images / listing',
+    description: 'Gallery images allowed on each listing.',
+  },
+  {
+    limitKey: 'maxCouponTemplates',
+    allowKey: 'allowCouponCreation',
+    label: 'Coupons',
+    description: 'Coupon campaigns and coupon products.',
+  },
+  {
+    limitKey: 'maxVoucherTemplates',
+    allowKey: 'allowVoucherCreation',
+    label: 'Vouchers',
+    description: 'Voucher products this plan can create.',
+  },
+  {
+    limitKey: 'maxGiftCardTemplates',
+    allowKey: 'allowGiftCardCreation',
+    label: 'Gift cards',
+    description: 'Gift card templates this plan can create.',
+  },
+  {
+    limitKey: 'maxLoyaltyPrograms',
+    allowKey: 'allowLoyaltyPrograms',
+    label: 'Loyalty',
+    description: 'Loyalty programmes this plan can create.',
+  },
+  {
+    limitKey: 'maxPromotionalProductImports',
+    allowKey: 'allowPromotionalProductImports',
+    label: 'Promo products',
+    description: 'MCOM promotional products the business may import.',
+  },
+  {
+    limitKey: 'maxPromotionalServiceImports',
+    allowKey: 'allowPromotionalServiceImports',
+    label: 'Promo services',
+    description: 'MCOM promotional services the business may import.',
+  },
+  {
+    limitKey: 'featuredListingAllowance',
+    label: 'Featured listings',
+    description: 'Active featured-placement slots.',
+  },
 ];
 
 const FLAG_FIELDS: Array<{ key: string; label: string }> = [
@@ -49,7 +108,7 @@ function SectionTitle({ children }: { children: React.ReactNode }) {
 }
 
 export function VariantColumn({ index, tier }: VariantColumnProps) {
-  const { control, watch } = useFormContext<PlanFormValues>();
+  const { control, watch, setValue } = useFormContext<PlanFormValues>();
   const {
     fields: featureFields,
     append: appendFeature,
@@ -188,69 +247,45 @@ export function VariantColumn({ index, tier }: VariantColumnProps) {
 
         <div className="space-y-3">
           <SectionTitle>Quotas</SectionTitle>
-          <div className="grid grid-cols-2 gap-3">
-            {QUOTA_FIELDS.map((quota) => (
-              <FormField
-                key={quota.key}
-                control={control}
-                name={
-                  `variants.${index}.configuration.quotas.${quota.key}` as never
-                }
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel className="text-xs">{quota.label}</FormLabel>
-                    <FormControl>
-                      <Input
-                        type="number"
-                        {...field}
-                        value={(field.value as number) ?? 0}
-                        onChange={(event) =>
-                          field.onChange(event.target.valueAsNumber || 0)
-                        }
-                      />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-            ))}
-          </div>
-          <div className="flex flex-col gap-2 pt-1">
-            <FormField
-              control={control}
-              name={
-                `variants.${index}.configuration.quotas.allowProductListing` as never
-              }
-              render={({ field }) => (
-                <FormItem className="flex flex-row items-center justify-between space-y-0 rounded-lg bg-slate-50 px-3 py-2">
-                  <FormLabel className="text-sm">Allow Products</FormLabel>
-                  <FormControl>
-                    <Switch
-                      checked={(field.value as boolean) ?? false}
-                      onCheckedChange={field.onChange}
-                    />
-                  </FormControl>
-                </FormItem>
-              )}
-            />
-            <FormField
-              control={control}
-              name={
-                `variants.${index}.configuration.quotas.allowServiceListing` as never
-              }
-              render={({ field }) => (
-                <FormItem className="flex flex-row items-center justify-between space-y-0 rounded-lg bg-slate-50 px-3 py-2">
-                  <FormLabel className="text-sm">Allow Services</FormLabel>
-                  <FormControl>
-                    <Switch
-                      checked={(field.value as boolean) ?? false}
-                      onCheckedChange={field.onChange}
-                    />
-                  </FormControl>
-                </FormItem>
-              )}
-            />
-          </div>
+          <QuotaGrid>
+            {QUOTA_CONTROLS.map((quota) => {
+              const limitPath =
+                `variants.${index}.configuration.quotas.${quota.limitKey}` as never;
+              const allowPath = quota.allowKey
+                ? (`variants.${index}.configuration.quotas.${quota.allowKey}` as never)
+                : null;
+              const limit =
+                (watch(limitPath) as unknown as number | undefined) ?? 0;
+              const allowed = allowPath
+                ? ((watch(allowPath) as unknown as boolean | undefined) ?? false)
+                : undefined;
+
+              return (
+                <QuotaControl
+                  key={quota.limitKey}
+                  label={quota.label}
+                  description={quota.description}
+                  allowed={allowed}
+                  onAllowedChange={
+                    allowPath
+                      ? (next) =>
+                          setValue(allowPath, next as never, {
+                            shouldDirty: true,
+                            shouldValidate: true,
+                          })
+                      : undefined
+                  }
+                  limit={limit}
+                  onLimitChange={(next) =>
+                    setValue(limitPath, next as never, {
+                      shouldDirty: true,
+                      shouldValidate: true,
+                    })
+                  }
+                />
+              );
+            })}
+          </QuotaGrid>
         </div>
 
         <div className="space-y-3">

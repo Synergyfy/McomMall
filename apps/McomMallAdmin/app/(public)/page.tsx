@@ -12,6 +12,7 @@ import {
   ErrorResponse,
 } from '@/service/auth/hook';
 import { toast } from 'sonner';
+import { markActivity } from '@/lib/auth-session';
 import {
   Eye,
   EyeOff,
@@ -179,8 +180,20 @@ export default function AdminSignInPage() {
           description: `Welcome back, ${response.name}!`,
         });
 
-        // Success redirect
-        router.push('/admin');
+        markActivity();
+
+        // Return the admin to the page that sent them to sign-in, falling
+        // back to the dashboard.
+        const redirectParam = new URLSearchParams(window.location.search).get(
+          'redirect'
+        );
+        const target =
+          redirectParam &&
+          redirectParam.startsWith('/') &&
+          !redirectParam.startsWith('//')
+            ? redirectParam
+            : '/admin';
+        router.replace(target);
       } catch (error: unknown) {
         const err = error as ErrorResponse;
         toast.error('Failed to login', {

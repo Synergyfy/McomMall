@@ -2,11 +2,20 @@ export interface TierQuotas {
   maxProducts: number;
   maxServices: number;
   maxCouponTemplates: number;
+  maxVoucherTemplates: number;
   maxLoyaltyPrograms: number;
   allowProductListing: boolean;
   allowServiceListing: boolean;
+  allowCouponCreation: boolean;
+  allowVoucherCreation: boolean;
+  allowGiftCardCreation: boolean;
+  allowLoyaltyPrograms: boolean;
+  allowPromotionalProductImports: boolean;
+  allowPromotionalServiceImports: boolean;
   maxImagesPerListing: number;
   maxGiftCardTemplates: number;
+  maxPromotionalProductImports: number;
+  maxPromotionalServiceImports: number;
   featuredListingAllowance: number;
   // Preserving old fields optionally to avoid breakages if used elsewhere
   maxActiveCampaigns?: number;

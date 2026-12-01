@@ -1,7 +1,8 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
 import { LessThan, LessThanOrEqual, Repository } from 'typeorm';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { AccessPassGrant } from '../entities/access-pass-grant.entity';
 import { AccessPassGrantEvent } from '../entities/access-pass-grant-event.entity';
 import { AccessPassCode } from '../entities/access-pass-code.entity';
@@ -13,6 +14,7 @@ import {
   AccessPassGrantStatus,
 } from '../enums/access-pass.enums';
 import { AccessPassGrantsService } from './access-pass-grants.service';
+import { CAPABILITY_ENTITLEMENT_CHANGED } from '../../../common/capability/capability.events';
 
 const BATCH_SIZE = 500;
 
@@ -34,6 +36,8 @@ export class AccessPassExpiryService {
     @InjectRepository(AccessPassCheckout)
     private readonly checkouts: Repository<AccessPassCheckout>,
     private readonly grantsService: AccessPassGrantsService,
+    @Optional()
+    private readonly eventEmitter?: EventEmitter2,
   ) {}
 
   @Cron(CronExpression.EVERY_HOUR)
@@ -75,6 +79,10 @@ export class AccessPassExpiryService {
         }),
       );
       await this.grantsService.clearAccessCaches(grant.userId);
+      this.eventEmitter?.emit(CAPABILITY_ENTITLEMENT_CHANGED, {
+        userId: grant.userId,
+        reason: 'access_pass_expired',
+      });
     }
 
     const codesResult = await this.codes.update(

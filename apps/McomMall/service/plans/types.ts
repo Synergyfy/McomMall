@@ -24,11 +24,20 @@ export interface PlanVariantConfiguration {
   quotas: {
     allowProductListing: boolean;
     allowServiceListing: boolean;
+    allowCouponCreation: boolean;
+    allowVoucherCreation: boolean;
+    allowGiftCardCreation: boolean;
+    allowLoyaltyPrograms: boolean;
+    allowPromotionalProductImports: boolean;
+    allowPromotionalServiceImports: boolean;
     maxProducts: number;
     maxServices: number;
     maxGiftCardTemplates: number;
     maxCouponTemplates: number;
+    maxVoucherTemplates: number;
     maxLoyaltyPrograms: number;
+    maxPromotionalProductImports: number;
+    maxPromotionalServiceImports: number;
     maxImagesPerListing: number;
     featuredListingAllowance: number;
   };
@@ -57,6 +66,14 @@ export function formatQuotaValue(value: number | undefined): string {
   if (value === -1) return 'Unlimited';
   if (typeof value !== 'number' || Number.isNaN(value)) return '—';
   return String(value);
+}
+
+function allowsQuota(
+  toggle: boolean | undefined,
+  limit: number | undefined,
+): boolean {
+  if (typeof toggle === 'boolean') return toggle;
+  return limit === -1 || (limit ?? 0) > 0;
 }
 
 export interface PlanQuotaFeature {
@@ -90,15 +107,50 @@ export function getPlanQuotaFeatures(
     },
     {
       label: 'Gift card templates',
-      value: formatQuotaValue(quotas.maxGiftCardTemplates),
+      value: allowsQuota(
+        quotas.allowGiftCardCreation,
+        quotas.maxGiftCardTemplates,
+      )
+        ? formatQuotaValue(quotas.maxGiftCardTemplates)
+        : 'Not included',
     },
     {
-      label: 'Coupon templates',
-      value: formatQuotaValue(quotas.maxCouponTemplates),
+      label: 'Coupons',
+      value: allowsQuota(quotas.allowCouponCreation, quotas.maxCouponTemplates)
+        ? formatQuotaValue(quotas.maxCouponTemplates)
+        : 'Not included',
+    },
+    {
+      label: 'Vouchers',
+      value: allowsQuota(
+        quotas.allowVoucherCreation,
+        quotas.maxVoucherTemplates,
+      )
+        ? formatQuotaValue(quotas.maxVoucherTemplates)
+        : 'Not included',
     },
     {
       label: 'Loyalty programs',
-      value: formatQuotaValue(quotas.maxLoyaltyPrograms),
+      value: allowsQuota(
+        quotas.allowLoyaltyPrograms,
+        quotas.maxLoyaltyPrograms,
+      )
+        ? formatQuotaValue(quotas.maxLoyaltyPrograms)
+        : 'Not included',
+    },
+    {
+      label: 'Promotional imports',
+      value:
+        allowsQuota(
+          quotas.allowPromotionalProductImports,
+          quotas.maxPromotionalProductImports,
+        ) ||
+        allowsQuota(
+          quotas.allowPromotionalServiceImports,
+          quotas.maxPromotionalServiceImports,
+        )
+          ? `${formatQuotaValue(quotas.maxPromotionalProductImports)} products · ${formatQuotaValue(quotas.maxPromotionalServiceImports)} services`
+          : 'Not included',
     },
     {
       label: 'Featured slots',

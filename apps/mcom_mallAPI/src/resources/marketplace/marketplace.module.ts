@@ -9,6 +9,7 @@ import { VoucherProduct } from '../voucher/entities/voucher-product.entity';
 import { GiftCardTemplate } from '../gift-card/entities/gift-card-template.entity';
 import { Service } from '../services/entities/service.entity';
 import { GeographyModule } from '../geography/geography.module';
+import { CapabilityModule } from '../capability/capability.module';
 
 @Module({
   imports: [
@@ -21,6 +22,7 @@ import { GeographyModule } from '../geography/geography.module';
       Service,
     ]),
     GeographyModule,
+    CapabilityModule,
   ],
   controllers: [MarketplaceController],
   providers: [MarketplaceService],

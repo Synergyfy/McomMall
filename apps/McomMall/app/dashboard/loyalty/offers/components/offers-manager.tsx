@@ -48,6 +48,9 @@ import { useGetOffers, useDeleteOffer } from '@/service/offers/hook';
 import { Offer } from '@/service/offers/types';
 import { toast } from 'sonner';
 import { format } from 'date-fns';
+import { useCapability } from '@/components/capability/CapabilityProvider';
+import { UsageMeter } from '@/components/capability/UsageMeter';
+import { QuotaLockedBadge } from '@/components/capability/QuotaLockedBadge';
 
 type FormCouponType =
   | 'FIXED CART DISCOUNT'
@@ -57,6 +60,7 @@ type FormCouponType =
 
 export function OffersManager() {
   const router = useRouter();
+  const capability = useCapability('loyaltyPrograms');
   const { data: allOffers, isLoading, error } = useGetOffers();
   const offers = (allOffers ?? []).filter((offer) => !offer.isTimeBonus);
   const { mutateAsync: deleteOffer } = useDeleteOffer();
@@ -124,8 +128,15 @@ export function OffersManager() {
           <p className="text-muted-foreground">
             Manage rewards that customers can redeem with their points.
           </p>
+          <div className="mt-3">
+            <UsageMeter resource="loyaltyPrograms" />
+          </div>
         </div>
-        <Button onClick={() => router.push('/dashboard/loyalty/offers/new')} className="bg-orange-600 hover:bg-orange-700">
+        <Button
+          onClick={() => router.push('/dashboard/loyalty/offers/new')}
+          disabled={!capability.canCreate}
+          className="bg-orange-600 hover:bg-orange-700 disabled:opacity-50 disabled:cursor-not-allowed"
+        >
           <Plus className="h-4 w-4 mr-2" /> Create Reward
         </Button>
       </div>
@@ -167,7 +178,10 @@ export function OffersManager() {
             <TableBody>
               {offers && offers.length > 0 ? (
                 offers.map((offer) => (
-                  <TableRow key={offer.id} className="group">
+                  <TableRow
+                    key={offer.id}
+                    className={`group ${(offer as Offer & { quotaLocked?: boolean }).quotaLocked ? 'opacity-50 grayscale' : ''}`}
+                  >
                     <TableCell>
                       <Badge variant={offer.isActive ? "default" : "secondary"} className={offer.isActive ? "bg-green-600 hover:bg-green-700" : ""}>
                         {offer.isActive ? "Active" : "Inactive"}
@@ -175,7 +189,12 @@ export function OffersManager() {
                     </TableCell>
                     <TableCell>
                       <div>
-                        <div className="font-medium text-foreground">{offer.name}</div>
+                        <div className="flex items-center gap-2 font-medium text-foreground">
+                          {offer.name}
+                          {(offer as Offer & { quotaLocked?: boolean }).quotaLocked ? (
+                            <QuotaLockedBadge />
+                          ) : null}
+                        </div>
                         <div className="text-xs text-muted-foreground line-clamp-1">{offer.description}</div>
                       </div>
                     </TableCell>

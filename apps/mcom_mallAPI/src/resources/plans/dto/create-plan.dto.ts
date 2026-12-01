@@ -30,39 +30,87 @@ export class CreatePlanQuotasDto implements PlanVariantQuotas {
   @IsBoolean()
   allowServiceListing: boolean;
 
-  @ApiProperty({ example: 5 })
+  @ApiProperty({ example: true })
+  @IsBoolean()
+  @IsOptional()
+  allowCouponCreation: boolean;
+
+  @ApiProperty({ example: false })
+  @IsBoolean()
+  @IsOptional()
+  allowVoucherCreation: boolean;
+
+  @ApiProperty({ example: true })
+  @IsBoolean()
+  @IsOptional()
+  allowGiftCardCreation: boolean;
+
+  @ApiProperty({ example: false })
+  @IsBoolean()
+  @IsOptional()
+  allowLoyaltyPrograms: boolean;
+
+  @ApiProperty({ example: true })
+  @IsBoolean()
+  @IsOptional()
+  allowPromotionalProductImports: boolean;
+
+  @ApiProperty({ example: true })
+  @IsBoolean()
+  @IsOptional()
+  allowPromotionalServiceImports: boolean;
+
+  @ApiProperty({ example: 5, description: '-1 = unlimited' })
   @IsNumber()
-  @Min(0)
+  @Min(-1)
   maxProducts: number;
 
-  @ApiProperty({ example: 5 })
+  @ApiProperty({ example: 5, description: '-1 = unlimited' })
   @IsNumber()
-  @Min(0)
+  @Min(-1)
   maxServices: number;
 
-  @ApiProperty({ example: 1 })
+  @ApiProperty({ example: 1, description: '-1 = unlimited' })
   @IsNumber()
-  @Min(0)
-  maxGiftCardTemplates: number;
-
-  @ApiProperty({ example: 1 })
-  @IsNumber()
-  @Min(0)
+  @Min(-1)
   maxCouponTemplates: number;
 
-  @ApiProperty({ example: 0 })
+  @ApiProperty({ example: 1, description: '-1 = unlimited' })
   @IsNumber()
-  @Min(0)
+  @Min(-1)
+  @IsOptional()
+  maxVoucherTemplates: number;
+
+  @ApiProperty({ example: 1, description: '-1 = unlimited' })
+  @IsNumber()
+  @Min(-1)
+  maxGiftCardTemplates: number;
+
+  @ApiProperty({ example: 0, description: '-1 = unlimited' })
+  @IsNumber()
+  @Min(-1)
   maxLoyaltyPrograms: number;
 
-  @ApiProperty({ example: 3 })
+  @ApiProperty({ example: 5, description: '-1 = unlimited' })
   @IsNumber()
-  @Min(0)
+  @Min(-1)
+  @IsOptional()
+  maxPromotionalProductImports: number;
+
+  @ApiProperty({ example: 5, description: '-1 = unlimited' })
+  @IsNumber()
+  @Min(-1)
+  @IsOptional()
+  maxPromotionalServiceImports: number;
+
+  @ApiProperty({ example: 3, description: '-1 = unlimited' })
+  @IsNumber()
+  @Min(-1)
   maxImagesPerListing: number;
 
-  @ApiProperty({ example: 0 })
+  @ApiProperty({ example: 0, description: '-1 = unlimited' })
   @IsNumber()
-  @Min(0)
+  @Min(-1)
   featuredListingAllowance: number;
 }
 

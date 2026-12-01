@@ -16,6 +16,7 @@ import { toast } from 'sonner';
 import { useAddOffer } from '@/service/offers/hook';
 import OfferForm, { OfferFormValues } from '../components/offer-form';
 import { CreateOfferDto, UpdateOfferDto } from '@/service/offers/types';
+import { RequireCapability } from '@/components/capability/RequireCapability';
 
 const couponTypeLabels: Record<string, string> = {
   FIXED_CART_DISCOUNT: 'Voucher',
@@ -142,6 +143,7 @@ export default function CreateOfferPage() {
   };
 
   return (
+    <RequireCapability resource="loyaltyPrograms" checkLimit>
     <div className="-mx-2 -mt-2 min-h-full bg-[#faf7f5] px-4 py-6 sm:-mx-5 sm:-mt-5 sm:px-6 lg:px-8">
       <div className="mx-auto w-full max-w-6xl">
         {/* ── BACK NAVIGATION ── */}
@@ -221,5 +223,6 @@ export default function CreateOfferPage() {
         )}
       </AnimatePresence>
     </div>
+    </RequireCapability>
   );
 }

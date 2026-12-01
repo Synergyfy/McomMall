@@ -23,6 +23,7 @@ import { toast } from 'sonner';
 
 import { useAddVoucherProduct } from '@/service/hooks/useVoucherService';
 import { CURRENCY } from '@/lib/utils';
+import { RequireCapability } from '@/components/capability/RequireCapability';
 
 type StepType = 1 | 2;
 
@@ -180,6 +181,7 @@ export default function VoucherCreatorWizard() {
   };
 
   return (
+    <RequireCapability resource="vouchers" checkLimit>
     <div className="w-full min-h-screen bg-[#f8f9ff] text-[#0b1c30] p-4 md:p-10 space-y-6 max-w-5xl mx-auto pb-24">
       
       {/* Header Wizard Controls */}
@@ -610,5 +612,6 @@ export default function VoucherCreatorWizard() {
 
       </AnimatePresence>
     </div>
+    </RequireCapability>
   );
 }

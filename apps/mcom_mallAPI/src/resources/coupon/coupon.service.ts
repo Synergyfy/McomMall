@@ -46,6 +46,7 @@ import {
   CapabilityService,
   ActionType,
 } from '../capability/capability.service';
+import { QuotaLockService } from '../capability/quota-lock.service';
 import { ShippingAddress } from '../shipping-address/entities/shipping-address.entity';
 import { PaginationQueryDto } from '../../common/dto/pagination-query.dto';
 import { PageDto } from '../../common/dto/page.dto';
@@ -98,6 +99,7 @@ export class CouponService {
     private readonly dataSource: DataSource,
     @Inject(forwardRef(() => CapabilityService))
     private readonly capabilityService: CapabilityService,
+    private readonly quotaLockService: QuotaLockService,
     @Optional()
     private readonly eventEmitter?: EventEmitter2,
     @Optional()
@@ -249,17 +251,26 @@ export class CouponService {
     const { page, limit } = pagination;
     const skip = (page - 1) * limit;
 
-    const [items, total] = await this.couponRepository.findAndCount({
-      where: {
+    const queryBuilder = this.couponRepository
+      .createQueryBuilder('coupon')
+      .leftJoinAndSelect('coupon.campaign', 'campaign')
+      .leftJoinAndSelect('coupon.business', 'business')
+      .leftJoinAndSelect('coupon.branding', 'branding')
+      .leftJoinAndSelect('branding.business', 'brandingBusiness')
+      .where('coupon.approvalStatus = :approvalStatus', {
         approvalStatus: ApprovalStatus.APPROVED,
-        adminDisabled: false,
-        status: In([CouponStatus.ACTIVE, CouponStatus.SCHEDULED]),
-      },
-      skip,
-      take: limit,
-      relations: ['campaign', 'business', 'branding', 'branding.business'],
-      order: { created_at: 'DESC' },
-    });
+      })
+      .andWhere('coupon.adminDisabled = false')
+      .andWhere('coupon.status IN (:...statuses)', {
+        statuses: [CouponStatus.ACTIVE, CouponStatus.SCHEDULED],
+      })
+      .orderBy('coupon.created_at', 'DESC')
+      .skip(skip)
+      .take(limit);
+
+    this.quotaLockService.applyLockExclusion(queryBuilder, 'coupon', 'coupon');
+
+    const [items, total] = await queryBuilder.getManyAndCount();
 
     const pageMetaDto = new PageMetaDto({
       itemCount: items.length,
@@ -892,13 +903,19 @@ export class CouponService {
       order: { created_at: 'DESC' },
     });
 
+    const annotated = await this.quotaLockService.annotateRows(
+      user.id,
+      ['coupon'],
+      items,
+    );
+
     const pageMetaDto = new PageMetaDto({
       itemCount: items.length,
       totalItems: total,
       pageOptionsDto: pagination as any,
     });
 
-    return new PageDto(items, pageMetaDto);
+    return new PageDto(annotated, pageMetaDto);
   }
 
   async findOneForUser(id: string, user: User): Promise<Coupon> {
@@ -917,7 +934,12 @@ export class CouponService {
         'You are not authorized to view this coupon.',
       );
     }
-    return coupon;
+    const annotated = await this.quotaLockService.annotateRows(
+      user.id,
+      ['coupon'],
+      [coupon],
+    );
+    return annotated[0];
   }
 
   async updateForUser(
@@ -992,6 +1014,7 @@ export class CouponService {
   async removeForUser(id: string, user: User): Promise<void> {
     const coupon = await this.findOneForUser(id, user);
     await this.couponRepository.softRemove(coupon);
+    await this.capabilityService.recomputeQuotaLocks(user.id);
   }
 
   async redeemManual(

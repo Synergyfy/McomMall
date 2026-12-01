@@ -16,6 +16,7 @@ import { WalletModule } from '../wallet/wallet.module';
 import { PaymentsModule } from '../payments/payments.module';
 import { DigitalValueModule } from '../digital-value/digital-value.module';
 import { PartnerInstrumentsModule } from '../partner-instruments/partner-instruments.module';
+import { CapabilityModule } from '../capability/capability.module';
 
 @Module({
   imports: [
@@ -32,6 +33,7 @@ import { PartnerInstrumentsModule } from '../partner-instruments/partner-instrum
     ]),
     forwardRef(() => WalletModule),
     PaymentsModule,
+    forwardRef(() => CapabilityModule),
   ],
   controllers: [
     VoucherConsumerController,

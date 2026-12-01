@@ -24,6 +24,14 @@ import {
   formatAccessPassPrice,
 } from '@/service/access-passes/types';
 
+function allowsQuota(
+  toggle: boolean | undefined,
+  limit: number | undefined,
+): boolean {
+  if (typeof toggle === 'boolean') return toggle;
+  return limit === -1 || (limit ?? 0) > 0;
+}
+
 function PlanCard({
   plan,
   onDeactivate,
@@ -137,17 +145,53 @@ function PlanCard({
           <div>
             Coupons:{' '}
             <strong>
-              {quotas?.maxCouponTemplates === -1
-                ? 'Unlimited'
-                : quotas?.maxCouponTemplates ?? 0}
+              {allowsQuota(
+                quotas?.allowCouponCreation,
+                quotas?.maxCouponTemplates,
+              )
+                ? quotas.maxCouponTemplates === -1
+                  ? 'Unlimited'
+                  : quotas?.maxCouponTemplates ?? 0
+                : 'Off'}
+            </strong>
+          </div>
+          <div>
+            Vouchers:{' '}
+            <strong>
+              {allowsQuota(
+                quotas?.allowVoucherCreation,
+                quotas?.maxVoucherTemplates,
+              )
+                ? quotas.maxVoucherTemplates === -1
+                  ? 'Unlimited'
+                  : quotas?.maxVoucherTemplates ?? 0
+                : 'Off'}
             </strong>
           </div>
           <div>
             Gift cards:{' '}
             <strong>
-              {quotas?.maxGiftCardTemplates === -1
-                ? 'Unlimited'
-                : quotas?.maxGiftCardTemplates ?? 0}
+              {allowsQuota(
+                quotas?.allowGiftCardCreation,
+                quotas?.maxGiftCardTemplates,
+              )
+                ? quotas.maxGiftCardTemplates === -1
+                  ? 'Unlimited'
+                  : quotas?.maxGiftCardTemplates ?? 0
+                : 'Off'}
+            </strong>
+          </div>
+          <div>
+            Loyalty:{' '}
+            <strong>
+              {allowsQuota(
+                quotas?.allowLoyaltyPrograms,
+                quotas?.maxLoyaltyPrograms,
+              )
+                ? quotas.maxLoyaltyPrograms === -1
+                  ? 'Unlimited'
+                  : quotas?.maxLoyaltyPrograms ?? 0
+                : 'Off'}
             </strong>
           </div>
           <div className="col-span-2 flex flex-wrap gap-1.5 pt-1">

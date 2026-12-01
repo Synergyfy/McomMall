@@ -18,6 +18,7 @@ import { PlanTier } from '../enums/plan-tier.enum';
 import { CreatePlanDto } from '../dto/create-plan.dto';
 import { UpdatePlanDto } from '../dto/update-plan.dto';
 import { Plan } from '../entities/plan.entity';
+import { CAPABILITY_SCHEMA } from '../../../common/capability/capability-schema';
 
 @ApiTags('MCOM Solution - Plans')
 @Public()
@@ -58,68 +59,7 @@ export class SystemPlanController {
       'Returns the quotas and feature flags schema supported by MCOM Mall.',
   })
   getSchema() {
-    return {
-      quotas: {
-        allowProductListing: {
-          type: 'boolean',
-          description: 'Whether product listings are allowed',
-        },
-        allowServiceListing: {
-          type: 'boolean',
-          description: 'Whether service listings are allowed',
-        },
-        maxProducts: {
-          type: 'number',
-          description: 'Maximum products allowed (-1 for unlimited)',
-        },
-        maxServices: {
-          type: 'number',
-          description: 'Maximum services allowed (-1 for unlimited)',
-        },
-        maxGiftCardTemplates: {
-          type: 'number',
-          description: 'Maximum gift card templates allowed (-1 for unlimited)',
-        },
-        maxCouponTemplates: {
-          type: 'number',
-          description: 'Maximum coupon templates allowed (-1 for unlimited)',
-        },
-        maxLoyaltyPrograms: {
-          type: 'number',
-          description: 'Maximum loyalty programs allowed (-1 for unlimited)',
-        },
-        maxImagesPerListing: {
-          type: 'number',
-          description: 'Maximum images allowed per listing',
-        },
-        featuredListingAllowance: {
-          type: 'number',
-          description: 'Number of active featured listing slots',
-        },
-      },
-      featureFlags: {
-        priorityInSearch: {
-          type: 'boolean',
-          description: 'Priority placement in search results',
-        },
-        advancedAnalytics: {
-          type: 'boolean',
-          description: 'Access to advanced analytics CRM',
-        },
-        dedicatedSupport: {
-          type: 'boolean',
-          description: 'Access to dedicated account support',
-        },
-        allowCustomBranding: {
-          type: 'boolean',
-          description: 'Custom branding and storefront styling',
-        },
-        allowGroupCreation: {
-          type: 'boolean',
-          description: 'Group creation and circle automations',
-        },
-      },
-    };
+    return CAPABILITY_SCHEMA;
   }
 
   @Get()
