@@ -28,6 +28,36 @@ export class AccessPassQuotasDto implements CapabilityQuotas {
   @IsBoolean()
   allowServiceListing: boolean;
 
+  @ApiProperty({ example: true })
+  @IsBoolean()
+  @IsOptional()
+  allowCouponCreation: boolean;
+
+  @ApiProperty({ example: false })
+  @IsBoolean()
+  @IsOptional()
+  allowVoucherCreation: boolean;
+
+  @ApiProperty({ example: true })
+  @IsBoolean()
+  @IsOptional()
+  allowGiftCardCreation: boolean;
+
+  @ApiProperty({ example: false })
+  @IsBoolean()
+  @IsOptional()
+  allowLoyaltyPrograms: boolean;
+
+  @ApiProperty({ example: true })
+  @IsBoolean()
+  @IsOptional()
+  allowPromotionalProductImports: boolean;
+
+  @ApiProperty({ example: true })
+  @IsBoolean()
+  @IsOptional()
+  allowPromotionalServiceImports: boolean;
+
   @ApiProperty({ example: -1, description: '-1 = unlimited' })
   @IsNumber()
   @Min(-1)
@@ -41,17 +71,35 @@ export class AccessPassQuotasDto implements CapabilityQuotas {
   @ApiProperty({ example: 1, description: '-1 = unlimited' })
   @IsNumber()
   @Min(-1)
-  maxGiftCardTemplates: number;
+  maxCouponTemplates: number;
 
   @ApiProperty({ example: 1, description: '-1 = unlimited' })
   @IsNumber()
   @Min(-1)
-  maxCouponTemplates: number;
+  @IsOptional()
+  maxVoucherTemplates: number;
+
+  @ApiProperty({ example: 1, description: '-1 = unlimited' })
+  @IsNumber()
+  @Min(-1)
+  maxGiftCardTemplates: number;
 
   @ApiProperty({ example: 0, description: '-1 = unlimited' })
   @IsNumber()
   @Min(-1)
   maxLoyaltyPrograms: number;
+
+  @ApiProperty({ example: 5, description: '-1 = unlimited' })
+  @IsNumber()
+  @Min(-1)
+  @IsOptional()
+  maxPromotionalProductImports: number;
+
+  @ApiProperty({ example: 5, description: '-1 = unlimited' })
+  @IsNumber()
+  @Min(-1)
+  @IsOptional()
+  maxPromotionalServiceImports: number;
 
   @ApiProperty({ example: 3, description: '-1 = unlimited' })
   @IsNumber()

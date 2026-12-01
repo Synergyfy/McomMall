@@ -7,6 +7,10 @@ import { useRouter } from 'next/navigation';
 import { toast } from "sonner";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { useGetGiftCardTemplates, useDeleteGiftCardTemplate } from '@/service/gift-card/hook';
+import { useCapability } from '@/components/capability/CapabilityProvider';
+import { UsageMeter } from '@/components/capability/UsageMeter';
+import { CapabilityLockedNotice } from '@/components/capability/CapabilityLockedNotice';
+import { QuotaLockedBadge } from '@/components/capability/QuotaLockedBadge';
 
 const DashboardGiftCard = dynamic(() => import('@/app/dashboard/component/DashboardMarketingCards').then(mod => mod.DashboardGiftCard), {
   loading: () => <div className="aspect-[1.58/1] w-full bg-gray-100 animate-pulse rounded-[2rem]" />,
@@ -15,6 +19,7 @@ const DashboardGiftCard = dynamic(() => import('@/app/dashboard/component/Dashbo
 
 const GiftCardTemplatesPage = () => {
   const router = useRouter();
+  const capability = useCapability('giftCards');
   const { data: templates, isPending, isError } = useGetGiftCardTemplates();
   const { mutate: deleteTemplate } = useDeleteGiftCardTemplate();
 
@@ -51,6 +56,14 @@ const GiftCardTemplatesPage = () => {
     );
   }
 
+  if (!capability.allowed) {
+    return (
+      <div className="container mx-auto px-4 py-8">
+        <CapabilityLockedNotice resource="giftCards" />
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-screen bg-slate-50 font-sans text-slate-900">
       <main className="container mx-auto px-4 py-8">
@@ -60,8 +73,15 @@ const GiftCardTemplatesPage = () => {
             <p className="text-slate-500 font-bold text-sm mt-2 uppercase tracking-widest">
               Home &gt; Dashboard &gt; Gift Cards &gt; Templates
             </p>
+            <div className="mt-3">
+              <UsageMeter resource="giftCards" />
+            </div>
           </div>
-          <Button onClick={() => router.push('/dashboard/gift-card/templates/new')}>
+          <Button
+            onClick={() => router.push('/dashboard/gift-card/templates/new')}
+            disabled={!capability.canCreate}
+            className="disabled:cursor-not-allowed disabled:opacity-50"
+          >
             <PlusCircle className="mr-2 h-4 w-4" /> New template
           </Button>
         </header>
@@ -69,12 +89,25 @@ const GiftCardTemplatesPage = () => {
         {templates && templates.length > 0 ? (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8 md:gap-12">
             {templates.map((template) => (
-              <DashboardGiftCard
+              <div
                 key={template.id}
-                template={template}
-                onEdit={(id) => router.push(`/dashboard/gift-card/templates/edit/${id}`)}
-                onDelete={handleDelete}
-              />
+                className={
+                  template.quotaLocked
+                    ? 'relative opacity-50 grayscale'
+                    : 'relative'
+                }
+              >
+                {template.quotaLocked ? (
+                  <div className="absolute right-3 top-3 z-10">
+                    <QuotaLockedBadge />
+                  </div>
+                ) : null}
+                <DashboardGiftCard
+                  template={template}
+                  onEdit={(id) => router.push(`/dashboard/gift-card/templates/edit/${id}`)}
+                  onDelete={handleDelete}
+                />
+              </div>
             ))}
           </div>
         ) : (

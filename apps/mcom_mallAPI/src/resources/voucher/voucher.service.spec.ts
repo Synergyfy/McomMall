@@ -1,3 +1,9 @@
+// @nestjs/schedule v12 ships ESM-only; stub the decorator surface for Jest.
+jest.mock('@nestjs/schedule', () => ({
+  Cron: () => () => undefined,
+  CronExpression: { EVERY_MINUTE: '* * * * *', EVERY_HOUR: '0 * * * *' },
+}));
+
 import { BadRequestException } from '@nestjs/common';
 import { VoucherService } from './voucher.service';
 import { UserRole } from '../../common/role.enum';
@@ -19,6 +25,9 @@ describe('VoucherService.createVoucherProduct', () => {
       }),
     };
     (service as any).voucherProductRepository = repository;
+    (service as any).capabilityService = {
+      checkPermission: jest.fn().mockResolvedValue(undefined),
+    };
     return { service, repository };
   };
 

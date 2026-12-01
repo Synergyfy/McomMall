@@ -34,6 +34,39 @@ function config(overrides: Record<string, any> = {}) {
   };
 }
 
+function usageFor(quotas: any, key: string) {
+  const map: Record<string, [string, string]> = {
+    products: ['allowProductListing', 'maxProducts'],
+    services: ['allowServiceListing', 'maxServices'],
+    coupons: ['allowCouponCreation', 'maxCouponTemplates'],
+    vouchers: ['allowVoucherCreation', 'maxVoucherTemplates'],
+    giftCards: ['allowGiftCardCreation', 'maxGiftCardTemplates'],
+    loyaltyPrograms: ['allowLoyaltyPrograms', 'maxLoyaltyPrograms'],
+    promotionalProductImports: [
+      'allowPromotionalProductImports',
+      'maxPromotionalProductImports',
+    ],
+    promotionalServiceImports: [
+      'allowPromotionalServiceImports',
+      'maxPromotionalServiceImports',
+    ],
+    featuredListings: ['', 'featuredListingAllowance'],
+  };
+  const [allowKey, limitKey] = map[key] ?? ['', 'maxProducts'];
+  const allowed = allowKey ? Boolean(quotas[allowKey]) : true;
+  const limit = Number(quotas[limitKey] ?? 0);
+  return {
+    allowed,
+    used: 0,
+    locked: 0,
+    total: 0,
+    limit,
+    remaining: limit === -1 ? -1 : limit,
+    unlimited: limit === -1,
+    canCreate: allowed && (limit === -1 || limit > 0),
+  };
+}
+
 describe('CapabilityService plan enforcement', () => {
   let service: CapabilityService;
   let membershipService: { findActiveWithTier: jest.Mock };
@@ -47,9 +80,13 @@ describe('CapabilityService plan enforcement', () => {
   };
   let plansService: { resolveActivePrice: jest.Mock; findAll: jest.Mock };
   let giftCardService: { countTemplatesForOwner: jest.Mock };
-  let couponService: { countForUser: jest.Mock };
   let offerService: { countForUser: jest.Mock };
   let accessPassEntitlementService: { getEffectivePass: jest.Mock };
+  let quotaLockService: {
+    getResourceUsage: jest.Mock;
+    getUsage: jest.Mock;
+    recomputeForUser: jest.Mock;
+  };
   let planConfig: any;
 
   beforeEach(() => {
@@ -78,10 +115,37 @@ describe('CapabilityService plan enforcement', () => {
     giftCardService = {
       countTemplatesForOwner: jest.fn().mockResolvedValue(0),
     };
-    couponService = { countForUser: jest.fn().mockResolvedValue(0) };
     offerService = { countForUser: jest.fn().mockResolvedValue(0) };
     accessPassEntitlementService = {
       getEffectivePass: jest.fn().mockResolvedValue(null),
+    };
+    const buildUsage = (cfg: any) => ({
+      products: usageFor(cfg.quotas, 'products'),
+      services: usageFor(cfg.quotas, 'services'),
+      coupons: usageFor(cfg.quotas, 'coupons'),
+      vouchers: usageFor(cfg.quotas, 'vouchers'),
+      giftCards: usageFor(cfg.quotas, 'giftCards'),
+      loyaltyPrograms: usageFor(cfg.quotas, 'loyaltyPrograms'),
+      promotionalProductImports: usageFor(
+        cfg.quotas,
+        'promotionalProductImports',
+      ),
+      promotionalServiceImports: usageFor(
+        cfg.quotas,
+        'promotionalServiceImports',
+      ),
+      featuredListings: usageFor(cfg.quotas, 'featuredListings'),
+      imagesPerListing: {
+        limit: cfg.quotas.maxImagesPerListing,
+        unlimited: cfg.quotas.maxImagesPerListing === -1,
+      },
+    });
+    quotaLockService = {
+      getResourceUsage: jest.fn(async (_userId, cfg, key) =>
+        usageFor(cfg.quotas, key),
+      ),
+      getUsage: jest.fn(async (_userId, cfg) => buildUsage(cfg)),
+      recomputeForUser: jest.fn(async (_userId, cfg) => buildUsage(cfg)),
     };
 
     service = new CapabilityService(
@@ -89,10 +153,10 @@ describe('CapabilityService plan enforcement', () => {
       productService as any,
       servicesService as any,
       giftCardService as any,
-      couponService as any,
       offerService as any,
       plansService as any,
       accessPassEntitlementService as any,
+      quotaLockService as any,
     );
   });
 

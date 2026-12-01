@@ -27,11 +27,20 @@ export interface PlanPrice {
 export interface PlanQuota {
   allowProductListing: boolean;
   allowServiceListing: boolean;
+  allowCouponCreation: boolean;
+  allowVoucherCreation: boolean;
+  allowGiftCardCreation: boolean;
+  allowLoyaltyPrograms: boolean;
+  allowPromotionalProductImports: boolean;
+  allowPromotionalServiceImports: boolean;
   maxProducts: number;
   maxServices: number;
   maxGiftCardTemplates: number;
   maxCouponTemplates: number;
+  maxVoucherTemplates: number;
   maxLoyaltyPrograms: number;
+  maxPromotionalProductImports: number;
+  maxPromotionalServiceImports: number;
   maxImagesPerListing: number;
   featuredListingAllowance: number;
 }

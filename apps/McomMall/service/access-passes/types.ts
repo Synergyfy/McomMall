@@ -1,11 +1,20 @@
 export interface AccessPassQuotas {
   allowProductListing: boolean;
   allowServiceListing: boolean;
+  allowCouponCreation: boolean;
+  allowVoucherCreation: boolean;
+  allowGiftCardCreation: boolean;
+  allowLoyaltyPrograms: boolean;
+  allowPromotionalProductImports: boolean;
+  allowPromotionalServiceImports: boolean;
   maxProducts: number;
   maxServices: number;
   maxGiftCardTemplates: number;
   maxCouponTemplates: number;
+  maxVoucherTemplates: number;
   maxLoyaltyPrograms: number;
+  maxPromotionalProductImports: number;
+  maxPromotionalServiceImports: number;
   maxImagesPerListing: number;
   featuredListingAllowance: number;
 }
@@ -192,6 +201,27 @@ export function getPlanHighlights(plan: AccessPassPlan) {
       `${formatQuotaValue(quotas.maxCouponTemplates)} coupon template${quotas.maxCouponTemplates === 1 ? '' : 's'}`,
     );
   }
+  if (quotas.maxVoucherTemplates > 0 || quotas.maxVoucherTemplates === -1) {
+    highlights.push(
+      `${formatQuotaValue(quotas.maxVoucherTemplates)} voucher template${quotas.maxVoucherTemplates === 1 ? '' : 's'}`,
+    );
+  }
+  if (
+    quotas.maxPromotionalProductImports > 0 ||
+    quotas.maxPromotionalProductImports === -1
+  ) {
+    highlights.push(
+      `${formatQuotaValue(quotas.maxPromotionalProductImports)} promotional product import${quotas.maxPromotionalProductImports === 1 ? '' : 's'}`,
+    );
+  }
+  if (
+    quotas.maxPromotionalServiceImports > 0 ||
+    quotas.maxPromotionalServiceImports === -1
+  ) {
+    highlights.push(
+      `${formatQuotaValue(quotas.maxPromotionalServiceImports)} promotional service import${quotas.maxPromotionalServiceImports === 1 ? '' : 's'}`,
+    );
+  }
   if (flags.advancedAnalytics) highlights.push('Advanced analytics');
   if (flags.priorityInSearch) highlights.push('Priority in search');
   if (flags.allowCustomBranding) highlights.push('Custom branding');
@@ -222,15 +252,39 @@ export function getPassQuotaRows(pass: AccessPassView) {
     },
     {
       label: 'Gift card templates',
-      value: formatQuotaValue(quotas.maxGiftCardTemplates),
+      value: quotas.allowGiftCardCreation
+        ? formatQuotaValue(quotas.maxGiftCardTemplates)
+        : 'Not included',
     },
     {
-      label: 'Coupon templates',
-      value: formatQuotaValue(quotas.maxCouponTemplates),
+      label: 'Coupons',
+      value: quotas.allowCouponCreation
+        ? formatQuotaValue(quotas.maxCouponTemplates)
+        : 'Not included',
+    },
+    {
+      label: 'Vouchers',
+      value: quotas.allowVoucherCreation
+        ? formatQuotaValue(quotas.maxVoucherTemplates)
+        : 'Not included',
     },
     {
       label: 'Loyalty programs',
-      value: formatQuotaValue(quotas.maxLoyaltyPrograms),
+      value: quotas.allowLoyaltyPrograms
+        ? formatQuotaValue(quotas.maxLoyaltyPrograms)
+        : 'Not included',
+    },
+    {
+      label: 'Promotional product imports',
+      value: quotas.allowPromotionalProductImports
+        ? formatQuotaValue(quotas.maxPromotionalProductImports)
+        : 'Not included',
+    },
+    {
+      label: 'Promotional service imports',
+      value: quotas.allowPromotionalServiceImports
+        ? formatQuotaValue(quotas.maxPromotionalServiceImports)
+        : 'Not included',
     },
     {
       label: 'Featured listings',

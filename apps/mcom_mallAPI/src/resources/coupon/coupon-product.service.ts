@@ -12,6 +12,7 @@ import { PageMetaDto } from '../../common/dto/page-meta.dto';
 import { Business } from '../listings/entities/listing.entity';
 import { BusinessStatus } from '../listings/listing.enum';
 import { CapabilityService, ActionType } from '../capability/capability.service';
+import { QuotaLockService } from '../capability/quota-lock.service';
 import { CreateCouponProductDto } from './dto/create-coupon-product.dto';
 import { UpdateCouponProductDto } from './dto/update-coupon-product.dto';
 import { User } from '../users/entities/user.entity';
@@ -31,6 +32,7 @@ export class CouponProductService {
     private readonly businessRepository: Repository<Business>,
     @Inject(forwardRef(() => CapabilityService))
     private readonly capabilityService: CapabilityService,
+    private readonly quotaLockService: QuotaLockService,
   ) {}
 
   async findCouponProductsByBusiness(businessId: string): Promise<CouponProduct[]> {
@@ -86,7 +88,14 @@ export class CouponProductService {
   }
 
   async findAll(user: User) {
-    return this.couponProductRepository.find({ where: { user: { id: user.id } } });
+    const products = await this.couponProductRepository.find({
+      where: { user: { id: user.id } },
+    });
+    return this.quotaLockService.annotateRows(
+      user.id,
+      ['coupon_product'],
+      products,
+    );
   }
 
   async findOne(id: string, user: User) {
@@ -113,7 +122,9 @@ export class CouponProductService {
     if (!couponProduct) {
       return null;
     }
-    return this.couponProductRepository.softRemove(couponProduct);
+    const removed = await this.couponProductRepository.softRemove(couponProduct);
+    await this.capabilityService.recomputeQuotaLocks(user.id);
+    return removed;
   }
 
   async countForUser(userId: string): Promise<number> {
@@ -144,6 +155,13 @@ export class CouponProductService {
     if (!ownerIsLive || !hasLiveBusiness) {
       throw new NotFoundException(`Coupon product with ID "${id}" not found.`);
     }
+    const locked = await this.quotaLockService.getLockedIdSetForUser(
+      product.user.id,
+      ['coupon_product'],
+    );
+    if (locked.has(product.id)) {
+      throw new NotFoundException(`Coupon product with ID "${id}" not found.`);
+    }
     return product;
   }
 
@@ -170,6 +188,12 @@ export class CouponProductService {
         )`,
         { couponOwnerStatus: BusinessStatus.PUBLISHED },
       );
+
+    this.quotaLockService.applyLockExclusion(
+      queryBuilder,
+      'couponProduct',
+      'coupon_product',
+    );
 
     if (search) {
       queryBuilder.andWhere(

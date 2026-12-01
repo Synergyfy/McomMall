@@ -4,9 +4,11 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, In, Repository } from 'typeorm';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Plan } from '../entities/plan.entity';
 import { PlanTierLevel } from '../entities/plan-tier-level.entity';
 import { PlanVariant } from '../entities/plan-variant.entity';
@@ -15,6 +17,8 @@ import { PlanTier } from '../enums/plan-tier.enum';
 import { CreatePlanDto } from '../dto/create-plan.dto';
 import { CreatePlanPriceDto } from '../dto/create-plan-price.dto';
 import { UpdatePlanDto, UpdatePlanVariantDto } from '../dto/update-plan.dto';
+import { normalizeCapabilityConfiguration } from '../../../common/capability/capability-defaults';
+import { CAPABILITY_PLAN_VARIANT_CHANGED } from '../../../common/capability/capability.events';
 
 const REQUIRED_TIERS: PlanTier[] = [
   PlanTier.STANDARD,
@@ -58,6 +62,8 @@ export class PlansService {
     @InjectRepository(PlanVariant)
     private readonly variantRepository: Repository<PlanVariant>,
     private readonly dataSource: DataSource,
+    @Optional()
+    private readonly eventEmitter?: EventEmitter2,
   ) {}
 
   /**
@@ -144,11 +150,9 @@ export class PlansService {
             isActive: true,
             features: variantDto.features ?? [],
             externalPlanId: variantDto.externalPlanId ?? null,
-            configuration: {
-              quotas: { ...variantDto.configuration.quotas },
-              featureFlags: { ...variantDto.configuration.featureFlags },
-              disabledNavIds: variantDto.configuration.disabledNavIds ?? [],
-            },
+            configuration: normalizeCapabilityConfiguration(
+              variantDto.configuration,
+            ),
           }),
         );
         await queryRunner.manager.save(
@@ -304,11 +308,9 @@ export class PlansService {
       variant.features = dto.features;
     }
     if (dto.configuration !== undefined) {
-      variant.configuration = {
-        quotas: { ...dto.configuration.quotas },
-        featureFlags: { ...dto.configuration.featureFlags },
-        disabledNavIds: dto.configuration.disabledNavIds ?? [],
-      };
+      variant.configuration = normalizeCapabilityConfiguration(
+        dto.configuration,
+      );
     }
     if (dto.isActive !== undefined) {
       variant.isActive = dto.isActive;
@@ -318,7 +320,13 @@ export class PlansService {
         ? dto.externalPlanId.trim()
         : null;
     }
-    return this.variantRepository.save(variant);
+    const saved = await this.variantRepository.save(variant);
+    if (dto.configuration !== undefined) {
+      this.eventEmitter?.emit(CAPABILITY_PLAN_VARIANT_CHANGED, {
+        variantId: variant.id,
+      });
+    }
+    return saved;
   }
 
   /**

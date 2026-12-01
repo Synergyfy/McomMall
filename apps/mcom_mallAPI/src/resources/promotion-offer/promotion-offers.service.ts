@@ -15,6 +15,11 @@ import {
 import { PromotionOfferBusiness } from './entities/promotion-offer-business.entity';
 import { BusinessPromotionOffer } from './entities/business-promotion-offer.entity';
 import { PublicPromotionOfferQueryDto } from './dto/promotion-offer-query.dto';
+import {
+  ActionType,
+  CapabilityService,
+} from '../capability/capability.service';
+import { QuotaLockService } from '../capability/quota-lock.service';
 
 /**
  * Public and business-facing promotion catalogue.
@@ -35,6 +40,8 @@ export class PromotionOffersService {
     @InjectRepository(Business)
     private readonly businessRepository: Repository<Business>,
     private readonly membershipService: MembershipService,
+    private readonly capabilityService: CapabilityService,
+    private readonly quotaLockService: QuotaLockService,
   ) {}
 
   private async getBusinessForUser(userId: string): Promise<Business> {
@@ -153,6 +160,17 @@ export class PromotionOffersService {
       .andWhere('offer.status = :status', { status: 'active' })
       .andWhere('(offer.startDate IS NULL OR offer.startDate <= NOW())')
       .andWhere('(offer.endDate IS NULL OR offer.endDate >= NOW())');
+
+    this.quotaLockService.applyLockExclusion(
+      qb,
+      'claim',
+      'promotional_product_import',
+    );
+    this.quotaLockService.applyLockExclusion(
+      qb,
+      'claim',
+      'promotional_service_import',
+    );
 
     if (businessId) {
       qb.andWhere('claim.businessId = :businessId', { businessId });
@@ -273,6 +291,15 @@ export class PromotionOffersService {
     ]);
 
     const importMap = new Map(imports.map((item) => [item.offerId, item]));
+    const [lockedProducts, lockedServices] = await Promise.all([
+      this.quotaLockService.getLockedIdSetForUser(userId, [
+        'promotional_product_import',
+      ]),
+      this.quotaLockService.getLockedIdSetForUser(userId, [
+        'promotional_service_import',
+      ]),
+    ]);
+    const lockedImportIds = new Set([...lockedProducts, ...lockedServices]);
 
     return {
       businessId: business.id,
@@ -282,6 +309,9 @@ export class PromotionOffersService {
         return {
           ...offer,
           imported: !!importRecord?.isActive,
+          quotaLocked: importRecord
+            ? importRecord.isActive && lockedImportIds.has(importRecord.id)
+            : false,
           importedAt: importRecord?.isActive
             ? importRecord.importedAt
             : null,
@@ -317,6 +347,18 @@ export class PromotionOffersService {
       where: { businessId: business.id, offerId },
     });
 
+    if (!record?.isActive) {
+      const action =
+        offer.offeringType === 'service'
+          ? ActionType.IMPORT_PROMOTIONAL_SERVICE
+          : offer.offeringType === 'product'
+            ? ActionType.IMPORT_PROMOTIONAL_PRODUCT
+            : null;
+      if (action) {
+        await this.capabilityService.checkPermission(userId, action);
+      }
+    }
+
     if (record) {
       record.isActive = true;
       record.removedAt = null;
@@ -332,7 +374,9 @@ export class PromotionOffersService {
       });
     }
 
-    return this.businessOfferRepository.save(record);
+    const saved = await this.businessOfferRepository.save(record);
+    await this.capabilityService.recomputeQuotaLocks(userId);
+    return saved;
   }
 
   async removeImport(userId: string, offerId: string) {
@@ -350,6 +394,7 @@ export class PromotionOffersService {
     record.isActive = false;
     record.removedAt = new Date();
     await this.businessOfferRepository.save(record);
+    await this.capabilityService.recomputeQuotaLocks(userId);
 
     return { message: 'Promotion removed from your storefront.' };
   }

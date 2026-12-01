@@ -15,6 +15,30 @@ export const CAPABILITY_QUOTA_SCHEMA = {
     type: 'boolean',
     description: 'Whether service listings are allowed',
   },
+  allowCouponCreation: {
+    type: 'boolean',
+    description: 'Whether coupon campaigns and coupon products can be created',
+  },
+  allowVoucherCreation: {
+    type: 'boolean',
+    description: 'Whether voucher products can be created',
+  },
+  allowGiftCardCreation: {
+    type: 'boolean',
+    description: 'Whether gift card templates can be created',
+  },
+  allowLoyaltyPrograms: {
+    type: 'boolean',
+    description: 'Whether loyalty programmes can be created',
+  },
+  allowPromotionalProductImports: {
+    type: 'boolean',
+    description: 'Whether promotional products can be imported',
+  },
+  allowPromotionalServiceImports: {
+    type: 'boolean',
+    description: 'Whether promotional services can be imported',
+  },
   maxProducts: {
     type: 'number',
     description: 'Maximum products allowed (-1 for unlimited)',
@@ -23,25 +47,37 @@ export const CAPABILITY_QUOTA_SCHEMA = {
     type: 'number',
     description: 'Maximum services allowed (-1 for unlimited)',
   },
+  maxCouponTemplates: {
+    type: 'number',
+    description: 'Maximum coupons allowed (-1 for unlimited)',
+  },
+  maxVoucherTemplates: {
+    type: 'number',
+    description: 'Maximum voucher products allowed (-1 for unlimited)',
+  },
   maxGiftCardTemplates: {
     type: 'number',
     description: 'Maximum gift card templates allowed (-1 for unlimited)',
-  },
-  maxCouponTemplates: {
-    type: 'number',
-    description: 'Maximum coupon templates allowed (-1 for unlimited)',
   },
   maxLoyaltyPrograms: {
     type: 'number',
     description: 'Maximum loyalty programs allowed (-1 for unlimited)',
   },
+  maxPromotionalProductImports: {
+    type: 'number',
+    description: 'Maximum imported promotional products allowed (-1 for unlimited)',
+  },
+  maxPromotionalServiceImports: {
+    type: 'number',
+    description: 'Maximum imported promotional services allowed (-1 for unlimited)',
+  },
   maxImagesPerListing: {
     type: 'number',
-    description: 'Maximum images allowed per listing',
+    description: 'Maximum images allowed per listing (-1 for unlimited)',
   },
   featuredListingAllowance: {
     type: 'number',
-    description: 'Number of active featured listing slots',
+    description: 'Number of active featured listing slots (-1 for unlimited)',
   },
 } as const;
 

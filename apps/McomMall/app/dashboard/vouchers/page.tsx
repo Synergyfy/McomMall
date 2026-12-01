@@ -35,11 +35,16 @@ import {
   useGetSoldVouchers
 } from '@/service/hooks/useVoucherService';
 import { VoucherProduct } from '@/service/vouchers/types';
+import { useCapability } from '@/components/capability/CapabilityProvider';
+import { UsageMeter } from '@/components/capability/UsageMeter';
+import { CapabilityLockedNotice } from '@/components/capability/CapabilityLockedNotice';
+import { QuotaLockedBadge } from '@/components/capability/QuotaLockedBadge';
 
 type TabType = 'active' | 'drafts' | 'expired' | 'redeemed' | 'scheduled';
 
 export default function VoucherDashboard() {
   const router = useRouter();
+  const capability = useCapability('vouchers');
   const [activeTab, setActiveTab] = useState<TabType>('active');
   const { voucherProducts, isLoading: isProductsLoading, mutate: refetchProducts } = useGetVoucherProducts();
   const { soldVouchers, isLoading: isSoldLoading } = useGetSoldVouchers();
@@ -101,16 +106,24 @@ export default function VoucherDashboard() {
 
   return (
     <div className="w-full min-h-screen bg-[#f8f9ff] text-[#0b1c30] p-4 md:p-10 space-y-8 max-w-7xl mx-auto pb-24">
+      {!capability.allowed ? (
+        <CapabilityLockedNotice resource="vouchers" />
+      ) : (
+      <>
       {/* Top Header */}
       <div className="flex justify-between items-center pb-4 border-b border-[#e2bfb0]/30">
         <div>
           <h1 className="text-3xl font-extrabold tracking-tight text-primary">Vouchers</h1>
           <p className="text-sm text-[#5f5e5e] font-medium mt-1">Create, distribute, and track your local merchant vouchers</p>
+          <div className="mt-3">
+            <UsageMeter resource="vouchers" />
+          </div>
         </div>
         <div className="flex items-center gap-4">
-          <button 
+          <button
             onClick={() => router.push('/dashboard/vouchers/new')}
-            className="hidden md:flex items-center gap-2 px-6 py-3 bg-primary-container text-white rounded-full font-bold text-xs shadow-md hover:scale-105 active:scale-95 transition-all"
+            disabled={!capability.canCreate}
+            className="hidden md:flex items-center gap-2 px-6 py-3 bg-primary-container text-white rounded-full font-bold text-xs shadow-md hover:scale-105 active:scale-95 transition-all disabled:cursor-not-allowed disabled:opacity-50"
           >
             <PlusCircle size={16} />
             Create Voucher
@@ -216,7 +229,7 @@ export default function VoucherDashboard() {
                 return (
                   <div 
                     key={p.id}
-                    className="bg-white border border-[#e2e8f0] rounded-2xl p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 hover:shadow-md hover:border-primary-container/20 group transition-all"
+                    className={`bg-white border border-[#e2e8f0] rounded-2xl p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 hover:shadow-md hover:border-primary-container/20 group transition-all ${p.quotaLocked ? 'opacity-50 grayscale' : ''}`}
                   >
                     <div className="flex items-center gap-4">
                       <div className={`w-14 h-14 rounded-2xl flex items-center justify-center shrink-0 border ${
@@ -229,6 +242,7 @@ export default function VoucherDashboard() {
                           <h3 className="font-extrabold text-[#0b1c30] text-sm group-hover:text-primary transition-colors">
                             {p.name}
                           </h3>
+                          {p.quotaLocked ? <QuotaLockedBadge /> : null}
                           <span
                             className={`text-[9px] font-black uppercase px-2 py-0.5 rounded-full tracking-wide ${
                               p.adminDisabled
@@ -332,6 +346,8 @@ export default function VoucherDashboard() {
           Create Voucher
         </span>
       </button>
+      </>
+      )}
     </div>
   );
 }

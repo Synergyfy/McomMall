@@ -58,6 +58,10 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { getProductMainImage } from '@/lib/utils';
+import { useCapability } from '@/components/capability/CapabilityProvider';
+import { UsageMeter } from '@/components/capability/UsageMeter';
+import { CapabilityLockedNotice } from '@/components/capability/CapabilityLockedNotice';
+import { QuotaLockedBadge } from '@/components/capability/QuotaLockedBadge';
 
 // --- HELPER COMPONENTS & TYPES ---
 type ProductStatus = 'All' | 'Online' | 'Draft' | 'Pending Review' | 'In stock';
@@ -92,6 +96,7 @@ const formatDate = (dateString: string) => {
 // --- MAIN DASHBOARD COMPONENT ---
 export default function StoreDashboard() {
   // --- STATE MANAGEMENT ---
+  const capability = useCapability('products');
   const { data: products = [], isLoading, isError, error } = useGetMyProducts();
   const [activeTab, setActiveTab] = React.useState<string>('All');
   const [searchTerm, setSearchTerm] = React.useState('');
@@ -329,9 +334,14 @@ export default function StoreDashboard() {
         <div className="max-w-7xl mx-auto">
           {/* Header Section */}
           <header className="flex flex-col sm:flex-row justify-between sm:items-center mb-6 gap-4">
-            <h1 className="text-3xl font-bold text-gray-800">
-              Store Dashboard
-            </h1>
+            <div>
+              <h1 className="text-3xl font-bold text-gray-800">
+                Store Dashboard
+              </h1>
+              <div className="mt-3">
+                <UsageMeter resource="products" />
+              </div>
+            </div>
             <div className="flex items-center text-sm text-gray-500">
               <span>Home</span>
               <ChevronRight className="h-4 w-4 mx-1" />
@@ -366,7 +376,8 @@ export default function StoreDashboard() {
                 ))}
               </div>
               <Button
-                className="mt-4 sm:mt-0 w-full sm:w-auto bg-red-600 hover:bg-red-700 text-white"
+                className="mt-4 sm:mt-0 w-full sm:w-auto bg-red-600 hover:bg-red-700 text-white disabled:opacity-50 disabled:cursor-not-allowed"
+                disabled={!capability.canCreate}
                 onClick={() =>
                   router.push('/dashboard/store/products/add-product')
                 }
@@ -513,7 +524,9 @@ export default function StoreDashboard() {
                         <TableRow
                           key={product.id}
                           className={`mobile-table-card md:table-row ${
-                            product.approvalStatus === 'pending' ||
+                            product.quotaLocked
+                              ? 'opacity-50 grayscale'
+                              : product.approvalStatus === 'pending' ||
                             product.approvalStatus === 'rejected' ||
                             product.productStatus === 'pending' ||
                             product.productStatus === 'Pending Review'
@@ -564,6 +577,11 @@ export default function StoreDashboard() {
                             >
                               {product.title}
                             </Link>
+                            {product.quotaLocked ? (
+                              <span className="ml-2 inline-flex align-middle">
+                                <QuotaLockedBadge />
+                              </span>
+                            ) : null}
                           </TableCell>
                           <TableCell
                             data-label="Status"

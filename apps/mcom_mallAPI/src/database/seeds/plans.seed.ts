@@ -8,11 +8,20 @@ import { CreatePlanDto } from '../../resources/plans/dto/create-plan.dto';
 interface QuotaOverrides {
   allowProductListing?: boolean;
   allowServiceListing?: boolean;
+  allowCouponCreation?: boolean;
+  allowVoucherCreation?: boolean;
+  allowGiftCardCreation?: boolean;
+  allowLoyaltyPrograms?: boolean;
+  allowPromotionalProductImports?: boolean;
+  allowPromotionalServiceImports?: boolean;
   maxProducts?: number;
   maxServices?: number;
-  maxGiftCardTemplates?: number;
   maxCouponTemplates?: number;
+  maxVoucherTemplates?: number;
+  maxGiftCardTemplates?: number;
   maxLoyaltyPrograms?: number;
+  maxPromotionalProductImports?: number;
+  maxPromotionalServiceImports?: number;
   maxImagesPerListing?: number;
   featuredListingAllowance?: number;
 }
@@ -29,18 +38,60 @@ function configuration(
   quotas: QuotaOverrides,
   featureFlags: FlagOverrides = {},
 ) {
+  const merged = {
+    allowProductListing: true,
+    allowServiceListing: true,
+    allowCouponCreation: true,
+    allowVoucherCreation: false,
+    allowGiftCardCreation: true,
+    allowLoyaltyPrograms: false,
+    allowPromotionalProductImports: false,
+    allowPromotionalServiceImports: false,
+    maxProducts: 10,
+    maxServices: 10,
+    maxCouponTemplates: 2,
+    maxVoucherTemplates: 0,
+    maxGiftCardTemplates: 1,
+    maxLoyaltyPrograms: 0,
+    maxPromotionalProductImports: 0,
+    maxPromotionalServiceImports: 0,
+    maxImagesPerListing: 3,
+    featuredListingAllowance: 0,
+    ...quotas,
+  };
+
+  // Keep the new toggles aligned with their limits for seed data unless the
+  // caller explicitly overrides the toggle.
+  const inferredToggle = (explicit: boolean | undefined, limit: number) =>
+    explicit ?? (limit === -1 || limit > 0);
+
   return {
     quotas: {
-      allowProductListing: true,
-      allowServiceListing: true,
-      maxProducts: 10,
-      maxServices: 10,
-      maxGiftCardTemplates: 1,
-      maxCouponTemplates: 2,
-      maxLoyaltyPrograms: 0,
-      maxImagesPerListing: 3,
-      featuredListingAllowance: 0,
-      ...quotas,
+      ...merged,
+      allowCouponCreation: inferredToggle(
+        quotas.allowCouponCreation,
+        merged.maxCouponTemplates,
+      ),
+      allowVoucherCreation: inferredToggle(
+        quotas.allowVoucherCreation,
+        merged.maxVoucherTemplates,
+      ),
+      allowGiftCardCreation: inferredToggle(
+        quotas.allowGiftCardCreation,
+        merged.maxGiftCardTemplates,
+      ),
+      allowLoyaltyPrograms: inferredToggle(
+        quotas.allowLoyaltyPrograms,
+        merged.maxLoyaltyPrograms,
+      ),
+      allowPromotionalProductImports: inferredToggle(
+        quotas.allowPromotionalProductImports,
+        merged.maxPromotionalProductImports,
+      ),
+      allowPromotionalServiceImports: inferredToggle(
+        quotas.allowPromotionalServiceImports,
+        merged.maxPromotionalServiceImports,
+      ),
     },
     featureFlags: {
       priorityInSearch: false,

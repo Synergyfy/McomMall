@@ -32,6 +32,7 @@ import AuthRedirect from '@/components/AuthRedirect';
 import { GeoProvider, useGeoContext } from '@/context/GeoContext';
 import GeographicDashboard from '@/components/dashboard/GeographicDashboard';
 import { CustomerPointsProvider } from '@/context/CustomerPointsContext';
+import { CapabilityProvider } from '@/components/capability/CapabilityProvider';
 import CustomerBottomNav from './component/customer/CustomerBottomNav';
 
 function ProximityHeaderBadge() {
@@ -123,7 +124,8 @@ export default function DashboardLayout({
 
   return (
     <GeoProvider>
-      <CustomerPointsProvider>
+      <CapabilityProvider>
+        <CustomerPointsProvider>
         <AuthRedirect />
         <section className="fixed inset-0 flex w-full h-full overflow-hidden bg-[#F6F6F6]">
         {/* --- DESKTOP SIDEBAR (Left) --- */}
@@ -263,6 +265,7 @@ export default function DashboardLayout({
         </main>
       </section>
       </CustomerPointsProvider>
+      </CapabilityProvider>
     </GeoProvider>
   );
 }

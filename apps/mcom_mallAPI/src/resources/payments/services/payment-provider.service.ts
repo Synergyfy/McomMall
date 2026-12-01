@@ -575,7 +575,11 @@ export class PaymentProviderService {
     if (!chargeId) {
       throw new Error(`No MCOM Pay charge found for PayPal order ${orderId}`);
     }
-    const result = await this.mcomPay.confirmCharge(chargeId, { orderId });
+    const result = await this.mcomPay.confirmCharge(
+      chargeId,
+      { orderId },
+      context?.mcomUserId,
+    );
     if (context?.mallUserId && result.charge.externalCustomerId) {
       if (String(result.charge.externalCustomerId) !== context.mallUserId) {
         throw new ServiceUnavailableException(

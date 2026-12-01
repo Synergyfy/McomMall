@@ -6,6 +6,7 @@ import {
   BadRequestException,
   ForbiddenException,
   Inject,
+  Optional,
   forwardRef,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -41,6 +42,13 @@ import { PlanExpiryService } from '../plans/services/plan-expiry.service';
 import { PlanTier } from '../plans/enums/plan-tier.enum';
 import { PlanVariant } from '../plans/entities/plan-variant.entity';
 import { SubscriptionAccessCache } from '../../common/guards/subscription-access.cache';
+import { EventEmitter2 } from '@nestjs/event-emitter';
+import { CAPABILITY_ENTITLEMENT_CHANGED } from '../../common/capability/capability.events';
+
+/** Postgres unique violation, including driver-wrapped errors. */
+function isUniqueViolation(err: any): boolean {
+  return err?.code === '23505' || err?.driverError?.code === '23505';
+}
 
 /** Where the access currently in force came from. */
 export type MembershipAccessSource = 'local' | 'central' | 'trial';
@@ -80,6 +88,8 @@ export class MembershipService {
     private readonly plansService: PlansService,
     private readonly planExpiryService: PlanExpiryService,
     private readonly dataSource: DataSource,
+    @Optional()
+    private readonly eventEmitter?: EventEmitter2,
   ) {}
 
   async findOne(user: User): Promise<any> {
@@ -298,6 +308,13 @@ export class MembershipService {
     SubscriptionAccessCache.clear(user.id);
     if (user.centralUserId) SubscriptionAccessCache.clear(user.centralUserId);
     if (centralUserId) SubscriptionAccessCache.clear(centralUserId);
+  }
+
+  private emitEntitlementChanged(userId: string, reason: string): void {
+    this.eventEmitter?.emit(CAPABILITY_ENTITLEMENT_CHANGED, {
+      userId,
+      reason,
+    });
   }
 
   /**
@@ -839,11 +856,23 @@ export class MembershipService {
     const membership = await this.dataSource.transaction(async (manager) => {
       const paymentRepo = manager.getRepository(MembershipPayment);
       const membershipRepo = manager.getRepository(Membership);
-      const userRepo = manager.getRepository(User);
 
-      // Idempotency check: if transactionId already processed, return existing membership
+      // The browser's verify-payment and the MCOM Pay webhook can complete the
+      // same charge concurrently, each with a different provider reference
+      // (PaymentIntent id vs charge id). Serialize them on the user row, then
+      // match on either key so one charge can only ever create one payment.
+      await manager.findOne(User, {
+        where: { id: user.id },
+        lock: { mode: 'pessimistic_write' },
+      });
+
+      // Idempotency check: if the transaction id or the MCOM charge was already
+      // processed, return the existing membership.
       const existingPayment = await paymentRepo.findOne({
-        where: { transactionId },
+        where: [
+          { transactionId },
+          ...(mcomChargeId ? [{ mcomChargeId }] : []),
+        ],
         relations: ['membership'],
       });
       if (existingPayment?.membership) {
@@ -964,10 +993,26 @@ export class MembershipService {
       }
 
       return savedMembership;
+    }).catch(async (err) => {
+      // A concurrent verification can still lose the insert race (for example a
+      // retry that began before the winning transaction committed). Treat the
+      // unique collision as a replay and return the membership the winner
+      // committed.
+      if (!isUniqueViolation(err)) throw err;
+      const replay = await this.paymentRepository.findOne({
+        where: [
+          { transactionId },
+          ...(mcomChargeId ? [{ mcomChargeId }] : []),
+        ],
+        relations: ['membership'],
+      });
+      if (!replay?.membership) throw err;
+      return replay.membership;
     });
 
     // A fresh purchase must be visible to the subscription guard immediately.
     this.clearAccessCache(user, centralUserId);
+    this.emitEntitlementChanged(user.id, 'membership_purchase');
     return membership;
   }
   // ... (omitting unchanged methods) ...
@@ -1045,6 +1090,7 @@ export class MembershipService {
     });
 
     this.clearAccessCache(user);
+    this.emitEntitlementChanged(user.id, 'trial_start');
     return membership;
   }
 
@@ -1094,6 +1140,7 @@ export class MembershipService {
     });
 
     this.clearAccessCache(user);
+    this.emitEntitlementChanged(user.id, 'admin_grant');
     return membership;
   }
 

@@ -33,6 +33,7 @@ import {
   applySellerNearOrder,
   hasLocationFilter,
 } from '../geography/location-filter.util';
+import { QuotaLockService } from '../capability/quota-lock.service';
 
 @Injectable()
 export class MarketplaceService {
@@ -47,8 +48,10 @@ export class MarketplaceService {
     { expiresAt: number; value: unknown }
   >();
 
-  constructor(private readonly dataSource: DataSource) {}
-
+  constructor(
+    private readonly dataSource: DataSource,
+    private readonly quotaLockService: QuotaLockService,
+  ) {}
   // --- PUBLIC AGGREGATION ---
 
   async getPublicView(location?: LocationFilterDto) {
@@ -90,6 +93,9 @@ export class MarketplaceService {
       relations: ['products', 'products.business', 'products.business.location'],
     });
 
+    const lockedProducts =
+      await this.quotaLockService.getAllLockedIdSet('product');
+
     // Filter products within sections: Must be published, public, in stock (if
     // managed), belong to an active business and match the location filter.
     sections = sections.map((section) => {
@@ -111,6 +117,7 @@ export class MarketplaceService {
           isPublic &&
           inStock &&
           businessActive &&
+          !lockedProducts.has(p.id) &&
           this.businessMatchesLocation(p.business, location)
         );
       });
@@ -311,6 +318,12 @@ export class MarketplaceService {
         { voucherOwnerStatus: BusinessStatus.PUBLISHED },
       );
 
+    this.quotaLockService.applyLockExclusion(
+      query,
+      'voucherProduct',
+      'voucher_product',
+    );
+
     applySellerLocationFilter(
       query,
       'voucherProduct',
@@ -346,6 +359,12 @@ export class MarketplaceService {
         )`,
         { giftOwnerStatus: BusinessStatus.PUBLISHED },
       );
+
+    this.quotaLockService.applyLockExclusion(
+      query,
+      'template',
+      'gift_card_template',
+    );
 
     applySellerLocationFilter(query, 'template', 'ownerId', location);
     applySellerNearOrder(query, 'template', 'ownerId', location);
@@ -403,6 +422,8 @@ export class MarketplaceService {
         businessStatus: BusinessStatus.PUBLISHED,
       });
 
+    this.quotaLockService.applyLockExclusion(query, 'service', 'service');
+
     applyBusinessLocationFilter(
       query,
       'business',
@@ -439,6 +460,8 @@ export class MarketplaceService {
         '(product.enableStockManagement = false OR product.stock > 0 OR (product.variations IS NOT NULL AND jsonb_path_exists(product.variations, :jsonPath)))',
         { jsonPath: '$[*] ? (@.stock > 0)' },
       );
+
+    this.quotaLockService.applyLockExclusion(query, 'product', 'product');
 
     applyBusinessLocationFilter(
       query,

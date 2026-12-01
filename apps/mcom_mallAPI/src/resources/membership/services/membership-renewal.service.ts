@@ -1,13 +1,15 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, LessThanOrEqual, Repository } from 'typeorm';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Membership } from '../entities/membership.entity';
 import { MembershipRenewal } from '../entities/membership-renewal.entity';
 import { McomWalletService } from '../../payments/services/mcom-wallet.service';
 import { PlanExpiryService } from '../../plans/services/plan-expiry.service';
 import { PlanTier } from '../../plans/enums/plan-tier.enum';
 import { PlanType } from '../dto/initiate-membership-payment.dto';
+import { CAPABILITY_ENTITLEMENT_CHANGED } from '../../../common/capability/capability.events';
 
 const DUNNING_DAYS = [1, 3, 7];
 const MAX_ATTEMPTS = 4;
@@ -31,6 +33,8 @@ export class MembershipRenewalService {
     private readonly renewalRepository: Repository<MembershipRenewal>,
     private readonly mcomWalletService: McomWalletService,
     private readonly planExpiryService: PlanExpiryService,
+    @Optional()
+    private readonly eventEmitter?: EventEmitter2,
   ) {}
 
   @Cron(CronExpression.EVERY_DAY_AT_2AM, { timeZone: 'UTC' })
@@ -176,6 +180,10 @@ export class MembershipRenewalService {
       this.logger.log(
         `Renewed membership ${membership.id} for ${periodKey} (wallet txn ${debit.transactionId})`,
       );
+      this.eventEmitter?.emit(CAPABILITY_ENTITLEMENT_CHANGED, {
+        userId: membership.user.id,
+        reason: 'membership_renewed',
+      });
     } catch (err: any) {
       await this.recordFailure(
         membership,
@@ -220,6 +228,10 @@ export class MembershipRenewalService {
     }
     membership.renewalAttempts = attempts;
     await this.membershipRepository.save(membership);
+    this.eventEmitter?.emit(CAPABILITY_ENTITLEMENT_CHANGED, {
+      userId: membership.user.id,
+      reason: terminated ? 'membership_expired' : 'membership_past_due',
+    });
 
     await this.renewalRepository.save(
       this.renewalRepository.create({

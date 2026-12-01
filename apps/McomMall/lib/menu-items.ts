@@ -23,6 +23,7 @@ import {
   BadgePercent,
   Ticket,
 } from 'lucide-react';
+import type { CapabilityResourceKey } from '@/service/system/types';
 
 export interface SubMenuItem {
   title: string;
@@ -34,6 +35,8 @@ export interface MenuItem {
   href: string;
   icon: LucideIcon;
   subMenu?: SubMenuItem[];
+  /** Fade this item when the plan does not include the resource. */
+  capability?: CapabilityResourceKey;
 }
 
 // Export the menu item arrays
@@ -83,11 +86,13 @@ export const productMenuItems: MenuItem[] = [
     title: 'Product',
     href: '/dashboard/store/products',
     icon: SquareDashedKanban,
+    capability: 'products',
   },
   {
     title: 'Add Product',
     href: '/dashboard/store/products/add-product',
     icon: Plus,
+    capability: 'products',
   },
   { title: 'Orders', href: '/dashboard/store/orders', icon: ShoppingBag },
 ];
@@ -97,11 +102,13 @@ export const serviceMenuItems: MenuItem[] = [
     title: 'Service',
     href: '/dashboard/services',
     icon: SquareDashedKanban,
+    capability: 'services',
   },
   {
     title: 'Add Service',
     href: '/dashboard/services/add-service',
     icon: Plus,
+    capability: 'services',
   },
   {
     title: 'Bookings',
@@ -189,6 +196,7 @@ export const pluginMenuItems: MenuItem[] = [
     title: 'Loyalty & Reward',
     href: '/dashboard/loyalty',
     icon: Coins,
+    capability: 'loyaltyPrograms',
     subMenu: [
       { title: 'Overview', href: '/dashboard/loyalty' },
       { title: 'Earning Rules', href: '/dashboard/loyalty/earning' },
@@ -202,6 +210,7 @@ export const pluginMenuItems: MenuItem[] = [
     title: 'Gift Card',
     href: '/dashboard/gift-card',
     icon: Settings,
+    capability: 'giftCards',
     subMenu: [
       // { title: 'Dashboard', href: '/dashboard/gift-card' },
       { title: 'Analytics', href: '/dashboard/gift-card/analytics' },
@@ -217,6 +226,7 @@ export const pluginMenuItems: MenuItem[] = [
     title: 'Voucher',
     href: '/dashboard/vouchers',
     icon: Settings,
+    capability: 'vouchers',
     subMenu: [
       { title: 'Dashboard', href: '/dashboard/vouchers' },
       { title: 'Create Voucher', href: '/dashboard/vouchers/new' },
@@ -228,6 +238,7 @@ export const pluginMenuItems: MenuItem[] = [
     title: 'Coupons',
     href: '/dashboard/coupons',
     icon: Settings,
+    capability: 'coupons',
     subMenu: [
       { title: 'Dashboard', href: '/dashboard/coupons' },
       { title: 'Create Campaign', href: '/dashboard/coupons/new' },

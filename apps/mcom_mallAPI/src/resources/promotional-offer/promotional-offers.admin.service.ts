@@ -92,8 +92,11 @@ export class PromotionalOffersAdminService {
     if (idValue) {
       const row = await repository
         .createQueryBuilder('taxonomy')
-        .where('taxonomy.centralId = :id OR taxonomy.id = :id', { id: idValue })
-        .andWhere('taxonomy."centralId" IS NOT NULL')
+        // `id` is a UUID column, so cast it before comparing with the string
+        // ID sent by the admin UI (which may also be a Central Hub ID).
+        .where('taxonomy.centralId = :id OR taxonomy.id::text = :id', {
+          id: idValue,
+        })
         .getOne();
       if (!row && strictId) {
         throw new BadRequestException(

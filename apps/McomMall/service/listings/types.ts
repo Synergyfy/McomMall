@@ -411,6 +411,7 @@ export interface Product {
   business?: InHouseBusiness;
   isFeatured?: boolean;
   isPromotionEligible?: boolean;
+  quotaLocked?: boolean;
 }
 
 export type CampaignType = string;

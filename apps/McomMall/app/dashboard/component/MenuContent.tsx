@@ -4,9 +4,10 @@ import { useState, useEffect } from 'react';
 import Link from 'next/navigation';
 import { useSelector } from 'react-redux';
 import { useRouter, usePathname } from 'next/navigation';
-import { Plus, Minus, ChevronDown, LogOut } from 'lucide-react';
+import { Plus, Minus, ChevronDown, LogOut, Lock } from 'lucide-react';
 import { RootState } from '@/service/store/store';
 import { useLogout } from '@/service/auth/hook';
+import { useCapabilityContext } from '@/components/capability/CapabilityProvider';
 import {
   mainMenuItems,
   listingMenuItems,
@@ -28,6 +29,7 @@ export const MenuContent = ({ onLinkClick, isCollapsed }: MenuContentProps) => {
   const router = useRouter();
   const pathname = usePathname();
   const logout = useLogout();
+  const capabilityContext = useCapabilityContext();
   const customerHiddenRoutes = new Set([
     '/dashboard/messages',
   ]);
@@ -68,6 +70,10 @@ export const MenuContent = ({ onLinkClick, isCollapsed }: MenuContentProps) => {
         const hasSubItems = item.subMenu && item.subMenu.length > 0;
         const isOpen = openSubMenus[item.title];
         const isActive = pathname === item.href;
+        const resourceUsage = item.capability
+          ? capabilityContext.data?.resources?.[item.capability]
+          : undefined;
+        const isLocked = resourceUsage?.allowed === false;
 
         if (item.title === 'Logout') {
           return (
@@ -87,11 +93,13 @@ export const MenuContent = ({ onLinkClick, isCollapsed }: MenuContentProps) => {
             {hasSubItems ? (
               <button
                 onClick={() => toggleSubMenu(item.title)}
-                className={`flex items-center justify-between w-full px-3 py-2 text-sm font-medium rounded-lg transition-colors hover:bg-gray-200 text-gray-700 ${isCollapsed ? 'justify-center' : ''}`}
+                title={isLocked ? 'Not included in your current plan' : undefined}
+                className={`flex items-center justify-between w-full px-3 py-2 text-sm font-medium rounded-lg transition-colors hover:bg-gray-200 text-gray-700 ${isLocked ? 'opacity-50' : ''} ${isCollapsed ? 'justify-center' : ''}`}
               >
                 <div className="flex items-center">
                   <Icon className="w-5 h-5 shrink-0" />
                   {!isCollapsed && <span className="ml-3 font-semibold">{item.title}</span>}
+                  {!isCollapsed && isLocked && <Lock className="ml-2 h-3.5 w-3.5 text-amber-600" />}
                 </div>
                 {!isCollapsed && (
                   <ChevronDown
@@ -102,15 +110,17 @@ export const MenuContent = ({ onLinkClick, isCollapsed }: MenuContentProps) => {
             ) : (
               <a
                 href={item.href || '#'}
+                title={isLocked ? 'Not included in your current plan' : undefined}
                 onClick={(e) => {
                   e.preventDefault();
                   router.push(item.href);
                   if (onLinkClick) onLinkClick();
                 }}
-                className={`flex items-center px-3 py-2 text-sm font-medium rounded-lg transition-all duration-200 ${isActive ? 'bg-orange-500 text-white shadow-md' : 'text-gray-700 hover:bg-gray-200'} ${isCollapsed ? 'justify-center' : ''}`}
+                className={`flex items-center px-3 py-2 text-sm font-medium rounded-lg transition-all duration-200 ${isActive ? 'bg-orange-500 text-white shadow-md' : 'text-gray-700 hover:bg-gray-200'} ${isLocked ? 'opacity-50' : ''} ${isCollapsed ? 'justify-center' : ''}`}
               >
                 <Icon className={`w-5 h-5 shrink-0 ${isActive ? 'text-white' : 'text-gray-500'}`} />
                 {!isCollapsed && <span className="ml-3 font-semibold">{item.title}</span>}
+                {!isCollapsed && isLocked && <Lock className="ml-2 h-3.5 w-3.5 text-amber-600" />}
               </a>
             )}
             {!isCollapsed && hasSubItems && isOpen && (

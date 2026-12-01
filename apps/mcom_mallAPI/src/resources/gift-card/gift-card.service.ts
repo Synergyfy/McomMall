@@ -53,6 +53,7 @@ import {
   CapabilityService,
   ActionType,
 } from '../capability/capability.service';
+import { QuotaLockService } from '../capability/quota-lock.service';
 import { PaymentProviderService } from '../payments/services/payment-provider.service';
 import { PaymentOrchestratorService } from '../payments/services/payment-orchestrator.service';
 import { CentralIntegrationService } from '../payments/services/central-integration.service';
@@ -135,6 +136,7 @@ export class GiftCardService {
     private readonly digitalValueService: DigitalValueService,
     @Inject(forwardRef(() => CapabilityService))
     private readonly capabilityService: CapabilityService,
+    private readonly quotaLockService: QuotaLockService,
     @Optional()
     private readonly eventEmitter?: EventEmitter2,
     @Optional()
@@ -1201,8 +1203,10 @@ export class GiftCardService {
         adminDisabled: false,
       },
     });
-
-    return templates;
+    const locked = await this.quotaLockService.getLockedIdSetForUser(ownerId, [
+      'gift_card_template',
+    ]);
+    return templates.filter((template) => !locked.has(template.id));
   }
 
   async purchaseGiftCard(
@@ -1224,6 +1228,16 @@ export class GiftCardService {
       },
     });
     if (!template) {
+      throw new NotFoundException(
+        'Gift card template not found or is inactive.',
+      );
+    }
+
+    const lockedTemplates = await this.quotaLockService.getLockedIdSetForUser(
+      ownerId,
+      ['gift_card_template'],
+    );
+    if (lockedTemplates.has(template.id)) {
       throw new NotFoundException(
         'Gift card template not found or is inactive.',
       );
@@ -1869,6 +1883,7 @@ export class GiftCardService {
   async deleteTemplate(templateId: string, ownerId: string): Promise<void> {
     const template = await this.findTemplateByIdForOwner(templateId, ownerId);
     await this.templateRepository.softRemove(template);
+    await this.capabilityService.recomputeQuotaLocks(ownerId);
   }
 
   async bulkCreateGiftCards(
@@ -2036,7 +2051,12 @@ export class GiftCardService {
   }
 
   async findAllTemplatesForOwner(ownerId: string): Promise<GiftCardTemplate[]> {
-    return this.templateRepository.find({ where: { ownerId } });
+    const templates = await this.templateRepository.find({ where: { ownerId } });
+    return this.quotaLockService.annotateRows(
+      ownerId,
+      ['gift_card_template'],
+      templates,
+    );
   }
 
   async findAssetsByTemplateId(
@@ -2439,6 +2459,12 @@ export class GiftCardService {
         )`,
         { templateOwnerStatus: BusinessStatus.PUBLISHED },
       );
+
+    this.quotaLockService.applyLockExclusion(
+      queryBuilder,
+      'template',
+      'gift_card_template',
+    );
 
     if (search) {
       queryBuilder.andWhere(

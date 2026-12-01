@@ -2,6 +2,8 @@ import { Injectable } from '@nestjs/common';
 import { AccessPassGrant } from '../entities/access-pass-grant.entity';
 import { AccessPassGrantsService } from './access-pass-grants.service';
 import { daysRemaining } from '../utils/access-pass-date.util';
+import { normalizeCapabilityConfiguration } from '../../../common/capability/capability-defaults';
+import { CapabilityConfig } from '../../capability/interfaces/capability-config.interface';
 
 export interface AccessPassView {
   id: string;
@@ -15,7 +17,7 @@ export interface AccessPassView {
   activationAfter: string | null;
   daysRemaining: number;
   features: string[];
-  configuration: Record<string, unknown>;
+  configuration: CapabilityConfig;
   disabledNavIds: string[];
   price: number;
   currency: string;
@@ -63,13 +65,10 @@ export class AccessPassEntitlementService {
   }
 
   toView(grant: AccessPassGrant): AccessPassView {
-    const configuration = (grant.configuration ?? {}) as Record<
-      string,
-      unknown
-    >;
-    const disabledNavIds = Array.isArray(configuration.disabledNavIds)
-      ? (configuration.disabledNavIds as string[])
-      : [];
+    const configuration = normalizeCapabilityConfiguration(
+      grant.configuration,
+    );
+    const disabledNavIds = configuration.disabledNavIds ?? [];
     const centralPackageId = grant.metadata?.centralPackageId
       ? String(grant.metadata.centralPackageId)
       : null;

@@ -26,6 +26,7 @@ import {
   serviceKnownFields,
 } from './schema';
 import { ProductStatusModal } from '../../store/products/components/wizard/lib/ProductStatusModal';
+import { RequireCapability } from '@/components/capability/RequireCapability';
 
 import { Step1BasicInfo } from './components/Step1BasicInfo';
 import { Step2Pricing } from './components/Step2Pricing';
@@ -771,6 +772,7 @@ function AddServicePageContent() {
 
 export default function AddServicePage() {
   return (
+    <RequireCapability resource="services" checkLimit>
     <Suspense
       fallback={
         <div className="min-h-screen bg-gray-50/50 flex items-center justify-center">
@@ -780,5 +782,6 @@ export default function AddServicePage() {
     >
       <AddServicePageContent />
     </Suspense>
+    </RequireCapability>
   );
 }

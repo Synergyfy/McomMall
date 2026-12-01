@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import api from '../api';
+import { CapabilityUsageResponse } from './types';
 
 export const useGetPublicGiftCardTemplates = (limit = 10) => {
   const fetcher = async () => {
@@ -44,14 +45,15 @@ export const useGetPublicVoucherProducts = (limit = 10) => {
 };
 
 export const useGetCapabilityUsage = () => {
-  const fetcher = async () => {
-    const response = await api.get('capability/usage');
+  const fetcher = async (): Promise<CapabilityUsageResponse> => {
+    const response = await api.get<CapabilityUsageResponse>('capability/usage');
     return response.data;
   };
 
   return useQuery({
     queryFn: fetcher,
     queryKey: ['GET_CAPABILITY_USAGE'],
+    staleTime: 30_000,
   });
 };
 

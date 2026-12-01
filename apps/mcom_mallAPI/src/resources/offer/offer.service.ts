@@ -36,6 +36,7 @@ import {
   ActionType,
   CapabilityService,
 } from '../capability/capability.service';
+import { QuotaLockService } from '../capability/quota-lock.service';
 @Injectable()
 export class OfferService {
   constructor(
@@ -55,6 +56,7 @@ export class OfferService {
     private readonly activitiesService: ActivitiesService,
     @Inject(forwardRef(() => CapabilityService))
     private readonly capabilityService: CapabilityService,
+    private readonly quotaLockService: QuotaLockService,
   ) {}
 
   async create(user: User, createOfferDto: CreateOfferDto): Promise<Offer> {
@@ -119,9 +121,13 @@ export class OfferService {
   }
 
   findAll(userId: string): Promise<Offer[]> {
-    return this.offerRepository.find({
-      where: { user: { id: userId } },
-    });
+    return this.offerRepository
+      .find({
+        where: { user: { id: userId } },
+      })
+      .then((offers) =>
+        this.quotaLockService.annotateRows(userId, ['loyalty_offer'], offers),
+      );
   }
 
   countForUser(userId: string): Promise<number> {
@@ -162,8 +168,13 @@ export class OfferService {
       order: { created_at: 'DESC' },
     });
 
+    const locked = await this.quotaLockService.getLockedIdSetForUser(ownerId, [
+      'loyalty_offer',
+    ]);
+
     return offers.filter(
       (offer) =>
+        !locked.has(offer.id) &&
         !offer.isTimeBonus &&
         (!offer.beginDate || new Date(offer.beginDate) <= now) &&
         (!offer.endDate || new Date(offer.endDate) >= now),
@@ -311,11 +322,16 @@ export class OfferService {
         (!offer.endDate || new Date(offer.endDate) >= now),
     );
 
+    const locked = await this.quotaLockService.getLockedIdSetForUser(ownerId, [
+      'loyalty_offer',
+    ]);
+    const visible = active.filter((offer) => !locked.has(offer.id));
+
     const enrollments = userId
       ? await this.timeBonusEnrollmentRepository.find({
           where: {
             userId,
-            offerId: In(active.map((offer) => offer.id)),
+            offerId: In(visible.map((offer) => offer.id)),
           },
         })
       : [];
@@ -325,7 +341,7 @@ export class OfferService {
 
     const isOwner = !!userId && ownerId === userId;
 
-    return active.map((offer) => {
+    return visible.map((offer) => {
       const enrollment = enrollmentByOffer.get(offer.id);
       return {
         id: offer.id,
@@ -434,6 +450,7 @@ export class OfferService {
       'offer',
       offer.name,
     );
+    await this.capabilityService.recomputeQuotaLocks(userId);
   }
 
   async applyOffer(

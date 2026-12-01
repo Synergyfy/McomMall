@@ -14,6 +14,7 @@ export interface Offer {
   name: string;
   description?: string;
   points: number;
+  quotaLocked?: boolean;
   beginDate?: string; // ISO
   endDate?: string; // ISO
   rewardCouponType:

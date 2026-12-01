@@ -16,11 +16,20 @@ import { PlanVariantFeature } from './plan-variant-feature.entity';
 export interface PlanVariantQuotas {
   allowProductListing: boolean;
   allowServiceListing: boolean;
+  allowCouponCreation: boolean;
+  allowVoucherCreation: boolean;
+  allowGiftCardCreation: boolean;
+  allowLoyaltyPrograms: boolean;
+  allowPromotionalProductImports: boolean;
+  allowPromotionalServiceImports: boolean;
   maxProducts: number;
   maxServices: number;
-  maxGiftCardTemplates: number;
   maxCouponTemplates: number;
+  maxVoucherTemplates: number;
+  maxGiftCardTemplates: number;
   maxLoyaltyPrograms: number;
+  maxPromotionalProductImports: number;
+  maxPromotionalServiceImports: number;
   maxImagesPerListing: number;
   featuredListingAllowance: number;
 }

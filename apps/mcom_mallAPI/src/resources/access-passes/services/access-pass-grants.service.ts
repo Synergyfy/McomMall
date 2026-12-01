@@ -4,6 +4,7 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import {
@@ -27,6 +28,8 @@ import { SubscriptionAccessCache } from '../../../common/guards/subscription-acc
 import { addDaysUtc, maxDate } from '../utils/access-pass-date.util';
 import { AccessPassEmailOutboxService } from './access-pass-email-outbox.service';
 import type { CentralGrantOutcome } from '../central/central-access-pass.types';
+import { EventEmitter2 } from '@nestjs/event-emitter';
+import { CAPABILITY_ENTITLEMENT_CHANGED } from '../../../common/capability/capability.events';
 
 const DAY_MS = 86_400_000;
 
@@ -97,6 +100,8 @@ export class AccessPassGrantsService {
     private readonly users: Repository<User>,
     private readonly dataSource: DataSource,
     private readonly emailOutbox: AccessPassEmailOutboxService,
+    @Optional()
+    private readonly eventEmitter?: EventEmitter2,
   ) {}
 
   /**
@@ -123,6 +128,7 @@ export class AccessPassGrantsService {
     }
 
     await this.clearAccessCaches(input.userId);
+    this.emitEntitlementChanged(input.userId, 'access_pass_granted');
     return result;
   }
 
@@ -513,6 +519,7 @@ export class AccessPassGrantsService {
     });
 
     await this.clearAccessCaches(result.userId);
+    this.emitEntitlementChanged(result.userId, 'access_pass_revoked');
     if (queueEmail) {
       await this.queueRevocationEmail(result, reason);
     }
@@ -690,5 +697,12 @@ export class AccessPassGrantsService {
         `Failed to clear access cache for user ${userId}: ${err?.message || err}`,
       );
     }
+  }
+
+  private emitEntitlementChanged(userId: string, reason: string): void {
+    this.eventEmitter?.emit(CAPABILITY_ENTITLEMENT_CHANGED, {
+      userId,
+      reason,
+    });
   }
 }

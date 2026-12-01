@@ -1,5 +1,7 @@
 import { Module, forwardRef } from '@nestjs/common';
 import { CapabilityService } from './capability.service';
+import { QuotaLockService } from './quota-lock.service';
+import { QuotaRecomputeListener } from './quota-recompute.listener';
 import { CapabilityController } from './capability.controller';
 import { MembershipModule } from '../membership/membership.module';
 import { ProductModule } from '../product/product.module';
@@ -20,7 +22,7 @@ import { PlansModule } from '../plans/plans.module';
     forwardRef(() => PlansModule),
   ],
   controllers: [CapabilityController],
-  providers: [CapabilityService],
-  exports: [CapabilityService],
+  providers: [CapabilityService, QuotaLockService, QuotaRecomputeListener],
+  exports: [CapabilityService, QuotaLockService],
 })
 export class CapabilityModule {}

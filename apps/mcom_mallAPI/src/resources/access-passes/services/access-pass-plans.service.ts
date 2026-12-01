@@ -10,6 +10,7 @@ import { FindOptionsWhere, Repository } from 'typeorm';
 import { AccessPassPlan } from '../entities/access-pass-plan.entity';
 import { AccessPassPlanVisibility } from '../entities/access-pass-plan.entity';
 import { CapabilityConfig } from '../../capability/interfaces/capability-config.interface';
+import { normalizeCapabilityConfiguration } from '../../../common/capability/capability-defaults';
 import { CreateAccessPassPlanDto } from '../dto/create-access-pass-plan.dto';
 import { UpdateAccessPassPlanDto } from '../dto/update-access-pass-plan.dto';
 
@@ -30,15 +31,7 @@ function isUniqueViolation(err: any): boolean {
 export function normalizeAccessPassConfiguration(
   config: Partial<CapabilityConfig>,
 ): CapabilityConfig {
-  return {
-    quotas: { ...(config?.quotas ?? {}) } as CapabilityConfig['quotas'],
-    featureFlags: {
-      ...(config?.featureFlags ?? {}),
-    } as CapabilityConfig['featureFlags'],
-    disabledNavIds: Array.isArray(config?.disabledNavIds)
-      ? [...config.disabledNavIds]
-      : [],
-  };
+  return normalizeCapabilityConfiguration(config);
 }
 
 @Injectable()

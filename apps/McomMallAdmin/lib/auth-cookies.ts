@@ -1,4 +1,5 @@
 import Cookies from 'js-cookie';
+import { LAST_ACTIVITY_COOKIE } from './session';
 
 /**
  * Shared auth cookie helpers for the MCOM Mall frontends.
@@ -135,6 +136,7 @@ export function clearAuthCookies(): void {
     PACKAGE_INFO_COOKIE,
     IS_TRIAL_COOKIE,
     MCOM_PLAN_COOKIE,
+    LAST_ACTIVITY_COOKIE,
   ];
 
   for (const name of names) {

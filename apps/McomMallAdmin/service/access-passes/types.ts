@@ -1,11 +1,20 @@
 export interface AccessPassQuotas {
   allowProductListing: boolean;
   allowServiceListing: boolean;
+  allowCouponCreation: boolean;
+  allowVoucherCreation: boolean;
+  allowGiftCardCreation: boolean;
+  allowLoyaltyPrograms: boolean;
+  allowPromotionalProductImports: boolean;
+  allowPromotionalServiceImports: boolean;
   maxProducts: number;
   maxServices: number;
   maxGiftCardTemplates: number;
   maxCouponTemplates: number;
+  maxVoucherTemplates: number;
   maxLoyaltyPrograms: number;
+  maxPromotionalProductImports: number;
+  maxPromotionalServiceImports: number;
   maxImagesPerListing: number;
   featuredListingAllowance: number;
 }
@@ -67,11 +76,20 @@ export const DEFAULT_ACCESS_PASS_CONFIGURATION: AccessPassConfiguration = {
   quotas: {
     allowProductListing: true,
     allowServiceListing: true,
+    allowCouponCreation: true,
+    allowVoucherCreation: false,
+    allowGiftCardCreation: true,
+    allowLoyaltyPrograms: false,
+    allowPromotionalProductImports: false,
+    allowPromotionalServiceImports: false,
     maxProducts: 5,
     maxServices: 5,
     maxGiftCardTemplates: 1,
     maxCouponTemplates: 1,
+    maxVoucherTemplates: 0,
     maxLoyaltyPrograms: 0,
+    maxPromotionalProductImports: 0,
+    maxPromotionalServiceImports: 0,
     maxImagesPerListing: 3,
     featuredListingAllowance: 0,
   },

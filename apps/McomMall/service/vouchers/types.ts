@@ -27,6 +27,7 @@ export interface VoucherProduct {
   approvalStatus?: 'pending' | 'approved' | 'rejected';
   adminDisabled?: boolean;
   reviewNote?: string | null;
+  quotaLocked?: boolean;
 }
 
 export interface InitiateVoucherPurchaseDto {
@@ -97,6 +98,7 @@ export interface CreateVoucherProductDto {
   approvalStatus?: 'pending' | 'approved' | 'rejected';
   adminDisabled?: boolean;
   reviewNote?: string | null;
+  quotaLocked?: boolean;
 }
 
 export type UpdateVoucherProductDto = Partial<CreateVoucherProductDto>;

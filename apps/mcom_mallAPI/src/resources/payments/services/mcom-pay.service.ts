@@ -451,12 +451,17 @@ export class McomPayService {
   async confirmCharge(
     chargeId: string,
     handle: { paymentIntentId?: string; orderId?: string },
+    mcomUserId?: string,
   ): Promise<{ charge: McomPayChargeDto; replayed?: boolean }> {
     this.assertEnabled();
+    // Central requires the asserted payer (`mcomUserId`) on confirm so a
+    // provider intent can only be completed by the account it was created
+    // for. Omitting it makes the DTO fail validation, which surfaces as an
+    // opaque "Validation failed" error.
     const raw = await this.request<any>(
       'POST',
       `/charges/${encodeURIComponent(chargeId)}/confirm`,
-      handle,
+      { ...handle, ...(mcomUserId ? { mcomUserId } : {}) },
     );
     const charge = raw?.charge ?? raw;
     await this.recordCharge(charge);
@@ -632,8 +637,20 @@ export class McomPayService {
         method === 'stripe'
           ? { paymentIntentId: providerHandle ?? undefined }
           : { orderId: providerHandle ?? undefined };
+      if (!context.mcomUserId) {
+        return {
+          ok: false,
+          details: charge,
+          reason:
+            'A linked MCOM Central Hub account is required to confirm this payment. Please re-authenticate via SSO.',
+        };
+      }
       try {
-        const confirmed = await this.confirmCharge(chargeId, handle);
+        const confirmed = await this.confirmCharge(
+          chargeId,
+          handle,
+          context.mcomUserId,
+        );
         charge = confirmed.charge;
       } catch (err: any) {
         return {

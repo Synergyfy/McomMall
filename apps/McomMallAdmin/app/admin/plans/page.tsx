@@ -108,15 +108,19 @@ function QuotaPreview({ variant }: { variant?: PlanVariant }) {
       <div className="grid grid-cols-2 gap-2 text-slate-600">
         <div className="flex items-center gap-1.5">
           <Package className="h-3.5 w-3.5 text-slate-400" />
-          <span>Products: <strong>{quotas?.maxProducts === -1 ? 'Unlimited' : (quotas?.maxProducts ?? '—')}</strong></span>
+          <span>Products: <strong>{quotas?.allowProductListing ? (quotas?.maxProducts === -1 ? 'Unlimited' : (quotas?.maxProducts ?? 0)) : 'Off'}</strong></span>
         </div>
         <div className="flex items-center gap-1.5">
           <Zap className="h-3.5 w-3.5 text-slate-400" />
-          <span>Services: <strong>{quotas?.maxServices === -1 ? 'Unlimited' : (quotas?.maxServices ?? '—')}</strong></span>
+          <span>Services: <strong>{quotas?.allowServiceListing ? (quotas?.maxServices === -1 ? 'Unlimited' : (quotas?.maxServices ?? 0)) : 'Off'}</strong></span>
         </div>
         <div className="flex items-center gap-1.5">
           <Tag className="h-3.5 w-3.5 text-slate-400" />
-          <span>Coupons: <strong>{quotas?.maxCouponTemplates === -1 ? 'Unlimited' : (quotas?.maxCouponTemplates ?? '—')}</strong></span>
+          <span>Coupons: <strong>{quotas?.allowCouponCreation ? (quotas?.maxCouponTemplates === -1 ? 'Unlimited' : (quotas?.maxCouponTemplates ?? 0)) : 'Off'}</strong></span>
+        </div>
+        <div className="flex items-center gap-1.5">
+          <Tag className="h-3.5 w-3.5 text-slate-400" />
+          <span>Vouchers: <strong>{quotas?.allowVoucherCreation ? (quotas?.maxVoucherTemplates === -1 ? 'Unlimited' : (quotas?.maxVoucherTemplates ?? 0)) : 'Off'}</strong></span>
         </div>
       </div>
       <div className="flex flex-wrap gap-1.5 pt-1 border-t border-slate-200/60">

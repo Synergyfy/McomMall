@@ -33,6 +33,7 @@ import {
 import { useEffect } from 'react';
 import { toast } from 'sonner';
 import { useRouter, useSearchParams } from 'next/navigation';
+import { RequireCapability } from '@/components/capability/RequireCapability';
 
 export default function AddProductPage() {
   const router = useRouter();
@@ -816,8 +817,10 @@ export default function AddProductPage() {
   }
 
   return (
+    <RequireCapability resource="products" checkLimit>
     <div className="min-h-screen bg-gray-50 dark:bg-[#1c140d] p-4 md:p-8 transition-colors duration-300">
       <div className="max-w-7xl mx-auto">{renderStep()}</div>
     </div>
+    </RequireCapability>
   );
 }

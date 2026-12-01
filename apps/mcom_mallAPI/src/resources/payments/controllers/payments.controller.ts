@@ -60,7 +60,7 @@ export class PaymentsController {
   ) {
     return this.paymentProviderService.capturePaypalOrder(
       capturePaypalOrderDto.orderId,
-      { mallUserId: req.user.id },
+      { mallUserId: req.user.id, mcomUserId: req.user?.centralUserId },
     );
   }
 

@@ -10,12 +10,19 @@ import { CapabilityConfig as TierConfig } from './interfaces/capability-config.i
 import { ProductService } from '../product/product.service';
 import { ServicesService } from '../services/services.service';
 import { GiftCardService } from '../gift-card/gift-card.service';
-import { CouponService } from '../coupon/coupon.service';
 import { OfferService } from '../offer/offer.service';
 import { PlansService } from '../plans/services/plans.service';
 import { AccessPassEntitlementService } from '../access-passes/services/access-pass-entitlement.service';
 import { AccessPassGrant } from '../access-passes/entities/access-pass-grant.entity';
 import { daysRemaining } from '../access-passes/utils/access-pass-date.util';
+import {
+  NO_ENTITLEMENT_CAPABILITY_CONFIGURATION,
+  normalizeCapabilityConfiguration,
+} from '../../common/capability/capability-defaults';import {
+  CapabilityUsageResources,
+  QuotaLockService,
+  QuotaResourceKey,
+} from './quota-lock.service';
 
 export type CapabilitySource = 'membership' | 'access_pass' | 'none';
 
@@ -33,7 +40,10 @@ export enum ActionType {
   CAN_SELL_SERVICES = 'CAN_SELL_SERVICES',
   CREATE_GIFT_CARD_TEMPLATE = 'CREATE_GIFT_CARD_TEMPLATE',
   CREATE_COUPON_TEMPLATE = 'CREATE_COUPON_TEMPLATE',
+  CREATE_VOUCHER = 'CREATE_VOUCHER',
   CREATE_LOYALTY_PROGRAM = 'CREATE_LOYALTY_PROGRAM',
+  IMPORT_PROMOTIONAL_PRODUCT = 'IMPORT_PROMOTIONAL_PRODUCT',
+  IMPORT_PROMOTIONAL_SERVICE = 'IMPORT_PROMOTIONAL_SERVICE',
   ACCESS_ADVANCED_ANALYTICS = 'ACCESS_ADVANCED_ANALYTICS',
   USE_CUSTOM_BRANDING = 'USE_CUSTOM_BRANDING',
   CREATE_GROUP = 'CREATE_GROUP',
@@ -52,13 +62,12 @@ export class CapabilityService {
     private readonly servicesService: ServicesService,
     @Inject(forwardRef(() => GiftCardService))
     private readonly giftCardService: GiftCardService,
-    @Inject(forwardRef(() => CouponService))
-    private readonly couponService: CouponService,
     @Inject(forwardRef(() => OfferService))
     private readonly offerService: OfferService,
     @Inject(forwardRef(() => PlansService))
     private readonly plansService: PlansService,
     private readonly accessPassEntitlementService: AccessPassEntitlementService,
+    private readonly quotaLockService: QuotaLockService,
   ) {}
 
   /**
@@ -84,7 +93,7 @@ export class CapabilityService {
             );
             if (variant?.configuration) {
               return {
-                config: variant.configuration as TierConfig,
+                config: normalizeCapabilityConfiguration(variant.configuration),
                 source: 'membership',
               };
             }
@@ -104,7 +113,7 @@ export class CapabilityService {
         await this.accessPassEntitlementService.getEffectivePass(userId);
       if (pass?.configuration) {
         return {
-          config: pass.configuration as TierConfig,
+          config: normalizeCapabilityConfiguration(pass.configuration),
           source: 'access_pass',
           accessPass: pass,
         };
@@ -178,6 +187,11 @@ export class CapabilityService {
         );
         break;
       case ActionType.CREATE_GIFT_CARD_TEMPLATE:
+        if (!config.quotas.allowGiftCardCreation) {
+          throw new ForbiddenException(
+            'Your current plan does not include gift cards. Upgrade to create gift card templates.',
+          );
+        }
         const gcCount =
           context?.currentCount ??
           (await this.giftCardService.countTemplatesForOwner(userId));
@@ -188,16 +202,37 @@ export class CapabilityService {
         );
         break;
       case ActionType.CREATE_COUPON_TEMPLATE:
-        const couponCount =
-          context?.currentCount ??
-          (await this.couponService.countForUser(userId));
-        this.checkQuota(
-          couponCount,
-          config.quotas.maxCouponTemplates,
-          'coupon templates',
+        if (!config.quotas.allowCouponCreation) {
+          throw new ForbiddenException(
+            'Your current plan does not include coupons. Upgrade to create coupons.',
+          );
+        }
+        await this.checkQuotaResource(
+          userId,
+          config,
+          'coupons',
+          'coupons',
+        );
+        break;
+      case ActionType.CREATE_VOUCHER:
+        if (!config.quotas.allowVoucherCreation) {
+          throw new ForbiddenException(
+            'Your current plan does not include vouchers. Upgrade to create vouchers.',
+          );
+        }
+        await this.checkQuotaResource(
+          userId,
+          config,
+          'vouchers',
+          'vouchers',
         );
         break;
       case ActionType.CREATE_LOYALTY_PROGRAM:
+        if (!config.quotas.allowLoyaltyPrograms) {
+          throw new ForbiddenException(
+            'Your current plan does not include loyalty programmes. Upgrade to create one.',
+          );
+        }
         const loyaltyCount =
           context?.currentCount ??
           (await this.offerService.countForUser(userId));
@@ -205,6 +240,32 @@ export class CapabilityService {
           loyaltyCount,
           config.quotas.maxLoyaltyPrograms,
           'loyalty programs',
+        );
+        break;
+      case ActionType.IMPORT_PROMOTIONAL_PRODUCT:
+        if (!config.quotas.allowPromotionalProductImports) {
+          throw new ForbiddenException(
+            'Your current plan does not include promotional product imports.',
+          );
+        }
+        await this.checkQuotaResource(
+          userId,
+          config,
+          'promotionalProductImports',
+          'promotional product imports',
+        );
+        break;
+      case ActionType.IMPORT_PROMOTIONAL_SERVICE:
+        if (!config.quotas.allowPromotionalServiceImports) {
+          throw new ForbiddenException(
+            'Your current plan does not include promotional service imports.',
+          );
+        }
+        await this.checkQuotaResource(
+          userId,
+          config,
+          'promotionalServiceImports',
+          'promotional service imports',
         );
         break;
       case ActionType.ACCESS_ADVANCED_ANALYTICS:
@@ -237,6 +298,10 @@ export class CapabilityService {
     const { config, source, accessPass } =
       await this.getEffectiveConfigWithSource(userId);
     if (!config) {
+      await this.quotaLockService.recomputeForUser(
+        userId,
+        NO_ENTITLEMENT_CAPABILITY_CONFIGURATION,
+      );
       return {
         hasAccess: false,
         source: 'none',
@@ -244,19 +309,21 @@ export class CapabilityService {
       };
     }
 
-    const [
-      productCount,
-      serviceCount,
-      giftCardTemplateCount,
-      couponTemplateCount,
-      loyaltyProgramCount,
-    ] = await Promise.all([
-      this.productService.countForUser(userId),
-      this.servicesService.countForUser(userId),
-      this.giftCardService.countTemplatesForOwner(userId),
-      this.couponService.countForUser(userId),
-      this.offerService.countForUser(userId),
-    ]);
+    const resources = await this.quotaLockService.recomputeForUser(
+      userId,
+      config,
+    );
+
+    const legacy = (usage: typeof resources.products) => ({
+      used: usage.used,
+      locked: usage.locked,
+      total: usage.total,
+      limit: usage.limit,
+      remaining: usage.remaining,
+      allowed: usage.allowed,
+      unlimited: usage.unlimited,
+      canCreate: usage.canCreate,
+    });
 
     return {
       hasAccess: true,
@@ -267,67 +334,38 @@ export class CapabilityService {
         ? daysRemaining(accessPass.expiresAt)
         : null,
       disabledNavIds: config.disabledNavIds ?? [],
+      resources,
       quotas: {
-        products: {
-          used: productCount,
-          limit: config.quotas.maxProducts,
-          remaining:
-            config.quotas.maxProducts === -1
-              ? -1
-              : Math.max(0, config.quotas.maxProducts - productCount),
-          allowed: config.quotas.allowProductListing,
-        },
-        services: {
-          used: serviceCount,
-          limit: config.quotas.maxServices,
-          remaining:
-            config.quotas.maxServices === -1
-              ? -1
-              : Math.max(0, config.quotas.maxServices - serviceCount),
-          allowed: config.quotas.allowServiceListing,
-        },
-        giftCardTemplates: {
-          used: giftCardTemplateCount,
-          limit: config.quotas.maxGiftCardTemplates,
-          remaining:
-            config.quotas.maxGiftCardTemplates === -1
-              ? -1
-              : Math.max(
-                  0,
-                  config.quotas.maxGiftCardTemplates - giftCardTemplateCount,
-                ),
-        },
-        couponTemplates: {
-          used: couponTemplateCount,
-          limit: config.quotas.maxCouponTemplates,
-          remaining:
-            config.quotas.maxCouponTemplates === -1
-              ? -1
-              : Math.max(
-                  0,
-                  config.quotas.maxCouponTemplates - couponTemplateCount,
-                ),
-        },
-        loyaltyPrograms: {
-          used: loyaltyProgramCount,
-          limit: config.quotas.maxLoyaltyPrograms,
-          remaining:
-            config.quotas.maxLoyaltyPrograms === -1
-              ? -1
-              : Math.max(
-                  0,
-                  config.quotas.maxLoyaltyPrograms - loyaltyProgramCount,
-                ),
-        },
-        imagesPerListing: {
-          limit: config.quotas.maxImagesPerListing,
-        },
-        featuredListings: {
-          limit: config.quotas.featuredListingAllowance,
-        },
+        products: legacy(resources.products),
+        services: legacy(resources.services),
+        giftCardTemplates: legacy(resources.giftCards),
+        couponTemplates: legacy(resources.coupons),
+        vouchers: legacy(resources.vouchers),
+        loyaltyPrograms: legacy(resources.loyaltyPrograms),
+        promotionalProductImports: legacy(
+          resources.promotionalProductImports,
+        ),
+        promotionalServiceImports: legacy(
+          resources.promotionalServiceImports,
+        ),
+        imagesPerListing: resources.imagesPerListing,
+        featuredListings: legacy(resources.featuredListings),
       },
       features: config.featureFlags,
     };
+  }
+
+  /**
+   * Recompute the persisted over-quota lock set for one user. Public queries
+   * read this table, so it must run after any entitlement or resource change
+   * that can move the active/locked boundary.
+   */
+  async recomputeQuotaLocks(userId: string) {
+    const { config } = await this.getEffectiveConfigWithSource(userId);
+    return this.quotaLockService.recomputeForUser(
+      userId,
+      config ?? NO_ENTITLEMENT_CAPABILITY_CONFIGURATION,
+    );
   }
 
   /**
@@ -439,6 +477,35 @@ export class CapabilityService {
     if (currentCount >= limit) {
       throw new ForbiddenException(
         `You have reached your limit of ${limit} services.`,
+      );
+    }
+  }
+
+  private async checkQuotaResource(
+    userId: string,
+    config: TierConfig,
+    key: QuotaResourceKey,
+    resourceName: string,
+  ) {
+    const usage = await this.quotaLockService.getResourceUsage(
+      userId,
+      config,
+      key,
+    );
+    if (!usage) return;
+    if (!usage.allowed) {
+      throw new ForbiddenException(
+        `Your current plan does not include ${resourceName}.`,
+      );
+    }
+    if (!usage.canCreate) {
+      if (usage.limit === 0) {
+        throw new ForbiddenException(
+          `Your current plan does not include ${resourceName}.`,
+        );
+      }
+      throw new ForbiddenException(
+        `You have reached your limit of ${usage.limit} ${resourceName}.`,
       );
     }
   }

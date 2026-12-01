@@ -7,6 +7,7 @@ import { toast } from 'sonner';
 import { ArrowLeft } from 'lucide-react';
 import { useAddGiftCardTemplate } from '@/service/gift-card/hook';
 import { useBusinessId } from '@/hooks/useBusinessId';
+import { RequireCapability } from '@/components/capability/RequireCapability';
 
 export default function NewGiftCardTemplatePage() {
   const router = useRouter();
@@ -55,6 +56,7 @@ export default function NewGiftCardTemplatePage() {
   };
 
   return (
+    <RequireCapability resource="giftCards" checkLimit>
     <div className="min-h-full bg-[#fff8f5] p-4 sm:p-6">
       <div className="mx-auto max-w-2xl space-y-6">
         <div className="flex items-center gap-3">
@@ -179,5 +181,6 @@ export default function NewGiftCardTemplatePage() {
         </form>
       </div>
     </div>
+    </RequireCapability>
   );
 }

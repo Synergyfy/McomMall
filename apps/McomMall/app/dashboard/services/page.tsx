@@ -60,6 +60,9 @@ import {
   getPricingTypeLabel,
   getServicePriceLabel,
 } from '@/lib/service-pricing';
+import { useCapability } from '@/components/capability/CapabilityProvider';
+import { UsageMeter } from '@/components/capability/UsageMeter';
+import { QuotaLockedBadge } from '@/components/capability/QuotaLockedBadge';
 
 const isImageUrl = (url: string) => {
   if (!url) return false;
@@ -86,6 +89,7 @@ const formatDate = (dateString: string) => {
 };
 
 export default function ServicesDashboard() {
+  const capability = useCapability('services');
   const { data: services = [], isLoading, isError, error } = useGetMyServices();
   const [selectedRows, setSelectedRows] = React.useState<string[]>([]);
   const [showDeleteConfirmation, setShowDeleteConfirmation] =
@@ -201,13 +205,18 @@ export default function ServicesDashboard() {
         </AlertDialog>
         <div className="max-w-7xl mx-auto">
           <header className="flex flex-col sm:flex-row justify-between sm:items-center mb-6 gap-4">
-            <h1 className="text-3xl font-bold text-gray-800">
-              Services Dashboard
-            </h1>
-            <p className="text-sm text-gray-600 mt-2">
-              Manage your services, view their status, and perform actions like
-              editing or deleting them.
-            </p>
+            <div>
+              <h1 className="text-3xl font-bold text-gray-800">
+                Services Dashboard
+              </h1>
+              <p className="text-sm text-gray-600 mt-2">
+                Manage your services, view their status, and perform actions like
+                editing or deleting them.
+              </p>
+              <div className="mt-3">
+                <UsageMeter resource="services" />
+              </div>
+            </div>
             <div className="flex items-center text-sm text-gray-500">
               <span>Home</span>
               <ChevronRight className="h-4 w-4 mx-1" />
@@ -240,7 +249,8 @@ export default function ServicesDashboard() {
                 </button>
               </div>
               <Button
-                className="mt-4 sm:mt-0 w-full sm:w-auto bg-red-600 hover:bg-red-700 text-white"
+                className="mt-4 sm:mt-0 w-full sm:w-auto bg-red-600 hover:bg-red-700 text-white disabled:opacity-50 disabled:cursor-not-allowed"
+                disabled={!capability.canCreate}
                 onClick={() => router.push('/dashboard/services/add-service')}
               >
                 <PlusCircle className="mr-2 h-4 w-4" /> Add new service
@@ -299,7 +309,9 @@ export default function ServicesDashboard() {
                       return (
                         <TableRow
                           key={service.id}
-                          className="mobile-table-card md:table-row"
+                          className={`mobile-table-card md:table-row ${
+                            service.quotaLocked ? 'opacity-50 grayscale' : ''
+                          }`}
                           data-state={
                             selectedRows.includes(service.id) ? 'selected' : ''
                           }
@@ -342,6 +354,11 @@ export default function ServicesDashboard() {
                               className="hover:underline"
                             >
                               {service.name}
+                              {service.quotaLocked ? (
+                                <span className="ml-2 inline-flex align-middle">
+                                  <QuotaLockedBadge />
+                                </span>
+                              ) : null}
                             </Link>
                           </TableCell>
                           <TableCell

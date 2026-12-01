@@ -18,6 +18,10 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { useRouter } from 'next/navigation';
+import { useCapability } from '@/components/capability/CapabilityProvider';
+import { UsageMeter } from '@/components/capability/UsageMeter';
+import { CapabilityLockedNotice } from '@/components/capability/CapabilityLockedNotice';
+import { QuotaLockedBadge } from '@/components/capability/QuotaLockedBadge';
 
 // --- Reusable UI Components ---
 
@@ -25,6 +29,7 @@ import { useRouter } from 'next/navigation';
 
 export default function CouponsPage() {
   const router = useRouter();
+  const capability = useCapability('coupons');
   const [page, setPage] = useState(1);
   const { coupons, meta, isLoading, isError } = useGetCoupons(page, 15);
   const deleteCoupon = useDeleteCoupon();
@@ -108,7 +113,12 @@ export default function CouponsPage() {
     <div className="min-h-screen bg-slate-50 font-sans text-slate-900">
       <main className="container mx-auto px-4 py-8">
         <header className="mb-8 flex flex-col items-start justify-between gap-4 md:flex-row md:items-center">
-          <h1 className="text-4xl font-bold text-slate-800">Coupons</h1>
+          <div>
+            <h1 className="text-4xl font-bold text-slate-800">Coupons</h1>
+            <div className="mt-3">
+              <UsageMeter resource="coupons" />
+            </div>
+          </div>
           <div className="flex items-center gap-4">
             <p className="text-sm text-slate-500">Home &gt; Dashboard</p>
             <motion.button
@@ -124,6 +134,9 @@ export default function CouponsPage() {
           </div>
         </header>
 
+        {!capability.allowed ? (
+          <CapabilityLockedNotice resource="coupons" />
+        ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
           {isLoading && (
             <div className="col-span-full py-20 text-center text-slate-500 font-bold">
@@ -136,12 +149,23 @@ export default function CouponsPage() {
             </div>
           )}
           {coupons?.map(coupon => (
-            <DashboardCoupon
+            <div
               key={coupon.id}
-              coupon={coupon}
-              onEdit={() => handleEditClick(coupon)}
-              onDelete={() => handleDeleteClick(coupon.id)}
-            />
+              className={coupon.quotaLocked ? 'relative opacity-50 grayscale' : 'relative'}
+            >
+              {coupon.quotaLocked ? (
+                <div className="absolute right-3 top-3 z-10">
+                  <QuotaLockedBadge />
+                </div>
+              ) : null}
+              <div className={coupon.quotaLocked ? 'pointer-events-none' : undefined}>
+                <DashboardCoupon
+                  coupon={coupon}
+                  onEdit={() => handleEditClick(coupon)}
+                  onDelete={() => handleDeleteClick(coupon.id)}
+                />
+              </div>
+            </div>
           ))}
           {!isLoading && coupons?.length === 0 && (
             <div className="col-span-full py-20 text-center text-slate-500 bg-white rounded-[2.5rem] border border-dashed border-gray-200">
@@ -151,13 +175,21 @@ export default function CouponsPage() {
             </div>
           )}
         </div>
+        )}
 
-        <footer className="mt-8 flex justify-start">
+        <footer className="mt-8 flex flex-col gap-3">
+          {!capability.canCreate && capability.allowed ? (
+            <p className="text-sm font-semibold text-amber-700">
+              You have reached your coupon limit. Delete a coupon or upgrade
+              your plan to add another.
+            </p>
+          ) : null}
           <motion.button
-            whileHover={{ scale: 1.05 }}
-            whileTap={{ scale: 0.95 }}
+            whileHover={capability.canCreate ? { scale: 1.05 } : undefined}
+            whileTap={capability.canCreate ? { scale: 0.95 } : undefined}
             onClick={() => router.push('/dashboard/coupons/new')}
-            className="flex items-center gap-2 rounded-full bg-pink-600 px-6 py-3 font-semibold text-white shadow-lg transition-colors hover:bg-pink-700 focus:outline-none focus:ring-2 focus:ring-pink-400 focus:ring-offset-2"
+            disabled={!capability.canCreate}
+            className="flex w-fit items-center gap-2 rounded-full bg-pink-600 px-6 py-3 font-semibold text-white shadow-lg transition-colors hover:bg-pink-700 focus:outline-none focus:ring-2 focus:ring-pink-400 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
           >
             <PlusCircle className="h-5 w-5" />
             <span>Add New Coupon</span>
