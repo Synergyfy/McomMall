@@ -161,16 +161,34 @@ export class ReviewsService {
   }
 
   async findAllAdmin(query: any): Promise<any> {
-    const { status, page = 1, limit = 10 } = query;
-    const [items, total] = await this.reviewRepository.findAndCount({
-      where: status ? { status } : {},
-      relations: ['user', 'business', 'product', 'service'],
-      skip: (page - 1) * limit,
-      take: limit,
-      order: { createdAt: 'DESC' },
-    });
+    const { status, search, page = 1, limit = 10 } = query;
+    const pageNumber = Math.max(1, Number(page) || 1);
+    const pageSize = Math.max(1, Number(limit) || 10);
 
-    return { items, total, page, limit };
+    const queryBuilder = this.reviewRepository
+      .createQueryBuilder('review')
+      .leftJoinAndSelect('review.user', 'user')
+      .leftJoinAndSelect('review.business', 'business')
+      .leftJoinAndSelect('review.product', 'product')
+      .leftJoinAndSelect('review.service', 'service')
+      .orderBy('review.createdAt', 'DESC')
+      .skip((pageNumber - 1) * pageSize)
+      .take(pageSize);
+
+    if (status) {
+      queryBuilder.andWhere('review.status = :status', { status });
+    }
+
+    if (search && String(search).trim()) {
+      queryBuilder.andWhere(
+        `(review.comment ILIKE :search OR user.firstName ILIKE :search OR user.lastName ILIKE :search OR user.email ILIKE :search OR business.businessName ILIKE :search)`,
+        { search: `%${String(search).trim()}%` },
+      );
+    }
+
+    const [items, total] = await queryBuilder.getManyAndCount();
+
+    return { items, total, page: pageNumber, limit: pageSize };
   }
 
   async findOne(id: string, user?: User): Promise<Review> {
