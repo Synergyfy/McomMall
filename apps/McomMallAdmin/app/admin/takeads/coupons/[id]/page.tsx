@@ -1,5 +1,6 @@
 'use client';
 
+import { useState } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import {
@@ -20,6 +21,10 @@ import {
   TakeadsApprovalStatus,
   TakeadsPublicationStatus,
 } from '@/service/takeads/types';
+import {
+  CouponReviewDecision,
+  CouponReviewDialog,
+} from '@/app/admin/takeads/components/CouponReviewDialog';
 
 const approvalStyles: Record<TakeadsApprovalStatus, string> = {
   pending: 'border-amber-200 bg-amber-50 text-amber-700',
@@ -68,6 +73,21 @@ export default function TakeadsCouponDetailPage() {
   const router = useRouter();
   const { data: coupon, isLoading } = useGetTakeadsCoupon(id);
   const review = useReviewTakeadsCoupon();
+  const [pendingDecision, setPendingDecision] =
+    useState<CouponReviewDecision | null>(null);
+
+  const confirmReview = () => {
+    if (!coupon || !pendingDecision) return;
+    review.mutate(
+      {
+        id: coupon.id,
+        payload: { approvalStatus: pendingDecision },
+      },
+      {
+        onSuccess: () => setPendingDecision(null),
+      },
+    );
+  };
 
   if (isLoading) {
     return (
@@ -404,12 +424,7 @@ export default function TakeadsCouponDetailPage() {
                   disabled={
                     review.isPending || coupon.approvalStatus === 'approved'
                   }
-                  onClick={() =>
-                    review.mutate({
-                      id: coupon.id,
-                      payload: { approvalStatus: 'approved' },
-                    })
-                  }
+                  onClick={() => setPendingDecision('approved')}
                 >
                   <Check className="mr-1 h-3.5 w-3.5" />
                   Approve coupon
@@ -421,12 +436,7 @@ export default function TakeadsCouponDetailPage() {
                   disabled={
                     review.isPending || coupon.approvalStatus === 'rejected'
                   }
-                  onClick={() =>
-                    review.mutate({
-                      id: coupon.id,
-                      payload: { approvalStatus: 'rejected' },
-                    })
-                  }
+                  onClick={() => setPendingDecision('rejected')}
                 >
                   <X className="mr-1 h-3.5 w-3.5" />
                   Reject coupon
@@ -456,6 +466,14 @@ export default function TakeadsCouponDetailPage() {
           </Card>
         </div>
       </div>
+
+      <CouponReviewDialog
+        decision={pendingDecision}
+        couponName={coupon.name}
+        isPending={review.isPending}
+        onCancel={() => setPendingDecision(null)}
+        onConfirm={confirmReview}
+      />
     </div>
   );
 }
