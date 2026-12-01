@@ -8,6 +8,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { redirectToMcomSolutionsLogin } from '@/service/auth/hook';
 import { useSelector } from 'react-redux';
 import { RootState } from '@/service/store/store';
+import BrandMarquee from '@/app/components/BrandMarquee';
 
 const SLIDES = [
   {
@@ -247,6 +248,9 @@ export default function RootLandingPage() {
             </div>
           </motion.div>
         </div>
+
+        {/* Brand Marquee */}
+        <BrandMarquee />
 
         {/* Identity Selector */}
         <div id="join-section" className="w-full px-6 max-w-5xl mx-auto scroll-mt-24">
