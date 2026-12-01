@@ -40,7 +40,7 @@ import PaymentSuccessDialog from "@/components/PaymentSuccessDialog";
 import { toast } from "sonner";
 
 const baseFormSchema = z.object({
-  amount: z.coerce.number().min(1, "A valid amount is required."),
+  amount: z.coerce.number<number>().min(1, "A valid amount is required."),
   recipientName: z.string().min(1, "Recipient name is required."),
   recipientEmail: z.string().email("Invalid email address."),
   senderName: z.string().min(1, "Sender name is required."),

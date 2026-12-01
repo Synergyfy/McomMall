@@ -27,7 +27,7 @@ import { toast } from 'sonner';
 import { MerchantGiftCard } from '@/types/merchant-gift-card';
 
 const formSchema = z.object({
-  amount: z.coerce.number().min(-1000).max(1000),
+  amount: z.coerce.number<number>().min(-1000).max(1000),
   notes: z.string().min(1, 'A note is required for the audit trail.'),
 });
 
