@@ -15,10 +15,37 @@ interface AddReviewModalProps {
   businessId?: string;
   productId?: string;
   serviceId?: string;
+  disabled?: boolean;
+  disabledMessage?: string;
 }
 
-export function AddReviewModal({ businessId, productId, serviceId }: AddReviewModalProps) {
+export function AddReviewModal({
+  businessId,
+  productId,
+  serviceId,
+  disabled,
+  disabledMessage,
+}: AddReviewModalProps) {
   const [isOpen, setIsOpen] = useState(false);
+
+  if (disabled) {
+    return (
+      <div className="flex flex-col items-end gap-1">
+        <Button
+          variant="outline"
+          disabled
+          className="border-primary text-primary opacity-60 cursor-not-allowed"
+        >
+          Write a Review
+        </Button>
+        {disabledMessage && (
+          <p className="text-xs text-gray-500 text-right max-w-[240px]">
+            {disabledMessage}
+          </p>
+        )}
+      </div>
+    );
+  }
 
   return (
     <Dialog open={isOpen} onOpenChange={setIsOpen}>

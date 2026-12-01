@@ -41,10 +41,8 @@ import { toast } from 'sonner';
 const formSchema = z.object({
   eventType: z.string().min(1, 'Event type is required'),
   rewardType: z.enum(['PERCENTAGE', 'FIXED']),
-  rewardValue: z.string().transform((val) => parseFloat(val)).refine((val) => !isNaN(val) && val >= 0, {
-    message: 'Reward value must be a non-negative number',
-  }),
-  isActive: z.boolean().default(true),
+  rewardValue: z.coerce.number<number>().min(0, 'Reward value must be a non-negative number'),
+  isActive: z.boolean(),
 });
 
 interface CreateRuleDialogProps {

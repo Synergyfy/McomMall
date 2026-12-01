@@ -90,19 +90,19 @@ import { EntityMultiSelect } from './EntityMultiSelect';
 const couponVoucherSchema = z.object({
     name: z.string().min(3, 'Name must be at least 3 characters'),
     description: z.string().optional(),
-    faceValue: z.coerce.number().min(1, 'Value must be at least 1'),
-    maxCashbackPercent: z.coerce.number().min(0).max(100).default(50),
+    faceValue: z.coerce.number<number>().min(1, 'Value must be at least 1'),
+    maxCashbackPercent: z.coerce.number<number>().min(0).max(100),
     splitRatio: z.string(),
     scopeType: z.enum(['any_shop', 'specific_shops', 'expo_only', 'campaign_only']),
-    visualType: z.enum(['coupon', 'voucher']).default('voucher'),
-    functionalType: z.enum(['price_reducer', 'spending_power']).default('spending_power'),
-    burnStrategy: z.enum(['reward_first', 'real_first', 'proportional']).default('reward_first'),
+    visualType: z.enum(['coupon', 'voucher']),
+    functionalType: z.enum(['price_reducer', 'spending_power']),
+    burnStrategy: z.enum(['reward_first', 'real_first', 'proportional']),
     seasonalLabel: z.string(),
-    validShopIds: z.array(z.string()).optional().default([]),
-    validProductIds: z.array(z.string()).default([]),
-    validServiceIds: z.array(z.string()).default([]),
+    validShopIds: z.array(z.string()).optional(),
+    validProductIds: z.array(z.string()),
+    validServiceIds: z.array(z.string()),
     expiresAt: z.string().optional(),
-    isActive: z.boolean().default(true),
+    isActive: z.boolean(),
 });
 
 type CouponVoucherFormValues = z.infer<typeof couponVoucherSchema>;

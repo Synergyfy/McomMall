@@ -3,6 +3,7 @@
 import { Review } from '@/service/listings/types';
 import { ReviewCard } from './ReviewCard';
 import { useGetReviewsForBusiness } from '@/service/reviews/hook';
+import { useAuth } from '@/service/auth/hook';
 import { AddReviewModal } from '@/components/AddReviewModal';
 
 // Skeleton loader component for the reviews tab
@@ -26,12 +27,16 @@ const ReviewsSkeleton = () => {
 // Main component for the reviews tab content
 export const ReviewsTabContent = ({
   businessId,
+  ownerId,
   preloadedReviews,
 }: {
   businessId: string;
+  ownerId?: string;
   preloadedReviews?: Review[];
 }) => {
   const queryId = preloadedReviews ? '' : businessId;
+  const { user } = useAuth();
+  const isOwner = !!user?.id && !!ownerId && user.id === ownerId;
 
   const {
     data: fetchedReviews,
@@ -57,7 +62,13 @@ export const ReviewsTabContent = ({
     <div className="max-w-4xl mx-auto">
       <div className="flex justify-between items-center mb-6">
         <h3 className="text-2xl font-bold">Customer Reviews</h3>
-        <AddReviewModal businessId={businessId} />
+        <AddReviewModal
+          businessId={businessId}
+          disabled={isOwner}
+          disabledMessage={
+            isOwner ? "You can't review your own business." : undefined
+          }
+        />
       </div>
       {(!reviews || reviews.length === 0) && (
         <div className="text-center py-12">

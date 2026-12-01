@@ -11,7 +11,7 @@
   "dependencies": {
     "@mcommall/payments": "workspace:*",
     "@heroicons/react": "^2.2.0",
-    "@hookform/resolvers": "^3.3.4",
+    "@hookform/resolvers": "^5.2.2",
     "@paypal/react-paypal-js": "^8.9.2",
     "@radix-ui/react-accordion": "^1.2.11",
     "@radix-ui/react-alert-dialog": "^1.1.15",

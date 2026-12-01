@@ -48,6 +48,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet';
+import BrandMarquee from '@/app/components/BrandMarquee';
 import { useGetMarketplacePublic } from '@/service/marketplace/hook';
 import { useGetCategories } from '@/service/taxonomy/hook';
 import {
@@ -1232,6 +1233,10 @@ export default function MarketplaceClient({
   return (
     <div className="relative min-h-screen w-full bg-[#f1f1f2] text-gray-900 selection:bg-orange-500 selection:text-white font-sans pt-20 pb-12">
       <div className="container relative z-10 mx-auto px-4">
+        <div className="pt-2">
+          <BrandMarquee compact />
+        </div>
+
         {/* Search & Category Navigation */}
         <div className="mt-6 mb-4">
           <div className="mx-auto mb-5 flex w-full max-w-3xl flex-col gap-3 sm:flex-row sm:items-center">

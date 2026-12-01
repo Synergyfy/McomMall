@@ -80,10 +80,27 @@ export const useGetAdminReviews = (page: number = 1, limit: number = 10, search?
   return useQuery<PaginatedReviews, Error>({
     queryKey: ['reviews', 'admin', page, limit, search],
     queryFn: async () => {
-      const { data } = await api.get<PaginatedReviews>('/reviews/admin', {
-        params: { page, limit, search }
+      const { data } = await api.get('/reviews/admin', {
+        params: { page, limit, search: search || undefined },
       });
-      return data;
+
+      // The API returns `{ items, total, page, limit }`; normalise it to the
+      // paginated shape the reviews table expects.
+      const items: Review[] = data?.items ?? data?.data ?? [];
+      const total = data?.total ?? items.length;
+
+      return {
+        data: items,
+        meta: {
+          totalItems: total,
+          itemCount: items.length,
+          itemsPerPage: limit,
+          totalPages: Math.max(1, Math.ceil(total / limit)),
+          currentPage: page,
+          hasNextPage: page * limit < total,
+          hasPreviousPage: page > 1,
+        },
+      };
     },
   });
 };
@@ -93,11 +110,12 @@ export const usePublishReview = () => {
   const queryClient = useQueryClient();
   return useMutation<Review, Error, string>({
     mutationFn: async (id: string) => {
-      const { data } = await api.patch<Review>(`/reviews/admin/${id}/publish`);
+      const { data } = await api.put<Review>(`/reviews/${id}/publish`);
       return data;
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['reviews', 'admin'] });
+      queryClient.invalidateQueries({ queryKey: ['reviews', 'business'] });
     },
   });
 };
@@ -107,11 +125,12 @@ export const useUnpublishReview = () => {
   const queryClient = useQueryClient();
   return useMutation<Review, Error, string>({
     mutationFn: async (id: string) => {
-      const { data } = await api.patch<Review>(`/reviews/admin/${id}/unpublish`);
+      const { data } = await api.put<Review>(`/reviews/${id}/unpublish`);
       return data;
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['reviews', 'admin'] });
+      queryClient.invalidateQueries({ queryKey: ['reviews', 'business'] });
     },
   });
 };

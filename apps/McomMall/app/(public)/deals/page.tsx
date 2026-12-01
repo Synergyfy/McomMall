@@ -6,6 +6,7 @@ import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import TakeadsOfferCard from '@/components/takeads/TakeadsOfferCard';
+import BrandMarquee from '@/app/components/BrandMarquee';
 import { useGetPublicTakeadsDeals } from '@/service/takeads/hook';
 
 const PAGE_SIZE = 12;
@@ -49,6 +50,10 @@ export default function DealsPage() {
               </ul>
             </div>
           </div>
+        </div>
+
+        <div className="mb-4">
+          <BrandMarquee compact />
         </div>
 
         <div className="mb-6 flex flex-wrap items-center gap-3">

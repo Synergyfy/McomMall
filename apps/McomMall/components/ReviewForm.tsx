@@ -26,6 +26,18 @@ const reviewSchema = z.object({
 
 type ReviewFormValues = z.infer<typeof reviewSchema>;
 
+const getErrorMessage = (error: unknown): string => {
+  const err = error as {
+    response?: { data?: { message?: string | string[] } };
+    message?: string;
+  };
+  const message =
+    err?.response?.data?.message ??
+    err?.message ??
+    'Failed to submit review. Please try again.';
+  return Array.isArray(message) ? message.join('\n') : message;
+};
+
 interface ReviewFormProps {
   businessId?: string;
   productId?: string;
@@ -53,6 +65,9 @@ export function ReviewForm({ businessId, productId, serviceId, onSuccess }: Revi
           toast.success('Review submitted successfully!');
           form.reset();
           onSuccess?.();
+        },
+        onError: error => {
+          toast.error(getErrorMessage(error));
         },
       }
     );

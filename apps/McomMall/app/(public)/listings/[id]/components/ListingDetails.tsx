@@ -463,6 +463,7 @@ export default function ClientListingDetail({
                 <div className="bg-white p-8 rounded-[2.5rem] shadow-[0_4px_20px_-4px_rgba(0,0,0,0.05)] border border-gray-100">
                   <ReviewsTabContent
                     businessId={inHouseListing.id}
+                    ownerId={inHouseListing.user?.id}
                     preloadedReviews={isGoogle ? (googleData?.reviews || []) : undefined}
                   />
                 </div>
