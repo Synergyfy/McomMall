@@ -16,6 +16,7 @@ import {
 import { toast } from 'sonner';
 import { useRouter } from 'next/navigation';
 import { useParams } from 'next/navigation';
+import { extractFile } from '@/lib/image-crop';
 import { Button } from '@/components/ui/button';
 
 export default function EditVoucherProductPage() {
@@ -43,26 +44,24 @@ export default function EditVoucherProductPage() {
     setIsSubmitting(true);
     try {
       let imageUrl: string | undefined;
-      if (data.backgroundImage && data.backgroundImage.length > 0) {
-        const file = data.backgroundImage[0];
-        if (file instanceof File) {
-          const formData = new FormData();
-          formData.append('file', file);
+      const backgroundFile = extractFile(data.backgroundImage);
+      if (backgroundFile) {
+        const formData = new FormData();
+        formData.append('file', backgroundFile);
 
-          const response = await fetch('/api/upload/vouchers', {
-            method: 'POST',
-            body: formData,
-          });
+        const response = await fetch('/api/upload/vouchers', {
+          method: 'POST',
+          body: formData,
+        });
 
-          if (!response.ok) {
-            throw new Error('Failed to upload image');
-          }
-
-          const result = await response.json();
-          imageUrl = result.secure_url;
-        } else {
-          imageUrl = voucherProduct?.backgroundImage
+        if (!response.ok) {
+          throw new Error('Failed to upload image');
         }
+
+        const result = await response.json();
+        imageUrl = result.secure_url;
+      } else {
+        imageUrl = voucherProduct?.backgroundImage;
       }
 
       const expiryDays = data.expiryDays;

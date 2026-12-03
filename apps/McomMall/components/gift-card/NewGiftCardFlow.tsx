@@ -12,6 +12,7 @@ import { useGetGiftCardAssets } from "@/service/hooks/useGiftCardService";
 import { AssetCategory, InitiatePurchaseDto } from "@/service/gift-cards/types";
 import PaymentModal from "./PaymentModal";
 import SuccessAnimation from "./SuccessAnimation";
+import { useImageCrop } from "@/components/media/ImageCropProvider";
 
 interface Errors {
   recipientName?: string;
@@ -24,6 +25,7 @@ interface NewGiftCardFlowProps {
 }
 
 const NewGiftCardFlow = ({ template }: NewGiftCardFlowProps) => {
+  const { cropImage } = useImageCrop();
   const { assets, isLoading } = useGetGiftCardAssets(template.id);
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const [isPaymentModalOpen, setPaymentModalOpen] = useState(false);
@@ -171,24 +173,36 @@ const NewGiftCardFlow = ({ template }: NewGiftCardFlowProps) => {
     }));
   };
 
-  const handleCustomImageUpload = (
+  const handleCustomImageUpload = async (
     e: React.ChangeEvent<HTMLInputElement>
   ) => {
-    if (e.target.files && e.target.files[0]) {
-      const file = e.target.files[0];
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        setFormData((prev) => ({
-          ...prev,
-          design: {
-            ...prev.design,
-            customImage: reader.result as string,
-            assetUrl: null,
-          },
-        }));
-      };
-      reader.readAsDataURL(file);
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      return;
     }
+
+    const prepared = await cropImage(file, {
+      showAspectOptions: true,
+      title: 'Crop gift card image',
+      description: 'Choose a ratio or keep the full image, then tap “Crop & use”.',
+      maxDimension: 2400,
+    });
+    if (!prepared) return;
+
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      setFormData((prev) => ({
+        ...prev,
+        design: {
+          ...prev.design,
+          customImage: reader.result as string,
+          assetUrl: null,
+        },
+      }));
+    };
+    reader.readAsDataURL(prepared);
   };
 
   const handleSave = () => {

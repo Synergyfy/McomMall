@@ -11,6 +11,7 @@ import { loadAuthFromCookies } from '@/service/store/authSlice';
 import { useTokenRefresh } from '@/service/auth/useTokenRefresh';
 import { PayPalScriptProvider } from '@paypal/react-paypal-js';
 import { MarketplaceProvider } from '@/context/MarketplaceContext';
+import { ImageCropProvider } from '@/components/media/ImageCropProvider';
 
 const AuthLoader = ({ children }: { children: React.ReactNode }) => {
   const dispatch = useDispatch();
@@ -43,7 +44,9 @@ export function ClientProviders({
               clientId: process.env.NEXT_PUBLIC_PAYPAL_CLIENT_ID!,
             }}
           >
-            <AuthLoader>{children}</AuthLoader>
+            <AuthLoader>
+              <ImageCropProvider>{children}</ImageCropProvider>
+            </AuthLoader>
           </PayPalScriptProvider>
         </MarketplaceProvider>
         <ReactQueryDevtools initialIsOpen={false} />

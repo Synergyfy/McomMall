@@ -24,6 +24,8 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { useImageCrop } from '@/components/media/ImageCropProvider';
+import { fileListFromFile } from '@/lib/image-crop';
 
 const InfoTooltip = ({ text }: { text: string }) => (
   <TooltipProvider>
@@ -53,6 +55,7 @@ export const VoucherProductForm: React.FC<VoucherProductFormProps> = ({
   form,
   isSubmitting,
 }) => {
+  const { cropImage } = useImageCrop();
   const [fixedAmountInput, setFixedAmountInput] = useState('');
   const {
     register,
@@ -120,7 +123,23 @@ export const VoucherProductForm: React.FC<VoucherProductFormProps> = ({
         <Input
           id="backgroundImage"
           type="file"
-          {...register('backgroundImage')}
+          accept="image/*"
+          onChange={async (e) => {
+            const file = e.target.files?.[0];
+            e.target.value = '';
+            if (!file) return;
+            const prepared = await cropImage(file, {
+              showAspectOptions: true,
+              title: 'Crop voucher background',
+              description: 'Choose a ratio or keep the full image.',
+              maxDimension: 2400,
+            });
+            if (!prepared) return;
+            setValue('backgroundImage', fileListFromFile(prepared) ?? prepared, {
+              shouldDirty: true,
+              shouldValidate: true,
+            });
+          }}
           className="mt-1"
         />
         <SubNote text="Upload a background image for the voucher card." />

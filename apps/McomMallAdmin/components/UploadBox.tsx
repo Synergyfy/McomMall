@@ -1,5 +1,6 @@
 import React, { useState, ChangeEvent, useEffect } from 'react';
 import { Plus } from 'lucide-react';
+import { useImageCrop } from '@/components/media/ImageCropProvider';
 
 // Reusable UploadBox component
 interface UploadBoxProps {
@@ -13,6 +14,7 @@ const UploadBox: React.FC<UploadBoxProps> = ({
   maxFiles = 3,
   maxSize = 5,
 }) => {
+  const { cropImage } = useImageCrop();
   const [selectedImages, setSelectedImages] = useState<File[]>([]);
   const [imageUrls, setImageUrls] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -54,7 +56,7 @@ const UploadBox: React.FC<UploadBoxProps> = ({
     handleFiles(files);
   };
 
-  const handleFiles = (files: File[]) => {
+  const handleFiles = async (files: File[]) => {
     if (selectedImages.length + files.length > maxFiles) {
       setError(`You can only upload a maximum of ${maxFiles} images.`);
       return;
@@ -65,9 +67,28 @@ const UploadBox: React.FC<UploadBoxProps> = ({
       setError(`File too large. Maximum size is ${maxSize}MB.`);
       return;
     }
+
+    // Let the user crop each image (or keep it as-is) before it is added.
+    const preparedFiles: File[] = [];
+    for (const file of files) {
+      if (file.type !== 'image/gif') {
+        const prepared = await cropImage(file, {
+          showAspectOptions: true,
+          title: 'Crop image',
+          description: 'Choose a ratio or keep the full image.',
+          maxDimension: 2000,
+        });
+        if (prepared) preparedFiles.push(prepared);
+      } else {
+        preparedFiles.push(file);
+      }
+    }
+
+    if (!preparedFiles.length) return;
+
     setError(null);
-    const newImages = [...selectedImages, ...files];
-    const newUrls = generateImageUrls(files);
+    const newImages = [...selectedImages, ...preparedFiles];
+    const newUrls = generateImageUrls(preparedFiles);
     setSelectedImages(newImages);
     setImageUrls(prev => [...prev, ...newUrls]);
     onImagesChange(newImages);

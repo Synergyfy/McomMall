@@ -9,6 +9,7 @@ import React, {
 import { Plus, X, UploadCloud, Crop } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import MediaCropper from './MediaCropper';
+import { useImageCrop } from '@/components/media/ImageCropProvider';
 
 // Define the shape of a media file object
 interface MediaFile {
@@ -39,6 +40,7 @@ const MultiMediaUpload: React.FC<MultiMediaUploadProps> = ({
   initialMedia = [],
   initialFiles,
 }) => {
+  const { cropImage } = useImageCrop();
   const [mediaFiles, setMediaFiles] = useState<MediaFile[]>(() =>
     (initialFiles ?? []).map(toMediaFile),
   );
@@ -104,12 +106,38 @@ const MultiMediaUpload: React.FC<MultiMediaUploadProps> = ({
   );
 
   const handleFileChange = useCallback(
-    (e: ChangeEvent<HTMLInputElement>) => {
+    async (e: ChangeEvent<HTMLInputElement>) => {
       const files = Array.from(e.target.files || []);
-      handleFiles(files);
       e.target.value = '';
+      if (!files.length) return;
+
+      if (mediaFiles.length + files.length > maxFiles) {
+        setError(`You can only upload a maximum of ${maxFiles} files.`);
+        return;
+      }
+
+      // Ask for a crop decision for every image before it is uploaded. Images
+      // the user cancels are skipped; videos and GIFs are passed straight
+      // through. The dialog offers "Keep original" so cropping is optional.
+      const preparedFiles: File[] = [];
+      for (const file of files) {
+        if (file.type.startsWith('image/') && file.type !== 'image/gif') {
+          const prepared = await cropImage(file, {
+            showAspectOptions: true,
+            title: 'Crop image',
+            description:
+              'Choose a ratio or keep the full image, then tap “Crop & use”.',
+            maxDimension: 2400,
+          });
+          if (prepared) preparedFiles.push(prepared);
+        } else {
+          preparedFiles.push(file);
+        }
+      }
+
+      if (preparedFiles.length) handleFiles(preparedFiles);
     },
-    [handleFiles],
+    [cropImage, handleFiles, maxFiles, mediaFiles.length],
   );
 
   const handleDelete = (index: number) => {

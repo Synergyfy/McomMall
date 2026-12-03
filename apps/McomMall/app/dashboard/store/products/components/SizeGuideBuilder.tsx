@@ -29,6 +29,7 @@ import {
     TooltipProvider,
     TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { useImageCrop } from '@/components/media/ImageCropProvider';
 
 interface SizeGuideBuilderProps {
     value?: SizeGuideConfig;
@@ -41,6 +42,7 @@ const DEFAULT_MEASUREMENT_FIELDS = ['Bust', 'Waist', 'Hip', 'Length', 'UK', 'EU'
 const SHOE_MEASUREMENT_FIELDS = ['Foot Length', 'Width', 'EU', 'UK', 'US'];
 
 export default function SizeGuideBuilder({ value, onChange, detectedSizes = [], gender }: SizeGuideBuilderProps) {
+    const { cropImage } = useImageCrop();
     const [enabled, setEnabled] = useState(value?.enabled || false);
     const [system, setSystem] = useState<SizeGuideConfig['system']>(value?.system || 'international');
     const [measurements, setMeasurements] = useState<SizeGuideMeasurement[]>(value?.measurements || []);
@@ -216,14 +218,21 @@ export default function SizeGuideBuilder({ value, onChange, detectedSizes = [], 
                                             type="file"
                                             className="hidden"
                                             accept="image/*"
-                                            onChange={(e) => {
+                                            onChange={async (e) => {
                                                 const file = e.target.files?.[0];
-                                                if (file) {
-                                                    const url = URL.createObjectURL(file);
-                                                    const newDiag = { ...diagrams, [type]: url };
-                                                    setDiagrams(newDiag);
-                                                    updateConfig(enabled, system, measurements, newDiag);
-                                                }
+                                                e.target.value = '';
+                                                if (!file) return;
+                                                const prepared = await cropImage(file, {
+                                                    showAspectOptions: true,
+                                                    title: `Crop ${type} size guide diagram`,
+                                                    description: 'Choose a ratio or keep the full diagram.',
+                                                    maxDimension: 2000,
+                                                });
+                                                if (!prepared) return;
+                                                const url = URL.createObjectURL(prepared);
+                                                const newDiag = { ...diagrams, [type]: url };
+                                                setDiagrams(newDiag);
+                                                updateConfig(enabled, system, measurements, newDiag);
                                             }}
                                         />
                                     </label>
