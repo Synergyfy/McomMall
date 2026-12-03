@@ -9,6 +9,7 @@ import { Provider, useDispatch } from 'react-redux';
 import { store } from '@/service/store/store';
 import { loadAuthFromCookies } from '@/service/store/authSlice';
 import { useTokenRefresh } from '@/service/auth/useTokenRefresh';
+import { ImageCropProvider } from '@/components/media/ImageCropProvider';
 const AuthLoader = ({ children }: { children: React.ReactNode }) => {
   const dispatch = useDispatch();
   useTokenRefresh();
@@ -34,7 +35,9 @@ export function ClientProviders({
   return (
     <Provider store={store}>
       <QueryClientProvider client={queryClient}>
-        <AuthLoader>{children}</AuthLoader>
+        <AuthLoader>
+          <ImageCropProvider>{children}</ImageCropProvider>
+        </AuthLoader>
         <ReactQueryDevtools initialIsOpen={false} />
       </QueryClientProvider>
     </Provider>

@@ -6,6 +6,7 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { uploadFile } from '@/lib/upload';
+import { useImageCrop } from '@/components/media/ImageCropProvider';
 
 interface OfferImagesEditorProps {
   value: string[];
@@ -18,6 +19,7 @@ export function OfferImagesEditor({
   onChange,
   disabled,
 }: OfferImagesEditorProps) {
+  const { cropImage } = useImageCrop();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isUploading, setIsUploading] = useState(false);
   const [urlDraft, setUrlDraft] = useState('');
@@ -34,12 +36,29 @@ export function OfferImagesEditor({
 
   const handleUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(event.target.files ?? []);
+    event.target.value = '';
     if (!files.length) return;
 
     setIsUploading(true);
     try {
+      // Offer images are 16:9 cards, but the user can keep the full image.
+      const preparedFiles: File[] = [];
+      for (const file of files) {
+        if (!file.type.startsWith('image/')) continue;
+        const prepared = await cropImage(file, {
+          aspect: 16 / 9,
+          showAspectOptions: true,
+          title: 'Crop offer image',
+          description: 'Choose a ratio or keep the full image.',
+          maxDimension: 2000,
+        });
+        if (prepared) preparedFiles.push(prepared);
+      }
+
+      if (!preparedFiles.length) return;
+
       const uploaded = await Promise.all(
-        files.map((file) => uploadFile(file, 'takeads-offers')),
+        preparedFiles.map((file) => uploadFile(file, 'takeads-offers')),
       );
       const urls = uploaded
         .map((result) => result.secure_url)
@@ -57,7 +76,6 @@ export function OfferImagesEditor({
       );
     } finally {
       setIsUploading(false);
-      event.target.value = '';
     }
   };
 

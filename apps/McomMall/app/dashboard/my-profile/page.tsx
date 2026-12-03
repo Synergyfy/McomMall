@@ -842,6 +842,7 @@ const MyProfilePage: NextPage = () => {
             mediaUrl={avatarPreview}
             mediaType="image"
             onCropSave={handleCropSave}
+            onUseOriginal={() => setIsCropping(false)}
             aspect={1} // Square aspect for profile picture
           />
         )}

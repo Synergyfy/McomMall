@@ -10,10 +10,12 @@ import { Label } from '@/components/ui/label';
 import { toast } from 'sonner';
 import { Save, User, Mail, Phone, Globe, Trash2, Plus, ArrowLeft } from 'lucide-react';
 import { uploadFile } from '@/lib/upload';
+import { useImageCrop } from '@/components/media/ImageCropProvider';
 import CentralManagedProfileNotice from '@/components/CentralManagedProfileNotice';
 
 export default function AccountSettingsPage() {
   const router = useRouter();
+  const { cropImage } = useImageCrop();
   const { data: profile, isLoading } = useGetUserProfile();
   const { mutateAsync: updateProfile, isPending: isSaving } = useUpdateUserProfile();
 
@@ -52,12 +54,31 @@ export default function AccountSettingsPage() {
     }
   }, [profile]);
 
-  const handleLogoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (file) {
-      setLogoFile(file);
-      setLogoPreview(URL.createObjectURL(file));
+    e.target.value = '';
+    if (!file) return;
+
+    if (!file.type.startsWith('image/')) {
+      toast.error('Please choose an image file.');
+      return;
     }
+
+    const cropped = await cropImage(file, {
+      aspect: 1,
+      cropShape: 'round',
+      title: 'Crop profile photo',
+      description: 'Square photos look best. Pinch or scroll to zoom.',
+    });
+    if (!cropped) return;
+
+    if (cropped.size > 5 * 1024 * 1024) {
+      toast.error('That image is larger than 5MB. Please choose a smaller one.');
+      return;
+    }
+
+    setLogoFile(cropped);
+    setLogoPreview(URL.createObjectURL(cropped));
   };
 
   const handleSave = async (e: React.FormEvent) => {

@@ -55,6 +55,7 @@ import {
 } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 import { RequireCapability } from '@/components/capability/RequireCapability';
+import { useImageCrop } from '@/components/media/ImageCropProvider';
 
 // --- Main Coupon Form Component ---
 
@@ -86,6 +87,7 @@ interface FormErrors {
 
 export default function CouponForm() {
   const router = useRouter();
+  const { cropImage } = useImageCrop();
   const createCoupon = useAddCoupon();
   const { data: listings } = useGetUserListings();
   const [isSuccess, setIsSuccess] = useState(false);
@@ -134,9 +136,19 @@ export default function CouponForm() {
     setFormData(prev => ({ ...prev, individualUseOnly: checked }));
   };
 
-  const handleFileChange = (file: File | null) => {
-    if (file) {
-      setFormData(prev => ({ ...prev, widgetBackground: file }));
+  const handleFileChange = async (file: File | null) => {
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      return;
+    }
+    const prepared = await cropImage(file, {
+      showAspectOptions: true,
+      title: 'Crop coupon background',
+      description: 'Choose a ratio or keep the full image, then tap “Crop & use”.',
+      maxDimension: 2400,
+    });
+    if (prepared) {
+      setFormData(prev => ({ ...prev, widgetBackground: prepared }));
     }
   };
 

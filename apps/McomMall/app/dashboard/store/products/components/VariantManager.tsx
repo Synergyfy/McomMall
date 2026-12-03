@@ -44,6 +44,7 @@ import {
   DialogTitle,
   DialogFooter
 } from "@/components/ui/dialog"
+import { useImageCrop } from '@/components/media/ImageCropProvider';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -111,6 +112,7 @@ function VariantGroupRows({
   generateSuggestedSku: (combination: Record<string, string>) => string,
   readOnlyPricing?: boolean;
 }) {
+  const { cropImage } = useImageCrop();
   const [isExpanded, setIsExpanded] = useState(true);
   const firstAttrName = attributes[0]?.name;
   const childAttributes = attributes.slice(1);
@@ -265,12 +267,20 @@ function VariantGroupRows({
                 )}
                 <label className="absolute inset-0 cursor-pointer flex items-center justify-center bg-black/50 opacity-0 group-hover:opacity-100 rounded-md transition-opacity">
                   <Upload className="w-3 h-3 text-white" />
-                  <input type="file" className="hidden" accept="image/*" onChange={(e) => {
+                  <input type="file" className="hidden" accept="image/*" onChange={async (e) => {
                     const file = e.target.files?.[0];
-                    if (file) {
-                      const url = URL.createObjectURL(file);
-                      updateVariation(originalIndex, { ...variation, image: url });
-                    }
+                    e.target.value = '';
+                    if (!file) return;
+                    const prepared = await cropImage(file, {
+                      aspect: 1,
+                      showAspectOptions: true,
+                      title: 'Crop variant image',
+                      description: 'Square images look best in the variant table.',
+                      maxDimension: 1200,
+                    });
+                    if (!prepared) return;
+                    const url = URL.createObjectURL(prepared);
+                    updateVariation(originalIndex, { ...variation, image: url });
                   }} />
                 </label>
               </div>

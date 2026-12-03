@@ -1,53 +1,74 @@
 'use client';
 
-import React, { useState, ChangeEvent } from 'react';
+import React, { useRef, useState, ChangeEvent } from 'react';
 import { motion } from 'framer-motion';
 import { LucideImage } from 'lucide-react';
 import clsx from 'clsx';
+import { useImageCrop } from '@/components/media/ImageCropProvider';
 
 interface SingleImageInputProps {
   onImageChange?: (image: File | null) => void;
   className?: string;
+  /** Initial preview (e.g. an existing remote URL). */
+  value?: string | null;
+  /** Maximum size of the original file, in MB. Defaults to 5. */
+  maxSizeMb?: number;
+  aspect?: number;
 }
 
 const SingleImageInput: React.FC<SingleImageInputProps> = ({
   onImageChange,
   className,
+  value,
+  maxSizeMb = 5,
+  aspect,
 }) => {
-  const [preview, setPreview] = useState<string | null>(null);
+  const { cropImage } = useImageCrop();
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [preview, setPreview] = useState<string | null>(value ?? null);
+  const [error, setError] = useState<string | null>(null);
 
-  const handleImageChange = (event: ChangeEvent<HTMLInputElement>) => {
+  const handleImageChange = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
-    if (file) {
-      if (file.size > 5 * 1024 * 1024) {
-        alert('Image size must not exceed 5MB');
-        return;
-      }
+    event.target.value = '';
 
-      // Generate preview for UI
-      setPreview(URL.createObjectURL(file));
-
-      // Pass the raw File back to parent
-      if (onImageChange) {
-        onImageChange(file);
-      }
-    } else {
+    if (!file) {
       setPreview(null);
-      if (onImageChange) {
-        onImageChange(null);
-      }
+      onImageChange?.(null);
+      return;
     }
+
+    if (!file.type.startsWith('image/')) {
+      setError('Please choose an image file.');
+      return;
+    }
+
+    if (file.size > maxSizeMb * 1024 * 1024) {
+      setError(`Image size must not exceed ${maxSizeMb}MB.`);
+      return;
+    }
+
+    const originalUrl = URL.createObjectURL(file);
+    const prepared = await cropImage(file, {
+      aspect,
+      showAspectOptions: true,
+      title: 'Crop image',
+      description: 'Choose a ratio or keep the full image.',
+      maxDimension: 2000,
+    });
+
+    if (!prepared) {
+      URL.revokeObjectURL(originalUrl);
+      return;
+    }
+
+    setError(null);
+    setPreview(URL.createObjectURL(prepared));
+    onImageChange?.(prepared);
   };
 
   const handleClick = () => {
-    const input = document.createElement('input');
-    input.type = 'file';
-    input.accept = 'image/*';
-    input.addEventListener(
-      'change',
-      handleImageChange as unknown as EventListener
-    );
-    input.click();
+    inputRef.current?.click();
   };
 
   return (
@@ -57,9 +78,14 @@ const SingleImageInput: React.FC<SingleImageInputProps> = ({
       transition={{ duration: 0.5 }}
       className={clsx(
         'w-full h-full border-2 border-gray-300 rounded-lg flex items-center justify-center bg-gray-100 cursor-pointer overflow-hidden',
-        className
+        className,
       )}
       onClick={handleClick}
+      role="button"
+      tabIndex={0}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter' || event.key === ' ') handleClick();
+      }}
     >
       {preview ? (
         <img
@@ -72,10 +98,17 @@ const SingleImageInput: React.FC<SingleImageInputProps> = ({
       ) : (
         <div className="flex flex-col items-center text-gray-400">
           <LucideImage size={24} />
-          <p className="text-xs mt-1">Click to upload image (max 5MB)</p>
+          <p className="text-xs mt-1">Tap to upload image (max {maxSizeMb}MB)</p>
         </div>
       )}
-      <input type="file" accept="image/*" className="hidden" />
+      {error && <p className="text-xs text-red-600 px-2">{error}</p>}
+      <input
+        ref={inputRef}
+        type="file"
+        accept="image/*"
+        className="hidden"
+        onChange={handleImageChange}
+      />
     </motion.div>
   );
 };

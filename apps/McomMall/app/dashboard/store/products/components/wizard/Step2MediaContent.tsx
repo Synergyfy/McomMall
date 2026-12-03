@@ -17,6 +17,7 @@ import {
     FileText
 } from 'lucide-react';
 import MediaCropper from '@/components/dashboard/media/MediaCropper';
+import { useImageCrop } from '@/components/media/ImageCropProvider';
 import { uploadFile } from '@/lib/upload';
 import { FieldError } from '@/lib/form-validation';
 import { toast } from 'sonner';
@@ -31,6 +32,7 @@ interface Step2Props {
 }
 
 export default function Step2MediaContent({ formData, updateFormData, onNext, onBack, onSaveDraft, errors }: Step2Props) {
+    const { cropImage } = useImageCrop();
     const [croppingIndex, setCroppingIndex] = React.useState<{ index: number, type: 'image' | 'video' } | null>(null);
     const [isUploadingImage, setIsUploadingImage] = React.useState(false);
     const [isUploadingVideo, setIsUploadingVideo] = React.useState(false);
@@ -102,14 +104,29 @@ export default function Step2MediaContent({ formData, updateFormData, onNext, on
 
     const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
         if (!e.target.files?.length) return;
+        const selectedFiles = Array.from(e.target.files);
+        e.target.value = '';
         setIsUploadingImage(true);
         try {
-            const files = Array.from(e.target.files);
-            const uploadPromises = files.map(file => uploadFile(file));
-            const results = await Promise.all(uploadPromises);
+            // Let the user crop each selected image or keep it as-is before it
+            // is uploaded. Cancelling a crop skips that one image.
+            const preparedFiles: File[] = [];
+            for (const file of selectedFiles) {
+                const prepared = await cropImage(file, {
+                    showAspectOptions: true,
+                    title: 'Crop product image',
+                    description: 'Choose a ratio or keep the full image, then tap “Crop & use”.',
+                    maxDimension: 2400,
+                });
+                if (prepared) preparedFiles.push(prepared);
+            }
+
+            if (!preparedFiles.length) return;
+
+            const results = await Promise.all(preparedFiles.map(file => uploadFile(file)));
             const newImages = results.map(r => r.secure_url);
             updateFormData({ images: [...(formData.images || []), ...newImages] });
-            toast.success(`${newImages.length} images uploaded successfully!`);
+            toast.success(`${newImages.length} image${newImages.length === 1 ? '' : 's'} uploaded successfully!`);
         } catch (error) {
             console.error('Upload failed:', error);
             toast.error('Failed to upload images.');

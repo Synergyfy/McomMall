@@ -1,63 +1,21 @@
 "use client";
 
-import { useState, useCallback, useEffect } from "react";
+import { useState, useEffect } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { Upload, Camera, Check, AlertCircle, Loader2, Wallet, Clock, X } from "lucide-react";
+import { Upload, Camera, Check, AlertCircle, Loader2, Wallet, Clock } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useCreateTerminalClaim, useGetTerminalConfig } from "@/service/terminal-cashback/hook";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Checkbox } from "@/components/ui/checkbox";
 import { toast } from "sonner";
 import { uploadFile } from "@/lib/upload";
-import Cropper, { Area } from "react-easy-crop";
+import { useImageCrop } from "@/components/media/ImageCropProvider";
 import { useAuth } from "@/service/auth/hook";
 import { AuthModal } from "@/components/AuthModal";
-
-// Utility for cropping image
-async function getCroppedImg(imageSrc: string, pixelCrop: Area): Promise<File> {
-  const image = await new Promise<HTMLImageElement>((resolve, reject) => {
-    const img = new window.Image();
-    img.addEventListener("load", () => resolve(img));
-    img.addEventListener("error", (error) => reject(error));
-    img.src = imageSrc;
-  });
-
-  const canvas = document.createElement("canvas");
-  const ctx = canvas.getContext("2d");
-
-  if (!ctx) throw new Error("No 2d context");
-
-  canvas.width = pixelCrop.width;
-  canvas.height = pixelCrop.height;
-
-  ctx.drawImage(
-    image,
-    pixelCrop.x,
-    pixelCrop.y,
-    pixelCrop.width,
-    pixelCrop.height,
-    0,
-    0,
-    pixelCrop.width,
-    pixelCrop.height
-  );
-
-  return new Promise((resolve, reject) => {
-    canvas.toBlob((blob) => {
-      if (!blob) {
-        reject(new Error("Canvas is empty"));
-        return;
-      }
-      const file = new File([blob], "cropped-receipt.jpg", { type: "image/jpeg" });
-      resolve(file);
-    }, "image/jpeg");
-  });
-}
 
 // Mock Data for the Terminal/Business
 const MOCK_BUSINESS = {
@@ -88,13 +46,7 @@ export default function ClaimPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [showAuthModal, setShowAuthModal] = useState(false);
-
-  // Cropping State
-  const [cropImage, setCropImage] = useState<string | null>(null);
-  const [crop, setCrop] = useState({ x: 0, y: 0 });
-  const [zoom, setZoom] = useState(1);
-  const [croppedAreaPixels, setCroppedAreaPixels] = useState<Area | null>(null);
-  const [showCropper, setShowCropper] = useState(false);
+  const { cropImage } = useImageCrop();
 
   // Derived business data from config or fallback to mock
   const business = config ? {
@@ -108,32 +60,22 @@ export default function ClaimPage() {
     })) || []
   } : MOCK_BUSINESS;
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files && e.target.files[0]) {
-      const selectedFile = e.target.files[0];
-      const imageUrl = URL.createObjectURL(selectedFile);
-      setCropImage(imageUrl);
-      setShowCropper(true);
-    }
-  };
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const selectedFile = e.target.files?.[0];
+    e.target.value = '';
+    if (!selectedFile) return;
 
-  const onCropComplete = useCallback((_area: Area, pixels: Area) => {
-    setCroppedAreaPixels(pixels);
-  }, []);
+    const prepared = await cropImage(selectedFile, {
+      showAspectOptions: true,
+      title: 'Crop receipt',
+      description:
+        'Keep the date and total visible. Choose a ratio or keep the full photo.',
+      maxDimension: 2400,
+    });
+    if (!prepared) return;
 
-  const handleCropConfirm = async () => {
-    if (cropImage && croppedAreaPixels) {
-      try {
-        const croppedFile = await getCroppedImg(cropImage, croppedAreaPixels);
-        setFile(croppedFile);
-        setPreviewUrl(URL.createObjectURL(croppedFile));
-        setShowCropper(false);
-        setCropImage(null);
-      } catch (e) {
-        console.error(e);
-        toast.error("Failed to crop image");
-      }
-    }
+    setFile(prepared);
+    setPreviewUrl(URL.createObjectURL(prepared));
   };
 
   const resetForm = () => {
@@ -438,52 +380,6 @@ export default function ClaimPage() {
           </Button>
         </CardFooter>
       </Card>
-
-      {/* Cropping Dialog */}
-      <Dialog open={showCropper} onOpenChange={setShowCropper}>
-        <DialogContent className="sm:max-w-lg p-0 overflow-hidden bg-black border-none">
-          <DialogHeader className="p-4 bg-white">
-            <DialogTitle>Crop Your Receipt</DialogTitle>
-          </DialogHeader>
-          <div className="relative h-[400px] w-full bg-gray-900">
-            {cropImage && (
-              <Cropper
-                image={cropImage}
-                crop={crop}
-                zoom={zoom}
-                aspect={4 / 5} // Adjust aspect ratio as needed for receipts
-                onCropChange={setCrop}
-                onCropComplete={onCropComplete}
-                onZoomChange={setZoom}
-              />
-            )}
-          </div>
-          <DialogFooter className="p-4 bg-white flex flex-row gap-2 sm:justify-between items-center">
-            <div className="flex-1">
-              <input
-                type="range"
-                min={1}
-                max={3}
-                step={0.1}
-                value={zoom}
-                onChange={(e) => setZoom(Number(e.target.value))}
-                className="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-orange-500"
-              />
-            </div>
-            <div className="flex gap-2">
-              <Button variant="outline" onClick={() => {
-                setShowCropper(false);
-                setCropImage(null);
-              }}>
-                Cancel
-              </Button>
-              <Button className="bg-orange-500 hover:bg-orange-600 text-white" onClick={handleCropConfirm}>
-                Apply Crop
-              </Button>
-            </div>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
 
       <AuthModal
         isOpen={showAuthModal}

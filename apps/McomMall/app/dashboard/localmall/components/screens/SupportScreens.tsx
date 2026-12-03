@@ -23,6 +23,7 @@ import {
 import api from '@/service/api';
 import { pickCentralBusiness } from '@/lib/central-business';
 import { uploadFile } from '@/lib/upload';
+import { useImageCrop } from '@/components/media/ImageCropProvider';
 
 // ─── HUB PARTICIPATION SCREEN ────────────────────────────────────────────────
 interface HubParticipationScreenProps {
@@ -109,6 +110,7 @@ export const IdVerificationScreen: FC<IdVerificationScreenProps> = ({
   onNavigate,
   businessName,
 }) => {
+  const { cropImage } = useImageCrop();
   const [docs, setDocs] = useState<VerifyDoc[]>([
     { type: 'proof_id', name: 'Director Identification (ID / Passport)', status: 'none' },
     { type: 'company_reg', name: 'Company Registration Certificate', status: 'none' },
@@ -152,8 +154,22 @@ export const IdVerificationScreen: FC<IdVerificationScreenProps> = ({
   const hasPending = docs.some((d) => d.status === 'pending');
 
   const handleUpload = async (e: React.ChangeEvent<HTMLInputElement>, type: string) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+    const selectedFile = e.target.files?.[0];
+    e.target.value = '';
+    if (!selectedFile) return;
+
+    let file = selectedFile;
+    if (selectedFile.type.startsWith('image/')) {
+      const prepared = await cropImage(selectedFile, {
+        showAspectOptions: true,
+        title: 'Crop document',
+        description:
+          'Make sure all corners and text stay visible. You can also keep the original photo.',
+        maxDimension: 2400,
+      });
+      if (!prepared) return;
+      file = prepared;
+    }
 
     setUploadingType(type);
     try {

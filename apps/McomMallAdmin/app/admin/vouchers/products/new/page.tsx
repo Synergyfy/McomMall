@@ -8,6 +8,7 @@ import { CreateVoucherProductDto } from '@/service/vouchers/types';
 import { useAddVoucherProduct } from '@/service/hooks/useVoucherService';
 import { toast } from 'sonner';
 import { useRouter } from 'next/navigation';
+import { extractFile } from '@/lib/image-crop';
 
 type VoucherProductFormValues = Omit<CreateVoucherProductDto, 'backgroundImage' | 'logoUrl'> & {
   backgroundImage?: any;
@@ -35,10 +36,10 @@ export default function NewVoucherProductPage() {
     setIsSubmitting(true);
     try {
       let imageUrl: string | undefined;
-      if (data.backgroundImage && data.backgroundImage.length > 0) {
-        const file = data.backgroundImage[0];
+      const backgroundFile = extractFile(data.backgroundImage);
+      if (backgroundFile) {
         const formData = new FormData();
-        formData.append('file', file);
+        formData.append('file', backgroundFile);
 
         const response = await fetch('/api/upload/vouchers', {
           method: 'POST',
@@ -54,25 +55,24 @@ export default function NewVoucherProductPage() {
       }
 
       let logoUrl: string | undefined;
-      if (data.logoUrl && data.logoUrl.length > 0) {
-        if (data.logoUrl[0] instanceof File) {
-          const formData = new FormData();
-          formData.append('file', data.logoUrl[0]);
+      const logoFile = extractFile(data.logoUrl);
+      if (logoFile) {
+        const formData = new FormData();
+        formData.append('file', logoFile);
 
-          const response = await fetch('/api/upload/vouchers', {
-            method: 'POST',
-            body: formData,
-          });
+        const response = await fetch('/api/upload/vouchers', {
+          method: 'POST',
+          body: formData,
+        });
 
-          if (!response.ok) {
-            throw new Error('Failed to upload logo');
-          }
-
-          const result = await response.json();
-          logoUrl = result.secure_url;
-        } else if (typeof data.logoUrl === 'string') {
-          logoUrl = data.logoUrl;
+        if (!response.ok) {
+          throw new Error('Failed to upload logo');
         }
+
+        const result = await response.json();
+        logoUrl = result.secure_url;
+      } else if (typeof data.logoUrl === 'string') {
+        logoUrl = data.logoUrl;
       }
 
       const expiryDays = data.expiryDays;
