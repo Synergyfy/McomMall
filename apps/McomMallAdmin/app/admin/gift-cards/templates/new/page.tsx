@@ -20,9 +20,11 @@ import {
 
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import GiftCardPreview from '@/components/gift-card/gift-card-preview';
+import { useImageCrop } from '@/components/media/ImageCropProvider';
 
 
 const CreateGiftCardTemplatePage = () => {
+  const { cropImage } = useImageCrop();
   const [formData, setFormData] = useState<Partial<CreateGiftCardTemplateDto>>({
     name: '',
     description: '',
@@ -67,12 +69,20 @@ const CreateGiftCardTemplatePage = () => {
     setFormData((prev) => ({ ...prev, [field]: checked }));
   };
 
-  const handleImageChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleImageChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (file) {
-      setImageFile(file);
-      setImagePreview(URL.createObjectURL(file));
-      setFormData(prev => ({ ...prev, backgroundImageUrl: URL.createObjectURL(file) }));
+      const prepared = await cropImage(file, {
+        showAspectOptions: true,
+        title: 'Crop gift card background',
+        description: 'Choose the card ratio or keep the full image.',
+        maxDimension: 2400,
+      });
+      if (!prepared) return;
+      setImageFile(prepared);
+      setImagePreview(URL.createObjectURL(prepared));
+      setFormData(prev => ({ ...prev, backgroundImageUrl: URL.createObjectURL(prepared) }));
       setErrors((prev) => {
         const newErrors = { ...prev };
         delete newErrors.backgroundImageUrl;
@@ -85,11 +95,19 @@ const CreateGiftCardTemplatePage = () => {
     }
   };
 
-  const handleLogoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleLogoChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (file) {
-      setLogoFile(file);
-      const previewUrl = URL.createObjectURL(file);
+      const prepared = await cropImage(file, {
+        showAspectOptions: true,
+        title: 'Crop company logo',
+        description: 'Keep the full logo or crop it to a tidy shape.',
+        maxDimension: 1200,
+      });
+      if (!prepared) return;
+      setLogoFile(prepared);
+      const previewUrl = URL.createObjectURL(prepared);
       setLogoPreview(previewUrl);
       setFormData(prev => ({ ...prev, logoUrl: previewUrl }));
     } else {
@@ -292,7 +310,7 @@ const CreateGiftCardTemplatePage = () => {
 
               <div>
                 <Label htmlFor="image">Background Image (optional)</Label>
-                <Input id="image" type="file" onChange={handleImageChange} className="mt-1" disabled={isPending || isUploading} />
+                <Input id="image" type="file" accept="image/*" onChange={handleImageChange} className="mt-1" disabled={isPending || isUploading} />
                 {imagePreview && (
                   <div className="mt-4">
                     <img src={imagePreview} alt="Image preview" className="w-full h-48 object-cover rounded-md" width={500} height={300} />
@@ -303,7 +321,7 @@ const CreateGiftCardTemplatePage = () => {
 
               <div>
                 <Label htmlFor="logo">Company Logo (optional)</Label>
-                <Input id="logo" type="file" onChange={handleLogoChange} className="mt-1" disabled={isPending || isUploading} />
+                <Input id="logo" type="file" accept="image/*" onChange={handleLogoChange} className="mt-1" disabled={isPending || isUploading} />
                 {logoPreview && (
                   <div className="mt-4 flex justify-center p-4 bg-slate-50 rounded-xl border border-dashed">
                     <div className="relative h-20 w-20">

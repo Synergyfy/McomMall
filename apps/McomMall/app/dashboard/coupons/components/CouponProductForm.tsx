@@ -18,6 +18,8 @@ import { Switch } from '@/components/ui/switch';
 import { CreateCouponProductDto, CouponProduct, UpdateCouponProductDto } from '@/service/coupon-products/types';
 import { X } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { useImageCrop } from '@/components/media/ImageCropProvider';
+import { fileListFromFile } from '@/lib/image-crop';
 
 
 const formSchema = z.object({
@@ -43,6 +45,7 @@ interface CouponProductFormProps {
 }
 
 export function CouponProductForm({ couponProduct, onSubmit }: CouponProductFormProps) {
+  const { cropImage } = useImageCrop();
   const sanitizedDefaultValues = React.useMemo(() => {
     if (!couponProduct) {
       return {
@@ -269,12 +272,20 @@ export function CouponProductForm({ couponProduct, onSubmit }: CouponProductForm
               <FormControl>
                 <Input
                   type="file"
-                  onChange={(e) => {
+                  accept="image/*"
+                  onChange={async (e) => {
                     const file = e.target.files?.[0];
-                    if (file) {
-                      field.onChange(e.target.files);
-                      setImagePreview(URL.createObjectURL(file));
-                    }
+                    e.target.value = '';
+                    if (!file) return;
+                    const prepared = await cropImage(file, {
+                      showAspectOptions: true,
+                      title: 'Crop background image',
+                      description: 'Choose a ratio or keep the full image.',
+                      maxDimension: 2400,
+                    });
+                    if (!prepared) return;
+                    field.onChange(fileListFromFile(prepared) ?? prepared);
+                    setImagePreview(URL.createObjectURL(prepared));
                   }}
                 />
               </FormControl>

@@ -22,6 +22,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from '@/components/ui/tooltip';
+import { useImageCrop } from '@/components/media/ImageCropProvider';
 
 // --- Custom Helper Component ---
 const Card = ({
@@ -38,6 +39,7 @@ const Card = ({
 export const ClaimBusinessModal: React.FC<{ place_id: string }> = ({
   place_id,
 }) => {
+  const { cropImage } = useImageCrop();
   const [isOpen, setIsOpen] = useState(false);
   const [formData, setFormData] = useState({
     firstName: '',
@@ -81,27 +83,38 @@ export const ClaimBusinessModal: React.FC<{ place_id: string }> = ({
   };
 
   // --- Handle File Changes ---
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const selectedFile = e.target.files?.[0];
-    if (selectedFile) {
-      if (selectedFile.size > 10 * 1024 * 1024) {
-        setErrors(prev => ({
-          ...prev,
-          file: 'File size cannot exceed 10 MB.',
-        }));
-        setFile(null);
-        if (fileInputRef.current) {
-          fileInputRef.current.value = '';
-        }
-      } else {
-        setFile(selectedFile);
-        // Clear file error if a valid file is selected
-        if (errors.file) {
-          const newErrors = { ...errors };
-          delete newErrors.file;
-          setErrors(newErrors);
-        }
-      }
+    e.target.value = '';
+    if (!selectedFile) return;
+
+    if (selectedFile.size > 10 * 1024 * 1024) {
+      setErrors(prev => ({
+        ...prev,
+        file: 'File size cannot exceed 10 MB.',
+      }));
+      setFile(null);
+      return;
+    }
+
+    let prepared = selectedFile;
+    if (selectedFile.type.startsWith('image/')) {
+      const cropped = await cropImage(selectedFile, {
+        showAspectOptions: true,
+        title: 'Crop supporting document',
+        description: 'You can crop the photo or keep it as it is.',
+        maxDimension: 2400,
+      });
+      if (!cropped) return;
+      prepared = cropped;
+    }
+
+    setFile(prepared);
+    // Clear file error if a valid file is selected
+    if (errors.file) {
+      const newErrors = { ...errors };
+      delete newErrors.file;
+      setErrors(newErrors);
     }
   };
 
@@ -242,6 +255,7 @@ export const ClaimBusinessModal: React.FC<{ place_id: string }> = ({
                   ref={fileInputRef}
                   id="file-upload"
                   type="file"
+                  accept="image/*,.pdf,application/pdf"
                   className="hidden"
                   onChange={handleFileChange}
                 />

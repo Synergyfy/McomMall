@@ -7,6 +7,7 @@ import { CreateCouponProductDto, UpdateCouponProductDto } from '@/service/coupon
 import { useCreateCouponProduct } from '@/service/coupon-products/hooks';
 import { toast } from 'sonner';
 import { useRouter } from 'next/navigation';
+import { extractFile } from '@/lib/image-crop';
 
 const NewCouponProductPage = () => {
   const form = useForm<CreateCouponProductDto>();
@@ -20,10 +21,10 @@ const NewCouponProductPage = () => {
       let imageUrl: string | undefined = typeof data.backgroundImage === 'string' ? data.backgroundImage : undefined;
       let logoUrl: string | undefined = typeof data.logoUrl === 'string' ? data.logoUrl : undefined;
 
-      if (data.backgroundImage && (data.backgroundImage as any) instanceof FileList && (data.backgroundImage as any).length > 0) {
-        const file = (data.backgroundImage as any)[0];
+      const backgroundFile = extractFile(data.backgroundImage);
+      if (backgroundFile) {
         const formData = new FormData();
-        formData.append('file', file);
+        formData.append('file', backgroundFile);
 
         const response = await fetch('/api/upload/coupons', {
           method: 'POST',
@@ -36,10 +37,10 @@ const NewCouponProductPage = () => {
         }
       }
 
-      if (data.logoUrl && (data.logoUrl as any) instanceof FileList && (data.logoUrl as any).length > 0) {
-        const file = (data.logoUrl as any)[0];
+      const logoFile = extractFile(data.logoUrl);
+      if (logoFile) {
         const formData = new FormData();
-        formData.append('file', file);
+        formData.append('file', logoFile);
 
         const response = await fetch('/api/upload/coupons', {
           method: 'POST',

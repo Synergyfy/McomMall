@@ -7,6 +7,7 @@ import { CouponProductForm } from '@/app/dashboard/coupons/components/CouponProd
 import { Loader } from 'lucide-react';
 import { UpdateCouponProductDto, CreateCouponProductDto } from '@/service/coupon-products/types';
 import { toast } from 'sonner';
+import { extractFile } from '@/lib/image-crop';
 
 const EditCouponProductPage = () => {
   const { id } = useParams();
@@ -36,10 +37,10 @@ const EditCouponProductPage = () => {
     setIsSubmitting(true);
     try {
       let imageUrl: string | undefined = couponProduct.backgroundImage;
-      if (data.backgroundImage && data.backgroundImage.length > 0 && typeof data.backgroundImage !== 'string') {
-        const file = data.backgroundImage[0];
+      const backgroundFile = extractFile(data.backgroundImage);
+      if (backgroundFile) {
         const formData = new FormData();
-        formData.append('file', file);
+        formData.append('file', backgroundFile);
 
         const response = await fetch('/api/upload/coupons', {
           method: 'POST',

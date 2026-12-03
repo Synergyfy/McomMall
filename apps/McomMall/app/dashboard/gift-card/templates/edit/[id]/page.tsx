@@ -21,12 +21,14 @@ import { pickCentralBusiness } from '@/lib/central-business';
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Check, ChevronsUpDown } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useImageCrop } from '@/components/media/ImageCropProvider';
 
 
 const EditGiftCardTemplatePage = () => {
   const router = useRouter();
   const params = useParams();
   const id = params.id as string;
+  const { cropImage } = useImageCrop();
 
   const { data: template, isPending: isFetching } = useGetGiftCardTemplateById(id);
   const { mutate: updateTemplate, isPending: isUpdating } = useUpdateGiftCardTemplate();
@@ -129,31 +131,55 @@ const EditGiftCardTemplatePage = () => {
     setFormData((prev) => ({ ...prev, [field]: checked }));
   };
 
-  const handleImageChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleImageChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (file) {
-      setImageFile(file);
-      setImagePreview(URL.createObjectURL(file));
-      setFormData(prev => ({ ...prev, backgroundImageUrl: URL.createObjectURL(file) }));
-      setErrors((prev) => {
-        const newErrors = { ...prev };
-        delete newErrors.backgroundImageUrl;
-        return newErrors;
-      });
+    e.target.value = '';
+    if (!file) {
+      setImageFile(null);
+      setImagePreview(null);
+      setFormData(prev => ({ ...prev, backgroundImageUrl: '' }));
+      return;
     }
+
+    const prepared = await cropImage(file, {
+      showAspectOptions: true,
+      title: 'Crop gift card background',
+      description: 'Choose the card ratio or keep the full image.',
+      maxDimension: 2400,
+    });
+    if (!prepared) return;
+
+    setImageFile(prepared);
+    setImagePreview(URL.createObjectURL(prepared));
+    setFormData(prev => ({ ...prev, backgroundImageUrl: URL.createObjectURL(prepared) }));
+    setErrors((prev) => {
+      const newErrors = { ...prev };
+      delete newErrors.backgroundImageUrl;
+      return newErrors;
+    });
   };
 
-  const handleLogoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleLogoChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (file) {
-      setLogoFile(file);
-      setLogoPreview(URL.createObjectURL(file));
-      setFormData(prev => ({ ...prev, logoUrl: URL.createObjectURL(file) }));
-    } else {
+    e.target.value = '';
+    if (!file) {
       setLogoFile(null);
       setLogoPreview(null);
       setFormData(prev => ({ ...prev, logoUrl: '' }));
+      return;
     }
+
+    const prepared = await cropImage(file, {
+      showAspectOptions: true,
+      title: 'Crop business logo',
+      description: 'Keep the full logo or crop to a tidy shape.',
+      maxDimension: 1200,
+    });
+    if (!prepared) return;
+
+    setLogoFile(prepared);
+    setLogoPreview(URL.createObjectURL(prepared));
+    setFormData(prev => ({ ...prev, logoUrl: URL.createObjectURL(prepared) }));
   };
 
   const handleFixedAmountKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -406,7 +432,7 @@ const EditGiftCardTemplatePage = () => {
 
               <div>
                 <Label htmlFor="logo">Business Logo (optional)</Label>
-                <Input id="logo" type="file" onChange={handleLogoChange} className="mt-1" disabled={isUpdating || isUploading || isFetching} />
+                <Input id="logo" type="file" accept="image/*" onChange={handleLogoChange} className="mt-1" disabled={isUpdating || isUploading || isFetching} />
                 {logoPreview && (
                   <div className="mt-4">
                     <img src={logoPreview} alt="Logo preview" className="w-24 h-24 object-contain rounded-md border" />
@@ -416,7 +442,7 @@ const EditGiftCardTemplatePage = () => {
 
               <div>
                 <Label htmlFor="image">Background Image (optional)</Label>
-                <Input id="image" type="file" onChange={handleImageChange} className="mt-1" disabled={isUpdating || isUploading || isFetching} />
+                <Input id="image" type="file" accept="image/*" onChange={handleImageChange} className="mt-1" disabled={isUpdating || isUploading || isFetching} />
                 {imagePreview && (
                   <div className="mt-4">
                     <img src={imagePreview} alt="Image preview" className="w-full h-48 object-cover rounded-md" width={500} height={300} />

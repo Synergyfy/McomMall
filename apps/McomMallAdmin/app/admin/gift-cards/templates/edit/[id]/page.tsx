@@ -20,11 +20,13 @@ import {
 
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import GiftCardPreview from '@/components/gift-card/gift-card-preview';
+import { useImageCrop } from '@/components/media/ImageCropProvider';
 
 const EditGiftCardTemplatePage = () => {
     const params = useParams();
     const id = params.id as string;
     const router = useRouter();
+    const { cropImage } = useImageCrop();
 
     const { data: template, isLoading: isLoadingTemplate } = useGetGiftCardTemplateById(id);
     const { mutate, isPending } = useUpdateGiftCardTemplate();
@@ -85,22 +87,36 @@ const EditGiftCardTemplatePage = () => {
         setFormData((prev) => ({ ...prev, [field]: checked }));
     };
 
-    const handleImageChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const handleImageChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
         const file = e.target.files?.[0];
-        if (file) {
-            setImageFile(file);
-            setImagePreview(URL.createObjectURL(file));
-            setFormData(prev => ({ ...prev, backgroundImageUrl: URL.createObjectURL(file) }));
-        }
+        e.target.value = '';
+        if (!file) return;
+        const prepared = await cropImage(file, {
+            showAspectOptions: true,
+            title: 'Crop gift card background',
+            description: 'Choose the card ratio or keep the full image.',
+            maxDimension: 2400,
+        });
+        if (!prepared) return;
+        setImageFile(prepared);
+        setImagePreview(URL.createObjectURL(prepared));
+        setFormData(prev => ({ ...prev, backgroundImageUrl: URL.createObjectURL(prepared) }));
     };
 
-    const handleLogoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const handleLogoChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
         const file = e.target.files?.[0];
-        if (file) {
-            setLogoFile(file);
-            setLogoPreview(URL.createObjectURL(file));
-            setFormData(prev => ({ ...prev, logoUrl: URL.createObjectURL(file) }));
-        }
+        e.target.value = '';
+        if (!file) return;
+        const prepared = await cropImage(file, {
+            showAspectOptions: true,
+            title: 'Crop company logo',
+            description: 'Keep the full logo or crop it to a tidy shape.',
+            maxDimension: 1200,
+        });
+        if (!prepared) return;
+        setLogoFile(prepared);
+        setLogoPreview(URL.createObjectURL(prepared));
+        setFormData(prev => ({ ...prev, logoUrl: URL.createObjectURL(prepared) }));
     };
 
     const handleFixedAmountKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -256,7 +272,7 @@ const EditGiftCardTemplatePage = () => {
                             </div>
                             <div>
                                 <Label htmlFor="image">Background Image (optional)</Label>
-                                <Input id="image" type="file" onChange={handleImageChange} disabled={isPending || isUploading} />
+                                <Input id="image" type="file" accept="image/*" onChange={handleImageChange} disabled={isPending || isUploading} />
                                 {imagePreview && (
                                     <div className="mt-4 relative h-48 w-full">
                                         <img src={imagePreview} alt="Preview" className="absolute inset-0 h-full w-full object-cover rounded-md" />
@@ -265,7 +281,7 @@ const EditGiftCardTemplatePage = () => {
                             </div>
                             <div>
                                 <Label htmlFor="logo">Company Logo (optional)</Label>
-                                <Input id="logo" type="file" onChange={handleLogoChange} disabled={isPending || isUploading} />
+                                <Input id="logo" type="file" accept="image/*" onChange={handleLogoChange} disabled={isPending || isUploading} />
                                 {logoPreview && (
                                     <div className="mt-4 flex justify-center p-4 bg-slate-50 rounded-xl border border-dashed">
                                         <div className="relative h-20 w-20">

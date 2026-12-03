@@ -8,6 +8,7 @@ import { useGetVoucherProduct, useEditVoucherProduct } from '@/service/hooks/use
 import { toast } from 'sonner';
 import { useRouter, useParams } from 'next/navigation';
 import { Loader2 } from 'lucide-react';
+import { extractFile } from '@/lib/image-crop';
 
 export default function EditVoucherProductPage() {
     const params = useParams();
@@ -43,10 +44,10 @@ export default function EditVoucherProductPage() {
         try {
             let imageUrl: string | undefined = voucherProduct?.backgroundImage;
 
-            if (data.backgroundImage && data.backgroundImage.length > 0 && typeof data.backgroundImage !== 'string') {
-                const file = (data.backgroundImage as unknown as FileList)[0];
+            const backgroundFile = extractFile(data.backgroundImage);
+            if (backgroundFile) {
                 const formData = new FormData();
-                formData.append('file', file);
+                formData.append('file', backgroundFile);
 
                 const response = await fetch('/api/upload/vouchers', {
                     method: 'POST',
@@ -59,10 +60,10 @@ export default function EditVoucherProductPage() {
             }
 
             let logoUrl: string | undefined = voucherProduct?.logoUrl;
-            if (data.logoUrl && (data.logoUrl as any).length > 0 && typeof data.logoUrl !== 'string') {
-                const file = (data.logoUrl as unknown as FileList)[0];
+            const logoFile = extractFile(data.logoUrl);
+            if (logoFile) {
                 const formData = new FormData();
-                formData.append('file', file);
+                formData.append('file', logoFile);
                 const response = await fetch('/api/upload/logo', {
                     method: 'POST',
                     body: formData,

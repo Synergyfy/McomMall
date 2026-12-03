@@ -24,6 +24,8 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from '@/components/ui/tooltip';
+import { useImageCrop } from '@/components/media/ImageCropProvider';
+import { fileListFromFile } from '@/lib/image-crop';
 
 const LabelWithTooltip = ({ label, tooltip }: { label: string; tooltip: string }) => (
   <div className="flex items-center gap-2">
@@ -64,6 +66,7 @@ interface CouponProductFormProps {
 }
 
 export function CouponProductForm({ couponProduct, onSubmit }: CouponProductFormProps) {
+  const { cropImage } = useImageCrop();
   const sanitizedDefaultValues = React.useMemo(() => {
     if (!couponProduct) {
       return {
@@ -296,12 +299,20 @@ export function CouponProductForm({ couponProduct, onSubmit }: CouponProductForm
               <FormControl>
                 <Input
                   type="file"
-                  onChange={(e) => {
+                  accept="image/*"
+                  onChange={async (e) => {
                     const file = e.target.files?.[0];
-                    if (file) {
-                      field.onChange(e.target.files);
-                      setImagePreview(URL.createObjectURL(file));
-                    }
+                    e.target.value = '';
+                    if (!file) return;
+                    const prepared = await cropImage(file, {
+                      showAspectOptions: true,
+                      title: 'Crop background image',
+                      description: 'Choose a ratio or keep the full image.',
+                      maxDimension: 2400,
+                    });
+                    if (!prepared) return;
+                    field.onChange(fileListFromFile(prepared) ?? prepared);
+                    setImagePreview(URL.createObjectURL(prepared));
                   }}
                 />
               </FormControl>
@@ -323,12 +334,20 @@ export function CouponProductForm({ couponProduct, onSubmit }: CouponProductForm
               <FormControl>
                 <Input
                   type="file"
-                  onChange={(e) => {
+                  accept="image/*"
+                  onChange={async (e) => {
                     const file = e.target.files?.[0];
-                    if (file) {
-                      field.onChange(e.target.files);
-                      setLogoPreview(URL.createObjectURL(file));
-                    }
+                    e.target.value = '';
+                    if (!file) return;
+                    const prepared = await cropImage(file, {
+                      showAspectOptions: true,
+                      title: 'Crop logo',
+                      description: 'Keep the full logo or crop it to a tidy shape.',
+                      maxDimension: 1200,
+                    });
+                    if (!prepared) return;
+                    field.onChange(fileListFromFile(prepared) ?? prepared);
+                    setLogoPreview(URL.createObjectURL(prepared));
                   }}
                 />
               </FormControl>
