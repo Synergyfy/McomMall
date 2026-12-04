@@ -18,12 +18,9 @@ out/
 .turbo/
 
 # Environment files
-.env
-.env.local
 .env.development.local
 .env.test.local
 .env.production.local
-.env.*
 
 # Logs
 *.log
@@ -47,7 +44,6 @@ ehthumbs.db
 Desktop.ini
 
 # IDEs
-.vscode/
 .idea/
 *.sublime-project
 *.sublime-workspace
@@ -81,4 +77,5 @@ todo-tracker/
 
 # Agent Rules Directory
 .agent/
-
+
+config.bat

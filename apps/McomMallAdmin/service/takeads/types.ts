@@ -38,6 +38,8 @@ export interface TakeadsOverview {
     dedicatedAccountKey: boolean;
     baseUrl: string;
     syncEnabled: boolean;
+    syncing: boolean;
+    activeSyncType: TakeadsSyncType | null;
   };
   lastSuccessfulSync?: string | null;
   recentSyncRuns: TakeadsSyncRun[];

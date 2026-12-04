@@ -117,6 +117,7 @@ export default function TakeadsOverviewPage() {
   }
 
   const { connection, counts, actions } = data;
+  const syncRunning = connection.syncing;
 
   return (
     <div className="space-y-6">
@@ -136,7 +137,7 @@ export default function TakeadsOverviewPage() {
           <Button
             variant="outline"
             onClick={() => sync.mutate('merchants')}
-            disabled={sync.isPending}
+            disabled={sync.isPending || syncRunning}
           >
             <RefreshCw className="mr-2 h-4 w-4" />
             Sync merchants
@@ -144,14 +145,14 @@ export default function TakeadsOverviewPage() {
           <Button
             variant="outline"
             onClick={() => sync.mutate('coupons')}
-            disabled={sync.isPending}
+            disabled={sync.isPending || syncRunning}
           >
             <Ticket className="mr-2 h-4 w-4" />
             Sync coupons
           </Button>
           <Button
             onClick={() => sync.mutate('reports')}
-            disabled={sync.isPending}
+            disabled={sync.isPending || syncRunning}
           >
             <MousePointerClick className="mr-2 h-4 w-4" />
             Sync reports
@@ -194,6 +195,15 @@ export default function TakeadsOverviewPage() {
           >
             Scheduled sync {connection.syncEnabled ? 'on' : 'off'}
           </Badge>
+          {connection.syncing && (
+            <Badge
+              variant="outline"
+              className="border-sky-200 bg-sky-50 text-sky-700"
+            >
+              <Loader2 className="mr-1 h-3 w-3 animate-spin" />
+              Syncing {connection.activeSyncType}
+            </Badge>
+          )}
           {!connection.dedicatedAccountKey && connection.accountConfigured && (
             <span className="text-xs text-amber-700">
               Using the platform key for reporting. Add TAKEADS_ACCOUNT_API_KEY
