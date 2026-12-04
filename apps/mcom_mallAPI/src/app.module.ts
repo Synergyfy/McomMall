@@ -98,6 +98,7 @@ import { PromotionalOfferModule } from './resources/promotional-offer/promotiona
 import { PromotionOfferModule } from './resources/promotion-offer/promotion-offer.module';
 import { PromotionalCampaignModule } from './resources/promotional-campaign/promotional-campaign.module';
 import { TakeadsModule } from './resources/takeads/takeads.module';
+import { TakedealsModule } from './resources/takedeals/takedeals.module';
 
 @Module({
   imports: [
@@ -122,6 +123,7 @@ import { TakeadsModule } from './resources/takeads/takeads.module';
     PromotionOfferModule,
     PromotionalCampaignModule,
     TakeadsModule,
+    TakedealsModule,
     // Single global EventEmitter instance. Modules (order, shipping, …) inject
     // EventEmitter2 from this root registration instead of calling forRoot().
     EventEmitterModule.forRoot(),

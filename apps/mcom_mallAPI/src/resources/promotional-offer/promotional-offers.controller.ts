@@ -19,7 +19,7 @@ import { User } from '../users/entities/user.entity';
 import { PromotionalOffersService } from './promotional-offers.service';
 import { PublicPromotionalOfferQueryDto } from './dto/promotional-offer-query.dto';
 
-@ApiTags('Affiliate Offers')
+@ApiTags('Awin Offers')
 @Controller('affiliate-offers')
 export class PromotionalOffersController {
   constructor(

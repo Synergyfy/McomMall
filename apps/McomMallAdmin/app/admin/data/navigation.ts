@@ -58,15 +58,15 @@ export const navItems: NavItem[] = [
     { title: 'Catalog Approvals', href: '/admin/moderation', icon: ShieldCheck, description: 'Approve gift cards, vouchers and coupons before they go live', group: 'commerce' },
     { title: 'Products', href: '/admin/products', icon: Package, description: 'Manage marketplace products', group: 'commerce' },
     { title: 'Services', href: '/admin/services', icon: Briefcase, description: 'Manage service listings', group: 'commerce' },
-    { title: 'Marketplace', href: '/admin/marketplace', icon: Store, description: 'Main marketplace settings', group: 'commerce' },
     { title: 'Coupons & Vouchers', href: '/admin/coupons-vouchers', icon: Ticket, description: 'Manage digital coupons and vouchers', group: 'commerce' },
     { title: 'Vouchers', href: '/admin/moderation?resource=voucher-products', icon: Ticket, description: 'Review and manage business vouchers', group: 'commerce' },
 
     { title: 'Promotional Offers', href: '/admin/promotional-offers', icon: BadgePercent, description: 'External products and services with direct purchase links', group: 'promotions' },
-    { title: 'Affiliate Offers', href: '/admin/affiliate-offers', icon: MousePointerClick, description: 'Awin-tracked offers (kept for later configuration)', group: 'promotions' },
+    { title: 'Awin Offers', href: '/admin/affiliate-offers', icon: MousePointerClick, description: 'Awin-tracked offers (kept for later configuration)', group: 'promotions' },
     { title: 'Promotional Campaigns', href: '/admin/promotional-campaigns', icon: Megaphone, description: 'Campaigns available to selected businesses', group: 'promotions' },
     { title: 'Affiliate Reporting', href: '/admin/affiliate', icon: MousePointerClick, description: 'Clicks, transactions and commission attribution', group: 'promotions' },
-    { title: 'Affiliate Marketing', href: '/admin/takeads', icon: Globe, description: 'TakeAds merchants, affiliate products and performance', group: 'promotions' },
+    { title: 'TakeAds Marketing', href: '/admin/takeads', icon: Globe, description: 'TakeAds merchants, affiliate products and performance', group: 'promotions' },
+    { title: 'TakeDeals Affiliate', href: '/admin/takedeals', icon: Ticket, description: 'TakeDeals merchants, coupons and performance', group: 'promotions' },
 
     { title: 'Bookings', href: '/admin/bookings', icon: Clock, description: 'Manage service and product bookings', group: 'payments' },
     { title: 'Transactions', href: '/admin/transactions', icon: CreditCard, description: 'Financial transactions and payouts', group: 'payments' },
