@@ -213,7 +213,8 @@ export class AccessPassAdminController {
 
   @Get('stats')
   @ApiOperation({ summary: 'Access-pass catalogue/grant counts (Admin only)' })
-  stats() {
-    return this.grantsService.getStats();
+  @ApiQuery({ name: 'source', required: false, enum: AccessPassSource })
+  stats(@Query('source') source?: AccessPassSource) {
+    return this.grantsService.getStats(source);
   }
 }

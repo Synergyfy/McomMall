@@ -4,14 +4,7 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Service } from 'src/resources/services/entities/service.entity';
-import { Business } from 'src/resources/listings/entities/listing.entity';
-import { PricingModel } from 'src/resources/services/service.enum';
-import { resolveBusinessTaxonomy } from 'src/common/taxonomy/business-taxonomy';
 import { Repository } from 'typeorm';
-import {
-  AdminServiceStatus,
-  CreateAdminServiceDto,
-} from '../dto/create-admin-service.dto';
 import {
   ServiceQueryDto,
   PaginatedServicesDto,
@@ -25,8 +18,6 @@ export class AdminServicesService {
   constructor(
     @InjectRepository(Service)
     private servicesRepository: Repository<Service>,
-    @InjectRepository(Business)
-    private businessRepository: Repository<Business>,
   ) {}
 
   async getStats(): Promise<ServiceStatsDto> {
@@ -197,39 +188,5 @@ export class AdminServicesService {
     const service = await this.servicesRepository.findOne({ where: { id } });
     if (!service) throw new NotFoundException('Service not found');
     return this.servicesRepository.softDelete(id);
-  }
-
-  async create(dto: CreateAdminServiceDto): Promise<Service> {
-    const business = await this.businessRepository.findOne({
-      where: { id: dto.businessId },
-      relations: ['sector', 'category', 'subCategory'],
-    });
-    if (!business) {
-      throw new NotFoundException(
-        `Business with ID ${dto.businessId} was not found`,
-      );
-    }
-
-    // Admin-created services inherit the same Central business taxonomy as the
-    // merchant-facing flow; the DTO's category is only a fallback.
-    const taxonomy = resolveBusinessTaxonomy(business);
-
-    const service = this.servicesRepository.create({
-      name: dto.name,
-      businessId: dto.businessId,
-      description: dto.description,
-      sector: taxonomy.sector || undefined,
-      category: taxonomy.category || dto.category,
-      subcategory: taxonomy.subCategory || undefined,
-      fixedPrice: dto.fixedPrice,
-      duration: dto.duration ?? 0,
-      pricingModel: PricingModel.FIXED,
-      status:
-        dto.status === AdminServiceStatus.INACTIVE ? 'draft' : 'published',
-      // Admin-authored services are approved on creation.
-      approvalStatus: ApprovalStatus.APPROVED,
-      reviewedAt: new Date(),
-    });
-    return this.servicesRepository.save(service);
   }
 }

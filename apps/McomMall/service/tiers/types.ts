@@ -16,7 +16,6 @@ export interface TierQuotas {
   maxGiftCardTemplates: number;
   maxPromotionalProductImports: number;
   maxPromotionalServiceImports: number;
-  featuredListingAllowance: number;
   // Preserving old fields optionally to avoid breakages if used elsewhere
   maxActiveCampaigns?: number;
   maxActiveRewards?: number;

@@ -168,6 +168,8 @@ export class TakeadsAdminService {
         dedicatedAccountKey: this.client.hasDedicatedAccountKey,
         baseUrl: this.client.baseUrl,
         syncEnabled: this.syncService.enabled,
+        syncing: this.syncService.syncing,
+        activeSyncType: this.syncService.activeSyncType,
       },
       lastSuccessfulSync: lastSuccessful?.finishedAt ?? null,
       recentSyncRuns: recentRuns,

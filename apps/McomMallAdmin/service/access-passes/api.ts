@@ -1,7 +1,11 @@
 import api from '../api';
 import {
+  AccessPassGrantListResponse,
   AccessPassPlan,
+  AccessPassSource,
+  AccessPassStats,
   CreateAccessPassPlanInput,
+  GetAccessPassGrantsParams,
   UpdateAccessPassPlanInput,
 } from './types';
 
@@ -39,5 +43,24 @@ export const deactivateAccessPassPlan = async (
   const { data } = await api.delete<AccessPassPlan>(
     `/access-passes/admin/plans/${id}`,
   );
+  return data;
+};
+
+export const getAccessPassGrants = async (
+  params: GetAccessPassGrantsParams,
+): Promise<AccessPassGrantListResponse> => {
+  const { data } = await api.get<AccessPassGrantListResponse>(
+    '/access-passes/admin/grants',
+    { params },
+  );
+  return data;
+};
+
+export const getAccessPassStats = async (
+  source?: AccessPassSource,
+): Promise<AccessPassStats> => {
+  const { data } = await api.get<AccessPassStats>('/access-passes/admin/stats', {
+    params: source ? { source } : undefined,
+  });
   return data;
 };

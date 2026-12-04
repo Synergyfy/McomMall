@@ -117,6 +117,7 @@ export default function TakedealsOverviewPage() {
   }
 
   const { connection, counts, actions } = data;
+  const syncRunning = connection.syncing;
 
   return (
     <div className="space-y-6">
@@ -124,7 +125,7 @@ export default function TakedealsOverviewPage() {
         <div>
           <h1 className="flex items-center gap-2 text-2xl font-black text-slate-900">
             <Globe className="h-6 w-6 text-sky-600" />
-            TakeDeals Affiliate
+            TakeDeals Offers
           </h1>
           <p className="mt-1 text-sm text-slate-500">
             Import external merchants and deals, review them, and publish only
@@ -136,7 +137,7 @@ export default function TakedealsOverviewPage() {
           <Button
             variant="outline"
             onClick={() => sync.mutate('merchants')}
-            disabled={sync.isPending}
+            disabled={sync.isPending || syncRunning}
           >
             <RefreshCw className="mr-2 h-4 w-4" />
             Sync merchants
@@ -144,14 +145,14 @@ export default function TakedealsOverviewPage() {
           <Button
             variant="outline"
             onClick={() => sync.mutate('coupons')}
-            disabled={sync.isPending}
+            disabled={sync.isPending || syncRunning}
           >
             <Ticket className="mr-2 h-4 w-4" />
             Sync coupons
           </Button>
           <Button
             onClick={() => sync.mutate('reports')}
-            disabled={sync.isPending}
+            disabled={sync.isPending || syncRunning}
           >
             <MousePointerClick className="mr-2 h-4 w-4" />
             Sync reports
@@ -195,6 +196,15 @@ export default function TakedealsOverviewPage() {
           >
             Scheduled sync {connection.syncEnabled ? 'on' : 'off'}
           </Badge>
+          {connection.syncing && (
+            <Badge
+              variant="outline"
+              className="border-sky-200 bg-sky-50 text-sky-700"
+            >
+              <Loader2 className="mr-1 h-3 w-3 animate-spin" />
+              Syncing {connection.activeSyncType}
+            </Badge>
+          )}
           {!connection.dedicatedAccountKey && connection.accountConfigured && (
             <span className="text-xs text-amber-700">
               Add TAKEDEALS_ACCOUNT_API_KEY to enable the TakeDeals connection.

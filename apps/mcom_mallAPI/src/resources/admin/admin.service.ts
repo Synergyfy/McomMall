@@ -254,16 +254,26 @@ export class AdminService {
     };
   }
 
-  async getUserStats(): Promise<UserStatsDto> {
-    const total = await this.userRepository.count();
+  private resolveUserRole(type?: string): UserRole | null {
+    if (!type || type === 'all') return null;
+    if (type === 'business') return UserRole.OWNER;
+    if (type === 'admin') return UserRole.ADMIN;
+    return UserRole.CUSTOMER;
+  }
+
+  async getUserStats(type?: string): Promise<UserStatsDto> {
+    const role = this.resolveUserRole(type);
+    const roleWhere = role ? { role } : {};
+
+    const total = await this.userRepository.count({ where: roleWhere });
     const active = await this.userRepository.count({
-      where: { isActive: true, isEmailVerified: true },
+      where: { ...roleWhere, isActive: true, isEmailVerified: true },
     });
     const suspended = await this.userRepository.count({
-      where: { isActive: false },
+      where: { ...roleWhere, isActive: false },
     });
     const pending = await this.userRepository.count({
-      where: { isEmailVerified: false },
+      where: { ...roleWhere, isEmailVerified: false },
     });
 
     return {
@@ -306,11 +316,8 @@ export class AdminService {
       }
     }
 
-    if (type && type !== 'all') {
-      let role = UserRole.CUSTOMER;
-      if (type === 'business') role = UserRole.OWNER;
-      if (type === 'admin') role = UserRole.ADMIN;
-
+    const role = this.resolveUserRole(type);
+    if (role) {
       qb.andWhere('user.role = :role', { role });
     }
 

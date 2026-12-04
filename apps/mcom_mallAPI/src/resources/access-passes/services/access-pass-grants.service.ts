@@ -27,6 +27,7 @@ import { AdminGrantAccessPassDto } from '../dto/admin-grant-access-pass.dto';
 import { SubscriptionAccessCache } from '../../../common/guards/subscription-access.cache';
 import { addDaysUtc, maxDate } from '../utils/access-pass-date.util';
 import { AccessPassEmailOutboxService } from './access-pass-email-outbox.service';
+import { penceAggregateToPounds } from '../../../common/money/money';
 import type { CentralGrantOutcome } from '../central/central-access-pass.types';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { CAPABILITY_ENTITLEMENT_CHANGED } from '../../../common/capability/capability.events';
@@ -640,40 +641,67 @@ export class AccessPassGrantsService {
     return { data, total, page, limit };
   }
 
-  async getStats() {
+  async getStats(source?: AccessPassSource) {
     const now = new Date();
     const inSevenDays = addDaysUtc(now, 7);
+    const base = () => {
+      const qb = this.grants.createQueryBuilder('grant');
+      if (source) {
+        qb.andWhere('grant.source = :source', { source });
+      }
+      return qb;
+    };
 
     const [
       totalPlans,
       activePlans,
+      totalGrants,
       activeGrants,
       expiredGrants,
       revokedGrants,
       expiringSoon,
+      revenueRow,
     ] = await Promise.all([
       this.plans.count(),
       this.plans.count({ where: { isActive: true } }),
-      this.grants.count({ where: { status: AccessPassGrantStatus.ACTIVE } }),
-      this.grants.count({ where: { status: AccessPassGrantStatus.EXPIRED } }),
-      this.grants.count({ where: { status: AccessPassGrantStatus.REVOKED } }),
-      this.grants
-        .createQueryBuilder('grant')
-        .where('grant.status = :status', {
+      base().getCount(),
+      base()
+        .andWhere('grant.status = :status', {
+          status: AccessPassGrantStatus.ACTIVE,
+        })
+        .getCount(),
+      base()
+        .andWhere('grant.status = :status', {
+          status: AccessPassGrantStatus.EXPIRED,
+        })
+        .getCount(),
+      base()
+        .andWhere('grant.status = :status', {
+          status: AccessPassGrantStatus.REVOKED,
+        })
+        .getCount(),
+      base()
+        .andWhere('grant.status = :status', {
           status: AccessPassGrantStatus.ACTIVE,
         })
         .andWhere('grant.expiresAt > :now', { now })
         .andWhere('grant.expiresAt <= :inSevenDays', { inSevenDays })
         .getCount(),
+      base()
+        .select('COALESCE(SUM(grant.price), 0)', 'revenue')
+        .getRawOne<{ revenue: string | number | null }>(),
     ]);
 
     return {
       plans: { total: totalPlans, active: activePlans },
       grants: {
+        total: totalGrants,
         active: activeGrants,
         expired: expiredGrants,
         revoked: revokedGrants,
         expiringInSevenDays: expiringSoon,
+        revenue: penceAggregateToPounds(revenueRow?.revenue),
+        currency: 'GBP',
       },
     };
   }

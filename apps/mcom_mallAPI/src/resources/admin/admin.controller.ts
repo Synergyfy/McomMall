@@ -110,8 +110,8 @@ export class AdminController {
   })
   @Roles(UserRole.ADMIN)
   @Get('users/stats')
-  async getUserStats() {
-    return this.adminService.getUserStats();
+  async getUserStats(@Query('type') type?: string) {
+    return this.adminService.getUserStats(type);
   }
 
   @ApiOperation({ summary: 'Get paginated list of users with filters' })
