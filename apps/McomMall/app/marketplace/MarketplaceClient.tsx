@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useMemo, useRef } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import {
   LayoutGrid,
@@ -76,8 +77,11 @@ import ExternalOfferCard from '@/components/promotional/ExternalOfferCard';
 import { useGetPublicPromotionalOffers } from '@/service/promotional-offers/hook';
 import TakeadsOfferCard from '@/components/takeads/TakeadsOfferCard';
 import TakeadsDisclosure from '@/components/takeads/TakeadsDisclosure';
+import TakedealsOfferCard from '@/components/takedeals/TakedealsOfferCard';
 import { useGetPublicTakeadsOffers } from '@/service/takeads/hook';
 import { PublicTakeadsOffer } from '@/service/takeads/types';
+import { useGetPublicTakedealsOffers } from '@/service/takedeals/hook';
+import { PublicTakedealsOffer } from '@/service/takedeals/types';
 
 const ITEMS_PER_PAGE = 12;
 
@@ -223,6 +227,7 @@ export default function MarketplaceClient({
   initialSearch = '',
   initialQueryParams = {},
 }: MarketplaceClientProps) {
+  const router = useRouter();
   const [activeSidebarSlide, setActiveSidebarSlide] = useState(0);
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
@@ -614,7 +619,11 @@ export default function MarketplaceClient({
       { enabled: listingType === 'affiliate' },
     );
   const { data: affiliateHighlights } = useGetPublicTakeadsOffers(
-    { ...affiliateParams, page: 1, limit: 5 },
+    { ...affiliateParams, page: 1, limit: 12 },
+    { enabled: listingType === 'all' },
+  );
+  const { data: takedealsHighlights } = useGetPublicTakedealsOffers(
+    { ...affiliateParams, page: 1, limit: 12 },
     { enabled: listingType === 'all' },
   );
 
@@ -1175,57 +1184,41 @@ export default function MarketplaceClient({
     );
   };
 
-  const AffiliateRow = ({
-    title,
+  const AffiliateGrid = ({
     offers,
-    onSeeAll,
-    subtitle,
+    provider,
+    className,
   }: {
-    title: string;
-    offers: PublicTakeadsOffer[];
-    onSeeAll?: () => void;
-    subtitle?: string;
+    offers: Array<PublicTakeadsOffer | PublicTakedealsOffer>;
+    provider: 'takeads' | 'takedeals';
+    className?: string;
   }) => {
     if (!offers.length) return null;
+    const isTakedeals = provider === 'takedeals';
 
     return (
-      <div className="mb-6 overflow-hidden rounded-xl border border-emerald-200 bg-white shadow-sm">
-        <div className="flex items-center justify-between border-b border-emerald-100 bg-emerald-50/60 p-4">
-          <div className="flex items-center gap-3">
-            <div className="h-6 w-1 rounded-full bg-emerald-600" />
-            <div>
-              <h2 className="text-lg font-bold text-gray-900 md:text-xl">
-                {title}
-              </h2>
-              {subtitle ? (
-                <p className="text-xs font-medium text-emerald-700">
-                  {subtitle}
-                </p>
-              ) : null}
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={onSeeAll}
-            className="group flex items-center gap-1 text-sm font-semibold text-emerald-700 hover:text-emerald-800"
-          >
-            SEE ALL{' '}
-            <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
-          </button>
-        </div>
-        <div className="p-4">
-          <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 md:gap-4">
-            {offers.slice(0, 5).map((offer) => (
+      <div
+        className={`grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6 md:gap-4 ${
+          className ?? ''
+        }`}
+      >
+        {isTakedeals
+          ? offers.slice(0, 12).map((offer) => (
+              <TakedealsOfferCard
+                key={offer.id}
+                offer={offer as PublicTakedealsOffer}
+                source="marketplace"
+                compact
+              />
+            ))
+          : offers.slice(0, 12).map((offer) => (
               <TakeadsOfferCard
                 key={offer.id}
-                offer={offer}
+                offer={offer as PublicTakeadsOffer}
                 source="marketplace"
                 compact
               />
             ))}
-          </div>
-          <TakeadsDisclosure className="mt-4" />
-        </div>
       </div>
     );
   };
@@ -1657,22 +1650,44 @@ export default function MarketplaceClient({
                     }}
                   />
 
-                  <AffiliateRow
-                    title={`Affiliate products matching “${searchQuery}”`}
-                    subtitle="Selected national-brand offers from approved merchants"
-                    offers={affiliateHighlights?.data || []}
-                    onSeeAll={() => {
-                      setListingType('affiliate');
-                      setCurrentPage(1);
-                    }}
-                  />
+                  {((affiliateHighlights?.data?.length ?? 0) +
+                    (takedealsHighlights?.data?.length ?? 0) >
+                    0) && (
+                    <div>
+                      <div className="mb-3 flex items-center justify-between gap-3">
+                        <h2 className="text-lg font-bold text-gray-900 md:text-xl">
+                          Affiliate products matching “{searchQuery}”
+                        </h2>
+                        <button
+                          type="button"
+                          onClick={() => router.push('/deals')}
+                          className="group flex shrink-0 items-center gap-1 text-sm font-semibold text-emerald-700 hover:text-emerald-800"
+                        >
+                          SEE ALL{' '}
+                          <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
+                        </button>
+                      </div>
+                      <div className="space-y-6">
+                        <AffiliateGrid
+                          provider="takeads"
+                          offers={affiliateHighlights?.data || []}
+                        />
+                        <AffiliateGrid
+                          provider="takedeals"
+                          offers={takedealsHighlights?.data || []}
+                        />
+                      </div>
+                      <TakeadsDisclosure className="mt-4" />
+                    </div>
+                  )}
 
                   {!searchBusinessesLoading &&
                     !newProductsLoading &&
                     featuredBusinesses.length === 0 &&
                     (newProductsData?.data?.length ?? 0) === 0 &&
                     (promotionalHighlights?.data?.length ?? 0) === 0 &&
-                    (affiliateHighlights?.data?.length ?? 0) === 0 && (
+                    (affiliateHighlights?.data?.length ?? 0) === 0 &&
+                    (takedealsHighlights?.data?.length ?? 0) === 0 && (
                       <div className="text-center py-20 bg-white rounded-xl border border-dashed border-gray-300">
                         <div className="bg-gray-50 w-16 h-16 rounded-full flex items-center justify-center mx-auto mb-4">
                           <Search className="h-8 w-8 text-gray-400" />
@@ -1750,15 +1765,38 @@ export default function MarketplaceClient({
                       setCurrentPage(1);
                     }}
                   />
-                  <AffiliateRow
-                    title="Affiliate Products"
-                    subtitle="Approved national-brand offers. Buying redirects to the merchant."
-                    offers={affiliateHighlights?.data || []}
-                    onSeeAll={() => {
-                      setListingType('affiliate');
-                      setCurrentPage(1);
-                    }}
-                  />
+                  {((affiliateHighlights?.data?.length ?? 0) > 0 ||
+                    (takedealsHighlights?.data?.length ?? 0) > 0) && (
+                    <div className="overflow-hidden rounded-xl border border-emerald-200 bg-white shadow-sm">
+                      <div className="flex items-center justify-between gap-3 border-b border-emerald-100 bg-emerald-50/60 p-4">
+                        <div className="flex items-center gap-3">
+                          <div className="h-6 w-1 rounded-full bg-emerald-600" />
+                          <h2 className="text-lg font-bold text-gray-900 md:text-xl">
+                            Affiliate Products
+                          </h2>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => router.push('/deals')}
+                          className="group flex shrink-0 items-center gap-1 text-sm font-semibold text-emerald-700 hover:text-emerald-800"
+                        >
+                          SEE ALL{' '}
+                          <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
+                        </button>
+                      </div>
+                      <div className="space-y-10 p-4">
+                        <AffiliateGrid
+                          provider="takeads"
+                          offers={affiliateHighlights?.data || []}
+                        />
+                        <AffiliateGrid
+                          provider="takedeals"
+                          offers={takedealsHighlights?.data || []}
+                        />
+                        <TakeadsDisclosure />
+                      </div>
+                    </div>
+                  )}
                   <SectionRow
                     title="Newest Vouchers"
                     type="vouchers"
@@ -1783,6 +1821,7 @@ export default function MarketplaceClient({
                     !publicData?.coupons?.length &&
                     !(promotionalHighlights?.data?.length ?? 0) &&
                     !(affiliateHighlights?.data?.length ?? 0) &&
+                    !(takedealsHighlights?.data?.length ?? 0) &&
                     !isPublicDataLoading && (
                       <div className="text-center py-20 bg-white rounded-xl border border-dashed border-gray-300">
                         <div className="bg-gray-50 w-16 h-16 rounded-full flex items-center justify-center mx-auto mb-4">
