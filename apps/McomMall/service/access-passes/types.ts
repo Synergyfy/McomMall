@@ -16,7 +16,6 @@ export interface AccessPassQuotas {
   maxPromotionalProductImports: number;
   maxPromotionalServiceImports: number;
   maxImagesPerListing: number;
-  featuredListingAllowance: number;
 }
 
 export interface AccessPassFeatureFlags {
@@ -285,10 +284,6 @@ export function getPassQuotaRows(pass: AccessPassView) {
       value: quotas.allowPromotionalServiceImports
         ? formatQuotaValue(quotas.maxPromotionalServiceImports)
         : 'Not included',
-    },
-    {
-      label: 'Featured listings',
-      value: formatQuotaValue(quotas.featuredListingAllowance),
     },
   ];
 }

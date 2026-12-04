@@ -56,7 +56,6 @@ import {
 import { moderationApi } from '@/service/moderation/api';
 import {
     Search,
-    Plus,
     Download,
     Eye,
     MoreHorizontal,
@@ -73,9 +72,6 @@ import {
     BadgePercent
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { isAdminCreatedProduct } from '@/lib/platform-business';
-
-type ProductOrigin = 'admin' | 'business';
 
 const PAGE_SIZE = 10;
 
@@ -303,7 +299,6 @@ function ProductDetailSheet({
 
 export default function ProductsPage() {
     const router = useRouter();
-    const [origin, setOrigin] = useState<ProductOrigin>('business');
     const [searchQuery, setSearchQuery] = useState('');
     const [statusFilter, setStatusFilter] = useState<string>('all');
     const [categoryFilter, setCategoryFilter] = useState<string>('all');
@@ -317,7 +312,7 @@ export default function ProductsPage() {
 
     useEffect(() => {
         setPage(1);
-    }, [origin, searchQuery, statusFilter, categoryFilter]);
+    }, [searchQuery, statusFilter, categoryFilter]);
 
     // Hooks
     const queryClient = useQueryClient();
@@ -352,7 +347,7 @@ export default function ProductsPage() {
     const deleteMutation = useDeleteProduct();
 
     const catalogLoadError = statsError || productsError;
-    const tableColSpan = origin === 'business' ? 7 : 6;
+    const tableColSpan = 7;
 
     const retryCatalog = () => {
         void refetchStats();
@@ -365,26 +360,19 @@ export default function ProductsPage() {
     };
 
     const allProducts = productsData?.data ?? [];
-    const adminProducts = allProducts.filter((product) => isAdminCreatedProduct(product.businessId));
-    const businessProducts = allProducts.filter((product) => !isAdminCreatedProduct(product.businessId));
-    const originCounts: Record<ProductOrigin, number> = {
-        admin: adminProducts.length,
-        business: businessProducts.length,
-    };
-    const originProducts = origin === 'admin' ? adminProducts : businessProducts;
-    const pendingProductsInScope = originProducts.filter(
+    const pendingProductsInScope = allProducts.filter(
         (product) => product.approvalStatus === 'pending',
     );
     const pendingInScopeCount = pendingProductsInScope.length;
     const scopeLabel = [
-        origin === 'admin' ? 'Admin-created' : 'Business-created',
+        'All products',
         searchQuery.trim() ? `search "${searchQuery.trim()}"` : null,
         categoryFilter !== 'all' ? `category ${categoryFilter}` : null,
         statusFilter !== 'all' ? `status ${statusFilter}` : null,
     ].filter(Boolean).join(' · ');
-    const totalPages = Math.max(1, Math.ceil(originProducts.length / PAGE_SIZE));
+    const totalPages = Math.max(1, Math.ceil(allProducts.length / PAGE_SIZE));
     const currentPage = Math.min(page, totalPages);
-    const productsList = originProducts.slice(
+    const productsList = allProducts.slice(
         (currentPage - 1) * PAGE_SIZE,
         currentPage * PAGE_SIZE,
     );
@@ -507,15 +495,6 @@ export default function ProductsPage() {
                     <Button variant="outline">
                         <Download className="h-4 w-4 mr-2" />
                         Export
-                    </Button>
-                    <Button
-                        className="bg-orange-500 hover:bg-orange-600"
-                        asChild
-                    >
-                        <Link href="/admin/products/add">
-                            <Plus className="h-4 w-4 mr-2" />
-                            Add Product
-                        </Link>
                     </Button>
                 </div>
             </div>
@@ -655,67 +634,13 @@ export default function ProductsPage() {
             {/* Products Table */}
             <Card className="border-0 shadow-sm overflow-hidden">
                 <CardContent className="p-0">
-                    <div className="flex">
-                        {/* Side filter — lives inside the table, not above it */}
-                        <aside className="w-[168px] shrink-0 border-r border-slate-100 bg-slate-50/80 p-3">
-                            <p className="px-2 pb-2 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                                Product source
-                            </p>
-                            <div className="space-y-1">
-                                <button
-                                    type="button"
-                                    onClick={() => setOrigin('business')}
-                                    aria-pressed={origin === 'business'}
-                                    className={cn(
-                                        'flex w-full items-center gap-2 rounded-lg px-2 py-2 text-xs font-medium transition-colors',
-                                        origin === 'business'
-                                            ? 'bg-white text-slate-900 shadow-sm ring-1 ring-orange-200'
-                                            : 'text-slate-500 hover:bg-white/60 hover:text-slate-700'
-                                    )}
-                                >
-                                    <Building2 className="h-4 w-4 shrink-0" />
-                                    <span className="flex-1 text-left">Business</span>
-                                    <span className={cn(
-                                        'rounded-full px-1.5 py-0.5 text-[10px] font-semibold',
-                                        origin === 'business'
-                                            ? 'bg-orange-100 text-orange-700'
-                                            : 'bg-slate-200 text-slate-600'
-                                    )}>
-                                        {originCounts.business}
-                                    </span>
-                                </button>
-                                <button
-                                    type="button"
-                                    onClick={() => setOrigin('admin')}
-                                    aria-pressed={origin === 'admin'}
-                                    className={cn(
-                                        'flex w-full items-center gap-2 rounded-lg px-2 py-2 text-xs font-medium transition-colors',
-                                        origin === 'admin'
-                                            ? 'bg-white text-slate-900 shadow-sm ring-1 ring-orange-200'
-                                            : 'text-slate-500 hover:bg-white/60 hover:text-slate-700'
-                                    )}
-                                >
-                                    <Package className="h-4 w-4 shrink-0" />
-                                    <span className="flex-1 text-left">Admin</span>
-                                    <span className={cn(
-                                        'rounded-full px-1.5 py-0.5 text-[10px] font-semibold',
-                                        origin === 'admin'
-                                            ? 'bg-orange-100 text-orange-700'
-                                            : 'bg-slate-200 text-slate-600'
-                                    )}>
-                                        {originCounts.admin}
-                                    </span>
-                                </button>
-                            </div>
-                        </aside>
-
-                        <div className="min-w-0 flex-1">
+                    <div className="min-w-0 flex-1">
                             <div className="overflow-x-auto">
                                 <Table>
                                     <TableHeader>
                                         <TableRow className="bg-slate-50/50">
                                             <TableHead className="w-[240px]">Product</TableHead>
-                                            {origin === 'business' && <TableHead>Business</TableHead>}
+                                            <TableHead>Business</TableHead>
                                             <TableHead>Category</TableHead>
                                             <TableHead>Price</TableHead>
                                             <TableHead>Stock</TableHead>
@@ -756,14 +681,12 @@ export default function ProductsPage() {
                                                             </div>
                                                         </div>
                                                     </TableCell>
-                                                    {origin === 'business' && (
-                                                        <TableCell>
-                                                            <div className="flex items-center gap-2">
-                                                                <Building2 className="h-3.5 w-3.5 text-slate-400" />
-                                                                <span className="text-sm text-slate-700">{product.businessName}</span>
-                                                            </div>
-                                                        </TableCell>
-                                                    )}
+                                                    <TableCell>
+                                                        <div className="flex items-center gap-2">
+                                                            <Building2 className="h-3.5 w-3.5 text-slate-400" />
+                                                            <span className="text-sm text-slate-700">{product.businessName}</span>
+                                                        </div>
+                                                    </TableCell>
                                                     <TableCell>
                                                         <Badge variant="outline" className="text-xs font-normal border-slate-200">
                                                             {product.category}
@@ -813,10 +736,10 @@ export default function ProductsPage() {
                                         <Search className="h-6 w-6 text-slate-400" />
                                     </div>
                                     <h3 className="text-sm font-semibold text-slate-900">
-                                        No {origin === 'admin' ? 'admin-created' : 'business-created'} products found
+                                        No products found
                                     </h3>
                                     <p className="text-sm text-slate-500 mt-1">
-                                        Try adjusting your filters, or switch the product source on the left.
+                                        Try adjusting your filters.
                                     </p>
                                     <Button variant="link" className="text-orange-600 mt-2" onClick={() => {
                                         setSearchQuery('');
@@ -829,7 +752,6 @@ export default function ProductsPage() {
                                 </div>
                             )}
                         </div>
-                    </div>
                 </CardContent>
             </Card>
 

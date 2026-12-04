@@ -125,7 +125,7 @@ export default function TakeadsOverviewPage() {
         <div>
           <h1 className="flex items-center gap-2 text-2xl font-black text-slate-900">
             <Globe className="h-6 w-6 text-sky-600" />
-            TakeAds Marketing
+            TakeAds Offers
           </h1>
           <p className="mt-1 text-sm text-slate-500">
             Import external merchants and deals, review them, and publish only

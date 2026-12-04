@@ -31,7 +31,6 @@ export const DEFAULT_CAPABILITY_QUOTAS: CapabilityQuotas = {
   maxPromotionalProductImports: 0,
   maxPromotionalServiceImports: 0,
   maxImagesPerListing: 3,
-  featuredListingAllowance: 0,
 };
 
 export const DEFAULT_CAPABILITY_FEATURE_FLAGS: CapabilityFeatureFlags = {
@@ -182,10 +181,6 @@ export function normalizeCapabilityQuotas(input?: QuotaInput): CapabilityQuotas 
     maxImagesPerListing: normalizeNumber(
       raw.maxImagesPerListing,
       DEFAULT_CAPABILITY_QUOTAS.maxImagesPerListing,
-    ),
-    featuredListingAllowance: normalizeNumber(
-      raw.featuredListingAllowance,
-      DEFAULT_CAPABILITY_QUOTAS.featuredListingAllowance,
     ),
   };
 }

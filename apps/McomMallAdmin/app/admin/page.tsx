@@ -26,7 +26,7 @@ import {
     Loader2,
     UserPlus,
 } from 'lucide-react';
-import { CreateUserDialog } from './users/components/CreateUserDialog';
+import { CreateUserDialog } from './components/CreateUserDialog';
 import { cn } from '@/lib/utils';
 
 // Stat Card Component
@@ -226,7 +226,7 @@ export default function AdminDashboard() {
                     value={stats?.newSignups24h || 0}
                     loading={isLoading}
                     icon={Users}
-                    href="/admin/users"
+                    href="/admin/customers"
                     color="blue"
                 />
                 <StatCard
@@ -310,12 +310,6 @@ export default function AdminDashboard() {
                             icon={RefreshCw}
                             href="/admin/transactions?type=refund"
                             variant="warning"
-                        />
-                        <QuickAction
-                            title="Create Banner"
-                            icon={Plus}
-                            href="/admin/marketplace"
-                            variant="default"
                         />
                         <QuickAction
                             title="View Reports"

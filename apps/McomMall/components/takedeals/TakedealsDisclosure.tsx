@@ -4,11 +4,13 @@ import { cn } from '@/lib/utils';
 interface TakedealsDisclosureProps {
   className?: string;
   compact?: boolean;
+  showCommission?: boolean;
 }
 
 export default function TakedealsDisclosure({
   className,
   compact = false,
+  showCommission = true,
 }: TakedealsDisclosureProps) {
   return (
     <p
@@ -21,8 +23,12 @@ export default function TakedealsDisclosure({
       <ShieldCheck className="mt-0.5 h-3 w-3 shrink-0" />
       <span>
         {compact
-          ? 'You complete this purchase on the merchant\u2019s site. MCOM Mall may earn a commission.'
-          : 'MCOM Mall may earn a commission if you make a qualifying purchase through this link. Your purchase is completed with the external merchant and is subject to that merchant\u2019s terms.'}
+          ? showCommission
+            ? 'You complete this purchase on the merchant\u2019s site. MCOM Mall may earn a commission.'
+            : 'You complete this purchase on the merchant\u2019s site.'
+          : showCommission
+            ? 'MCOM Mall may earn a commission if you make a qualifying purchase through this link. Your purchase is completed with the external merchant and is subject to that merchant\u2019s terms.'
+            : 'Your purchase is completed with the external merchant and is subject to that merchant\u2019s terms.'}
       </span>
     </p>
   );

@@ -16,7 +16,6 @@ export interface AccessPassQuotas {
   maxPromotionalProductImports: number;
   maxPromotionalServiceImports: number;
   maxImagesPerListing: number;
-  featuredListingAllowance: number;
 }
 
 export interface AccessPassFeatureFlags {
@@ -91,7 +90,6 @@ export const DEFAULT_ACCESS_PASS_CONFIGURATION: AccessPassConfiguration = {
     maxPromotionalProductImports: 0,
     maxPromotionalServiceImports: 0,
     maxImagesPerListing: 3,
-    featuredListingAllowance: 0,
   },
   featureFlags: {
     priorityInSearch: false,
@@ -102,6 +100,71 @@ export const DEFAULT_ACCESS_PASS_CONFIGURATION: AccessPassConfiguration = {
   },
   disabledNavIds: [],
 };
+
+export type AccessPassGrantStatus = 'active' | 'expired' | 'revoked';
+export type AccessPassSource = 'purchase' | 'code' | 'admin' | 'central';
+
+export interface AccessPassGrantUser {
+  id: string;
+  firstName: string;
+  lastName: string;
+  fullName?: string | null;
+  email: string;
+  phoneNumber?: string | null;
+  profilePictureUrl?: string | null;
+}
+
+export interface AccessPassGrant {
+  id: string;
+  userId: string;
+  user: AccessPassGrantUser | null;
+  planId: string | null;
+  planName: string;
+  source: AccessPassSource;
+  status: AccessPassGrantStatus;
+  startsAt: string;
+  expiresAt: string;
+  durationDays: number;
+  features: string[] | null;
+  price: number;
+  currency: string;
+  transactionId: string | null;
+  paymentProvider: string | null;
+  revokedAt: string | null;
+  created_at: string;
+}
+
+export interface AccessPassGrantListResponse {
+  data: AccessPassGrant[];
+  total: number;
+  page: number;
+  limit: number;
+}
+
+export interface GetAccessPassGrantsParams {
+  status?: AccessPassGrantStatus;
+  source?: AccessPassSource;
+  planId?: string;
+  search?: string;
+  page?: number;
+  limit?: number;
+}
+
+export interface AccessPassStats {
+  plans: {
+    total: number;
+    active: number;
+  };
+  grants: {
+    total: number;
+    active: number;
+    expired: number;
+    revoked: number;
+    expiringInSevenDays: number;
+    revenue: number;
+    currency: string;
+  };
+}
 
 export function formatAccessPassPrice(plan: AccessPassPlan): string {
   const amount = Number(plan.price);

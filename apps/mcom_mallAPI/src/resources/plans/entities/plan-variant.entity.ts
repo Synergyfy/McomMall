@@ -31,7 +31,6 @@ export interface PlanVariantQuotas {
   maxPromotionalProductImports: number;
   maxPromotionalServiceImports: number;
   maxImagesPerListing: number;
-  featuredListingAllowance: number;
 }
 
 export interface PlanVariantFeatureFlags {

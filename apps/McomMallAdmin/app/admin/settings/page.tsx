@@ -43,7 +43,7 @@ export default function SettingsPage() {
                         <CreditCard className="h-4 w-4" /> Billing
                     </TabsTrigger>
                     <TabsTrigger value="membership" className="gap-2">
-                        <Users className="h-4 w-4" /> Membership
+                        <Users className="h-4 w-4" /> Subscriptions
                     </TabsTrigger>
                 </TabsList>
 
@@ -56,7 +56,7 @@ export default function SettingsPage() {
                 <TabsContent value="membership" className="mt-6">
                     <Card className="border-0 shadow-sm">
                         <CardHeader>
-                            <CardTitle className="text-lg">Membership &amp; Plans</CardTitle>
+                            <CardTitle className="text-lg">Subscriptions &amp; Plans</CardTitle>
                             <CardDescription>
                                 Plans and seasons are managed in their dedicated sections.
                             </CardDescription>
@@ -68,8 +68,8 @@ export default function SettingsPage() {
                             <Link href="/admin/seasons">
                                 <Button variant="outline">Manage Seasons</Button>
                             </Link>
-                            <Link href="/admin/memberships">
-                                <Button variant="outline">Memberships</Button>
+                            <Link href="/admin/subscriptions">
+                                <Button variant="outline">Subscriptions</Button>
                             </Link>
                         </CardContent>
                     </Card>

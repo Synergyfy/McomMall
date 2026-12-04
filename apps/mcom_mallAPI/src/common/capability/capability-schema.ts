@@ -75,10 +75,6 @@ export const CAPABILITY_QUOTA_SCHEMA = {
     type: 'number',
     description: 'Maximum images allowed per listing (-1 for unlimited)',
   },
-  featuredListingAllowance: {
-    type: 'number',
-    description: 'Number of active featured listing slots (-1 for unlimited)',
-  },
 } as const;
 
 export const CAPABILITY_FEATURE_FLAG_SCHEMA = {

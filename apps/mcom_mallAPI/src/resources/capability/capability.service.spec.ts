@@ -20,7 +20,6 @@ function config(overrides: Record<string, any> = {}) {
       maxCouponTemplates: 1,
       maxLoyaltyPrograms: 0,
       maxImagesPerListing: 3,
-      featuredListingAllowance: 2,
       ...(overrides.quotas ?? {}),
     },
     featureFlags: {
@@ -50,7 +49,6 @@ function usageFor(quotas: any, key: string) {
       'allowPromotionalServiceImports',
       'maxPromotionalServiceImports',
     ],
-    featuredListings: ['', 'featuredListingAllowance'],
   };
   const [allowKey, limitKey] = map[key] ?? ['', 'maxProducts'];
   const allowed = allowKey ? Boolean(quotas[allowKey]) : true;
@@ -72,11 +70,9 @@ describe('CapabilityService plan enforcement', () => {
   let membershipService: { findActiveWithTier: jest.Mock };
   let productService: {
     countForUser: jest.Mock;
-    countFeaturedForUser: jest.Mock;
   };
   let servicesService: {
     countForUser: jest.Mock;
-    countFeaturedForUser: jest.Mock;
   };
   let plansService: { resolveActivePrice: jest.Mock; findAll: jest.Mock };
   let giftCardService: { countTemplatesForOwner: jest.Mock };
@@ -100,11 +96,9 @@ describe('CapabilityService plan enforcement', () => {
     };
     productService = {
       countForUser: jest.fn().mockResolvedValue(0),
-      countFeaturedForUser: jest.fn().mockResolvedValue(0),
     };
     servicesService = {
       countForUser: jest.fn().mockResolvedValue(0),
-      countFeaturedForUser: jest.fn().mockResolvedValue(0),
     };
     plansService = {
       resolveActivePrice: jest
@@ -134,7 +128,6 @@ describe('CapabilityService plan enforcement', () => {
         cfg.quotas,
         'promotionalServiceImports',
       ),
-      featuredListings: usageFor(cfg.quotas, 'featuredListings'),
       imagesPerListing: {
         limit: cfg.quotas.maxImagesPerListing,
         unlimited: cfg.quotas.maxImagesPerListing === -1,
@@ -247,31 +240,6 @@ describe('CapabilityService plan enforcement', () => {
         'd.jpg',
       ]),
     ).rejects.toThrow('up to 3 images per listing');
-  });
-
-  it('enforces featured listing allowance across products and services', async () => {
-    productService.countFeaturedForUser.mockResolvedValue(1);
-    servicesService.countFeaturedForUser.mockResolvedValue(1);
-
-    await expect(
-      service.assertFeaturedListingAllowed('user-1'),
-    ).rejects.toThrow('allows 2 featured listings');
-
-    servicesService.countFeaturedForUser.mockResolvedValue(0);
-    await expect(
-      service.assertFeaturedListingAllowed('user-1'),
-    ).resolves.toBeUndefined();
-  });
-
-  it('rejects featured listings when the plan includes none', async () => {
-    planConfig = config({ quotas: { featuredListingAllowance: 0 } });
-    plansService.resolveActivePrice.mockResolvedValue({
-      variant: { configuration: planConfig },
-    });
-
-    await expect(
-      service.assertFeaturedListingAllowed('user-1'),
-    ).rejects.toThrow('does not include featured listings');
   });
 
   it('enforces advanced analytics', async () => {

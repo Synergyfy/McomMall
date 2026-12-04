@@ -215,13 +215,6 @@ export default function MembershipPlansDashboard() {
           value: `Up to ${privilegeQuotas.maxLoyaltyPrograms}`,
         },
         {
-          label: 'Featured Placement',
-          value:
-            privilegeQuotas.featuredListingAllowance > 0
-              ? `${privilegeQuotas.featuredListingAllowance} active slots`
-              : 'Not included',
-        },
-        {
           label: 'Search Priority',
           value: privilegeFlags?.priorityInSearch
             ? 'Priority placement'

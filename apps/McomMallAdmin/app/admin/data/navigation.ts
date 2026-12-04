@@ -17,7 +17,6 @@ import {
     MessageSquare,
     Store,
     BarChart3,
-    Handshake,
     Heart,
     BadgePercent,
     Megaphone,
@@ -30,7 +29,8 @@ export type NavGroupId =
     | 'commerce'
     | 'promotions'
     | 'payments'
-    | 'people'
+    | 'users'
+    | 'plans'
     | 'trust'
     | 'content';
 
@@ -62,11 +62,9 @@ export const navItems: NavItem[] = [
     { title: 'Vouchers', href: '/admin/moderation?resource=voucher-products', icon: Ticket, description: 'Review and manage business vouchers', group: 'commerce' },
 
     { title: 'Promotional Offers', href: '/admin/promotional-offers', icon: BadgePercent, description: 'External products and services with direct purchase links', group: 'promotions' },
-    { title: 'Awin Offers', href: '/admin/affiliate-offers', icon: MousePointerClick, description: 'Awin-tracked offers (kept for later configuration)', group: 'promotions' },
-    { title: 'Promotional Campaigns', href: '/admin/promotional-campaigns', icon: Megaphone, description: 'Campaigns available to selected businesses', group: 'promotions' },
-    { title: 'Affiliate Reporting', href: '/admin/affiliate', icon: MousePointerClick, description: 'Clicks, transactions and commission attribution', group: 'promotions' },
-    { title: 'TakeAds Marketing', href: '/admin/takeads', icon: Globe, description: 'TakeAds merchants, affiliate products and performance', group: 'promotions' },
-    { title: 'TakeDeals Affiliate', href: '/admin/takedeals', icon: Ticket, description: 'TakeDeals merchants, coupons and performance', group: 'promotions' },
+    { title: 'Awin Offers', href: '/admin/affiliate-offers', icon: MousePointerClick, description: 'Awin offers, campaigns and affiliate reporting', group: 'promotions' },
+    { title: 'TakeAds Offers', href: '/admin/takeads', icon: Globe, description: 'TakeAds merchants, affiliate products and performance', group: 'promotions' },
+    { title: 'TakeDeals Offers', href: '/admin/takedeals', icon: Ticket, description: 'TakeDeals merchants, coupons and performance', group: 'promotions' },
 
     { title: 'Bookings', href: '/admin/bookings', icon: Clock, description: 'Manage service and product bookings', group: 'payments' },
     { title: 'Transactions', href: '/admin/transactions', icon: CreditCard, description: 'Financial transactions and payouts', group: 'payments' },
@@ -76,13 +74,12 @@ export const navItems: NavItem[] = [
     { title: 'Loyalty', href: '/admin/loyalty', icon: Heart, description: 'General loyalty settings', group: 'payments' },
     { title: 'Cashback', href: '/admin/cashback', icon: CreditCard, description: 'General cashback settings', group: 'payments' },
 
-    { title: 'Users', href: '/admin/users', icon: Users, description: 'Manage platform users', group: 'people' },
-    { title: 'Businesses', href: '/admin/businesses', icon: Building2, description: 'Manage registered businesses', group: 'people' },
-    { title: 'Memberships', href: '/admin/memberships', icon: Users, description: 'VIP and community memberships', group: 'people' },
-    { title: 'Partnerships', href: '/admin/partnerships', icon: Handshake, description: 'Manage B2B partnerships', group: 'people' },
-    { title: 'Team', href: '/admin/team', icon: Users, description: 'Manage admin team and permissions', group: 'people' },
-    { title: 'Plans', href: '/admin/plans', icon: Layers, description: 'Manage pricing and subscription plans', group: 'people' },
-    { title: 'Access Passes', href: '/admin/access-passes', icon: Ticket, description: 'Create prepaid access passes, codes and grants', group: 'people' },
+    { title: 'Businesses', href: '/admin/businesses', icon: Building2, description: 'Manage registered businesses', group: 'users' },
+    { title: 'Customers', href: '/admin/customers', icon: Users, description: 'Manage customer accounts', group: 'users' },
+
+    { title: 'Plans', href: '/admin/plans', icon: Layers, description: 'Manage pricing and subscription plans', group: 'plans' },
+    { title: 'Access Passes', href: '/admin/access-passes', icon: Ticket, description: 'Create prepaid access passes, codes and grants', group: 'plans' },
+    { title: 'Subscriptions', href: '/admin/subscriptions', icon: CreditCard, description: 'Plan subscriptions and access pass purchases', group: 'plans' },
 
     { title: 'Reviews', href: '/admin/reviews', icon: MessageSquare, description: 'Manage user ratings and reviews', group: 'trust' },
     { title: 'Verifications', href: '/admin/verifications', icon: ShieldCheck, description: 'Identity and business verification', group: 'trust', hiddenFromSidebar: true },
@@ -97,7 +94,8 @@ export const navGroups: NavGroup[] = [
     { id: 'commerce', title: 'Commerce & Catalog', icon: Store, items: navItems.filter((item) => item.group === 'commerce') },
     { id: 'promotions', title: 'Affiliates & Promotions', icon: Megaphone, items: navItems.filter((item) => item.group === 'promotions') },
     { id: 'payments', title: 'Bookings & Payments', icon: CreditCard, items: navItems.filter((item) => item.group === 'payments') },
-    { id: 'people', title: 'People & Relationships', icon: Users, items: navItems.filter((item) => item.group === 'people') },
+    { id: 'users', title: 'Users', icon: Users, items: navItems.filter((item) => item.group === 'users') },
+    { id: 'plans', title: 'Plans & Access', icon: Layers, items: navItems.filter((item) => item.group === 'plans') },
     { id: 'trust', title: 'Support & Trust', icon: ShieldCheck, items: navItems.filter((item) => item.group === 'trust') },
     { id: 'content', title: 'Content & Training', icon: FileText, items: navItems.filter((item) => item.group === 'content') },
 ];

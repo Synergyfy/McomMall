@@ -21,7 +21,6 @@ export interface QuotaUsage {
 
 export interface CapabilityUsageResources
   extends Record<CapabilityResourceKey, QuotaUsage> {
-  featuredListings: QuotaUsage;
   imagesPerListing: {
     limit: number;
     unlimited: boolean;

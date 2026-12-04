@@ -16,6 +16,8 @@ interface TakedealsOfferCardProps {
   /** Business-only offers authenticate the click instead of using an anchor. */
   onCtaClick?: (offer: PublicTakedealsOffer) => void | Promise<void>;
   ctaLoading?: boolean;
+  /** Show the affiliate commission disclosure in the card footer. */
+  showCommission?: boolean;
 }
 
 export default function TakedealsOfferCard({
@@ -25,6 +27,7 @@ export default function TakedealsOfferCard({
   compact = false,
   onCtaClick,
   ctaLoading = false,
+  showCommission = true,
 }: TakedealsOfferCardProps) {
   const image = offer.images?.[0];
   const href = getTakedealsClickUrl(offer.id, {
@@ -138,7 +141,9 @@ export default function TakedealsOfferCard({
               <ArrowUpRight className="h-4 w-4 shrink-0" />
             </Link>
           )}
-          {!compact && <TakedealsDisclosure compact />}
+          {!compact && (
+            <TakedealsDisclosure compact showCommission={showCommission} />
+          )}
         </div>
       </div>
     </div>
