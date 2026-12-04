@@ -6,21 +6,63 @@ import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import TakeadsOfferCard from '@/components/takeads/TakeadsOfferCard';
+import TakedealsOfferCard from '@/components/takedeals/TakedealsOfferCard';
 import BrandMarquee from '@/app/components/BrandMarquee';
 import { useGetPublicTakeadsDeals } from '@/service/takeads/hook';
+import { useGetPublicTakedealsDeals } from '@/service/takedeals/hook';
+import { PublicTakeadsOffer } from '@/service/takeads/types';
+import { PublicTakedealsOffer } from '@/service/takedeals/types';
 
 const PAGE_SIZE = 12;
+
+type DealItem =
+  | { provider: 'takeads'; offer: PublicTakeadsOffer }
+  | { provider: 'takedeals'; offer: PublicTakedealsOffer };
 
 export default function DealsPage() {
   const [search, setSearch] = useState('');
   const [query, setQuery] = useState('');
   const [page, setPage] = useState(1);
 
-  const { data, isLoading, isError } = useGetPublicTakeadsDeals({
+  const takeads = useGetPublicTakeadsDeals({
     q: query || undefined,
     page,
     limit: PAGE_SIZE,
   });
+  const takedeals = useGetPublicTakedealsDeals({
+    q: query || undefined,
+    page,
+    limit: PAGE_SIZE,
+  });
+
+  const isLoading = takeads.isLoading || takedeals.isLoading;
+  const isError = takeads.isError && takedeals.isError;
+  const total = (takeads.data?.total ?? 0) + (takedeals.data?.total ?? 0);
+  const totalPages =
+    Math.max(
+      takeads.data?.totalPages ?? 1,
+      takedeals.data?.totalPages ?? 1,
+    ) || 1;
+
+  // Interleave both catalogues so the public page never exposes which network
+  // an offer came from.
+  const items: DealItem[] = [];
+  const adOffers = takeads.data?.data ?? [];
+  const dealsOffers = takedeals.data?.data ?? [];
+  const rows = Math.max(adOffers.length, dealsOffers.length);
+  for (let index = 0; index < rows; index += 1) {
+    if (adOffers[index]) {
+      items.push({ provider: 'takeads', offer: adOffers[index] });
+    }
+    if (dealsOffers[index]) {
+      items.push({ provider: 'takedeals', offer: dealsOffers[index] });
+    }
+  }
+
+  const runSearch = () => {
+    setQuery(search);
+    setPage(1);
+  };
 
   return (
     <div className="min-h-screen bg-gray-50 pb-16 pt-28">
@@ -63,10 +105,7 @@ export default function DealsPage() {
               value={search}
               onChange={(event) => setSearch(event.target.value)}
               onKeyDown={(event) => {
-                if (event.key === 'Enter') {
-                  setQuery(search);
-                  setPage(1);
-                }
+                if (event.key === 'Enter') runSearch();
               }}
               placeholder="Search deals, merchants or brands"
               className="h-11 rounded-xl bg-white pl-9"
@@ -74,10 +113,7 @@ export default function DealsPage() {
           </div>
           <Button
             className="h-11 rounded-xl bg-sky-600 px-6 hover:bg-sky-700"
-            onClick={() => {
-              setQuery(search);
-              setPage(1);
-            }}
+            onClick={runSearch}
           >
             Search deals
           </Button>
@@ -105,7 +141,7 @@ export default function DealsPage() {
           <div className="rounded-2xl border border-red-200 bg-red-50 p-8 text-center text-sm text-red-700">
             Deals are temporarily unavailable. Please try again shortly.
           </div>
-        ) : !data?.data.length ? (
+        ) : total === 0 ? (
           <div className="rounded-2xl border border-dashed border-gray-300 bg-white p-12 text-center">
             <Tag className="mx-auto h-10 w-10 text-gray-300" />
             <h2 className="mt-4 text-lg font-bold text-gray-900">
@@ -119,37 +155,46 @@ export default function DealsPage() {
           <>
             <div className="mb-4 flex items-center justify-between text-sm text-gray-500">
               <span>
-                {data.total} deal{data.total === 1 ? '' : 's'} available
+                {total} deal{total === 1 ? '' : 's'} available
               </span>
               <span>
-                Page {data.page} of {data.totalPages}
+                Page {page} of {totalPages}
               </span>
             </div>
+
             <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-              {data.data.map((offer) => (
-                <TakeadsOfferCard
-                  key={offer.id}
-                  offer={offer}
-                  source="deals"
-                />
-              ))}
+              {items.map(({ provider, offer }) =>
+                provider === 'takedeals' ? (
+                  <TakedealsOfferCard
+                    key={`takedeals-${offer.id}`}
+                    offer={offer as PublicTakedealsOffer}
+                    source="deals"
+                  />
+                ) : (
+                  <TakeadsOfferCard
+                    key={`takeads-${offer.id}`}
+                    offer={offer as PublicTakeadsOffer}
+                    source="deals"
+                  />
+                ),
+              )}
             </div>
 
-            {data.totalPages > 1 && (
+            {totalPages > 1 && (
               <div className="mt-8 flex items-center justify-center gap-2">
                 <Button
                   variant="outline"
-                  disabled={data.page <= 1}
+                  disabled={page <= 1}
                   onClick={() => setPage((current) => Math.max(1, current - 1))}
                 >
                   Previous
                 </Button>
                 <span className="px-3 text-sm text-gray-500">
-                  {data.page} / {data.totalPages}
+                  {page} / {totalPages}
                 </span>
                 <Button
                   variant="outline"
-                  disabled={data.page >= data.totalPages}
+                  disabled={page >= totalPages}
                   onClick={() => setPage((current) => current + 1)}
                 >
                   Next
