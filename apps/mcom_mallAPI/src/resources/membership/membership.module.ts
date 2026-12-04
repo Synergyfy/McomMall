@@ -2,6 +2,8 @@ import { Module, forwardRef } from '@nestjs/common';
 import { MembershipService } from './membership.service';
 import { MembershipPaymentListener } from './membership-payment.listener';
 import { MembershipController } from './membership.controller';
+import { MembershipAdminController } from './membership-admin.controller';
+import { MembershipAdminService } from './membership-admin.service';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { Membership } from './entities/membership.entity';
 import { CentralMembershipGrant } from './entities/central-membership-grant.entity';
@@ -28,9 +30,10 @@ import { PlansModule } from '../plans/plans.module';
     forwardRef(() => SsoModule),
     PlansModule,
   ],
-  controllers: [MembershipController],
+  controllers: [MembershipController, MembershipAdminController],
   providers: [
     MembershipService,
+    MembershipAdminService,
     MembershipRenewalService,
     MembershipPaymentListener,
   ],

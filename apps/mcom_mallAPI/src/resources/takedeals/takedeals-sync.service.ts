@@ -40,9 +40,29 @@ export interface SyncResult {
   failed: number;
 }
 
+export type TakedealsSyncTriggerType =
+  | 'merchants'
+  | 'coupons'
+  | 'reports'
+  | 'all';
+
+const SYNC_CHUNK_SIZE = 500;
+
+function chunks<T>(items: T[], size = SYNC_CHUNK_SIZE): T[][] {
+  const out: T[][] = [];
+  for (let index = 0; index < items.length; index += size) {
+    out.push(items.slice(index, index + size));
+  }
+  return out;
+}
+
 @Injectable()
 export class TakedealsSyncService {
   private readonly logger = new Logger(TakedealsSyncService.name);
+  private activeSync: {
+    type: TakedealsSyncTriggerType;
+    startedAt: Date;
+  } | null = null;
 
   constructor(
     private readonly client: TakedealsClient,
@@ -72,6 +92,81 @@ export class TakedealsSyncService {
     return process.env.TAKEDEALS_COUNTRIES || 'GB';
   }
 
+  get syncing(): boolean {
+    return this.activeSync !== null;
+  }
+
+  get activeSyncType(): TakedealsSyncTriggerType | null {
+    return this.activeSync?.type ?? null;
+  }
+
+  /**
+   * Start a sync without blocking the request. The admin trigger and the cron
+   * schedule both use this entry point; a second trigger while a sync is
+   * already running is rejected instead of starting a parallel write.
+   */
+  startSync(type: TakedealsSyncTriggerType): {
+    started: boolean;
+    type: TakedealsSyncTriggerType;
+    message: string;
+  } {
+    if (this.activeSync) {
+      return {
+        started: false,
+        type,
+        message: `A TakeDeals ${this.activeSync.type} sync is already running.`,
+      };
+    }
+
+    this.activeSync = { type, startedAt: new Date() };
+    void this.runInBackground(type);
+
+    return {
+      started: true,
+      type,
+      message: `TakeDeals ${type} sync started in the background.`,
+    };
+  }
+
+  private async runInBackground(type: TakedealsSyncTriggerType): Promise<void> {
+    try {
+      await this.markStaleRuns();
+      if (type === 'all') {
+        await this.syncAll();
+      } else if (type === 'merchants') {
+        await this.syncMerchants();
+      } else if (type === 'coupons') {
+        await this.syncCoupons();
+      } else {
+        await this.syncReports();
+      }
+      this.logger.log(`TakeDeals ${type} sync completed.`);
+    } catch (error) {
+      this.logger.error(
+        `TakeDeals ${type} sync failed: ${this.errorMessage(error)}`,
+      );
+    } finally {
+      this.activeSync = null;
+    }
+  }
+
+  /**
+   * A process restart can leave a `running` row behind. Since the API runs a
+   * single instance, any running row at the start of a new job is stale.
+   */
+  private async markStaleRuns(): Promise<void> {
+    await this.syncRunRepository
+      .createQueryBuilder()
+      .update()
+      .set({
+        status: 'failed',
+        finishedAt: new Date(),
+        errorMessage: 'Sync interrupted before completion.',
+      })
+      .where('status = :status', { status: 'running' })
+      .execute();
+  }
+
   async syncAll(): Promise<SyncResult[]> {
     const results: SyncResult[] = [];
     results.push(await this.syncMerchants());
@@ -89,31 +184,31 @@ export class TakedealsSyncService {
         country: this.countries,
         status: 'active',
       });
-      let created = 0;
-      let updated = 0;
-      let failed = 0;
 
-      for (const raw of rows) {
-        const mapped = mapMerchant(raw);
-        if (!mapped) {
-          failed += 1;
-          continue;
-        }
+      const mapped = this.dedupe(
+        rows
+          .map(mapMerchant)
+          .filter(
+            (item): item is NonNullable<ReturnType<typeof mapMerchant>> =>
+              item !== null,
+          ),
+        'externalMerchantId',
+      );
+      const failed = rows.length - mapped.length;
+      const existing = new Set(
+        (
+          await this.merchantRepository.find({
+            select: ['externalMerchantId'],
+          })
+        ).map((merchant) => merchant.externalMerchantId),
+      );
+      const created = mapped.filter(
+        (merchant) => !existing.has(merchant.externalMerchantId),
+      ).length;
+      const updated = mapped.length - created;
 
-        const existing = await this.merchantRepository.findOne({
-          where: { externalMerchantId: mapped.externalMerchantId },
-        });
-
-        if (existing) {
-          Object.assign(existing, mapped);
-          await this.merchantRepository.save(existing);
-          updated += 1;
-        } else {
-          await this.merchantRepository.save(
-            this.merchantRepository.create(mapped),
-          );
-          created += 1;
-        }
+      for (const part of chunks(mapped)) {
+        await this.merchantRepository.upsert(part, ['externalMerchantId']);
       }
 
       return { received: rows.length, created, updated, failed };
@@ -129,43 +224,44 @@ export class TakedealsSyncService {
         source_id: sourceId,
         geos: this.countries,
       });
-      const merchants = await this.merchantRepository.find();
       const merchantIdByExternal = new Map(
-        merchants.map((merchant) => [merchant.externalMerchantId, merchant.id]),
+        (
+          await this.merchantRepository.find({
+            select: ['id', 'externalMerchantId'],
+          })
+        ).map((merchant) => [merchant.externalMerchantId, merchant.id]),
       );
 
-      let created = 0;
-      let updated = 0;
-      let failed = 0;
+      const payloads = this.dedupe(
+        rows
+          .map(mapCoupon)
+          .filter(
+            (item): item is NonNullable<ReturnType<typeof mapCoupon>> =>
+              item !== null,
+          )
+          .map((coupon) => ({
+            ...coupon,
+            merchantId: coupon.externalMerchantId
+              ? (merchantIdByExternal.get(coupon.externalMerchantId) ?? null)
+              : null,
+          })),
+        'externalCouponId',
+      );
+      const failed = rows.length - payloads.length;
+      const existing = new Set(
+        (
+          await this.couponRepository.find({
+            select: ['externalCouponId'],
+          })
+        ).map((coupon) => coupon.externalCouponId),
+      );
+      const created = payloads.filter(
+        (coupon) => !existing.has(coupon.externalCouponId),
+      ).length;
+      const updated = payloads.length - created;
 
-      for (const raw of rows) {
-        const mapped = mapCoupon(raw);
-        if (!mapped) {
-          failed += 1;
-          continue;
-        }
-
-        const payload = {
-          ...mapped,
-          merchantId: mapped.externalMerchantId
-            ? (merchantIdByExternal.get(mapped.externalMerchantId) ?? null)
-            : null,
-        };
-
-        const existing = await this.couponRepository.findOne({
-          where: { externalCouponId: mapped.externalCouponId },
-        });
-
-        if (existing) {
-          Object.assign(existing, payload);
-          await this.couponRepository.save(existing);
-          updated += 1;
-        } else {
-          await this.couponRepository.save(
-            this.couponRepository.create(payload),
-          );
-          created += 1;
-        }
+      for (const part of chunks(payloads)) {
+        await this.couponRepository.upsert(part, ['externalCouponId']);
       }
 
       return { received: rows.length, created, updated, failed };
@@ -184,32 +280,33 @@ export class TakedealsSyncService {
       const actionRows = await this.client.fetchAllActions({
         action_date_from: this.formatDate(from),
         action_date_to: this.formatDate(now),
-        limit: 100,
+        limit: 500,
       });
 
-      let created = 0;
-      let updated = 0;
-      let failed = 0;
+      const mapped = this.dedupe(
+        actionRows
+          .map(mapAction)
+          .filter(
+            (item): item is NonNullable<ReturnType<typeof mapAction>> =>
+              item !== null,
+          ),
+        'actionId',
+      );
+      const failed = actionRows.length - mapped.length;
+      const existing = new Set(
+        (
+          await this.actionRepository.find({
+            select: ['actionId'],
+          })
+        ).map((action) => action.actionId),
+      );
+      const created = mapped.filter(
+        (action) => !existing.has(action.actionId),
+      ).length;
+      const updated = mapped.length - created;
 
-      for (const raw of actionRows) {
-        const mapped = mapAction(raw);
-        if (!mapped) {
-          failed += 1;
-          continue;
-        }
-        const existing = await this.actionRepository.findOne({
-          where: { actionId: mapped.actionId },
-        });
-        if (existing) {
-          Object.assign(existing, mapped);
-          await this.actionRepository.save(existing);
-          updated += 1;
-        } else {
-          await this.actionRepository.save(
-            this.actionRepository.create(mapped),
-          );
-          created += 1;
-        }
+      for (const part of chunks(mapped)) {
+        await this.actionRepository.upsert(part, ['actionId']);
       }
 
       return {
@@ -377,48 +474,24 @@ export class TakedealsSyncService {
   }
 
   @Cron('35 2 * * *')
-  async scheduledMerchantSync(): Promise<void> {
+  scheduledMerchantSync(): void {
     if (!this.enabled || !this.client.isConfigured) return;
-    try {
-      const result = await this.syncMerchants();
-      this.logger.log(
-        `TakeDeals merchant sync: ${result.received} received, ${result.created} new, ${result.updated} updated.`,
-      );
-    } catch (error) {
-      this.logger.error(
-        `TakeDeals merchant sync failed: ${this.errorMessage(error)}`,
-      );
-    }
+    const result = this.startSync('merchants');
+    this.logger.log(result.message);
   }
 
   @Cron('45 2 * * *')
-  async scheduledCouponSync(): Promise<void> {
+  scheduledCouponSync(): void {
     if (!this.enabled || !this.client.isConfigured) return;
-    try {
-      const result = await this.syncCoupons();
-      this.logger.log(
-        `TakeDeals coupon sync: ${result.received} received, ${result.created} new, ${result.updated} updated.`,
-      );
-    } catch (error) {
-      this.logger.error(
-        `TakeDeals coupon sync failed: ${this.errorMessage(error)}`,
-      );
-    }
+    const result = this.startSync('coupons');
+    this.logger.log(result.message);
   }
 
   @Cron('35 3 * * *')
-  async scheduledReportSync(): Promise<void> {
+  scheduledReportSync(): void {
     if (!this.enabled || !this.client.isConfigured) return;
-    try {
-      const result = await this.syncReports();
-      this.logger.log(
-        `TakeDeals report sync: ${result.received} records, ${result.created} new, ${result.updated} updated.`,
-      );
-    } catch (error) {
-      this.logger.error(
-        `TakeDeals report sync failed: ${this.errorMessage(error)}`,
-      );
-    }
+    const result = this.startSync('reports');
+    this.logger.log(result.message);
   }
 
   private async run(
@@ -456,6 +529,14 @@ export class TakedealsSyncService {
 
   private formatDate(date: Date): string {
     return date.toISOString().slice(0, 10);
+  }
+
+  private dedupe<T>(items: T[], key: keyof T): T[] {
+    const byKey = new Map<T[keyof T], T>();
+    for (const item of items) {
+      byKey.set(item[key], item);
+    }
+    return Array.from(byKey.values());
   }
 
   private errorMessage(error: unknown): string {

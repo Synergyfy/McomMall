@@ -3,7 +3,7 @@
 import React from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { User, Users, Puzzle, CreditCard, ChevronLeft } from 'lucide-react';
+import { User, Puzzle, CreditCard, ChevronLeft } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 
 interface SettingsLayoutProps {
@@ -23,12 +23,6 @@ export default function SettingsLayout({ children }: SettingsLayoutProps) {
       isActive: pathname.startsWith('/dashboard/settings/account') || 
                 pathname.startsWith('/dashboard/settings/password') || 
                 pathname.startsWith('/dashboard/settings/notifications'),
-    },
-    {
-      name: 'Team Access',
-      icon: Users,
-      href: '/dashboard/settings/team',
-      isActive: pathname.startsWith('/dashboard/settings/team'),
     },
     {
       name: 'Apps Hub',

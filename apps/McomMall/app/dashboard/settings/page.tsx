@@ -5,17 +5,14 @@ import { useRouter } from 'next/navigation';
 import { useGetUserProfile } from '@/service/user/hook';
 import { useGetUserListings } from '@/service/listings/hook';
 import { pickCentralBusiness } from '@/lib/central-business';
-import { useGetTeam } from '@/service/team/hooks';
 import { useGetMyMembership } from '@/service/membership/hooks';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { 
   Key, 
-  UserPlus, 
   Link as LinkIcon, 
   Receipt, 
   User, 
-  Users, 
   Puzzle, 
   CreditCard, 
   ChevronRight, 
@@ -31,10 +28,6 @@ export default function SettingsHubPage() {
   const { data: membership, isLoading: isMembershipLoading } = useGetMyMembership();
   
   const listing = pickCentralBusiness(listingsData?.data);
-  const businessId = listing?.id || '';
-  
-  const { data: teamData } = useGetTeam(businessId);
-  const activeMembersCount = teamData?.members?.length || 1; // self is at least 1
   
   const isLoading = isUserLoading || isListingsLoading || isMembershipLoading;
 
@@ -123,7 +116,7 @@ export default function SettingsHubPage() {
         <h3 className="text-xs font-bold text-gray-400 dark:text-gray-500 mb-3 uppercase tracking-wider pl-1">
           Quick Actions
         </h3>
-        <div className="flex overflow-x-auto no-scrollbar gap-3 pb-2 -mx-4 px-4 md:mx-0 md:px-0 md:grid md:grid-cols-4 md:overflow-visible">
+        <div className="flex overflow-x-auto no-scrollbar gap-3 pb-2 -mx-4 px-4 md:mx-0 md:px-0 md:grid md:grid-cols-3 md:overflow-visible">
           {/* Change Password */}
           <button 
             onClick={() => router.push('/dashboard/settings/password')}
@@ -133,17 +126,6 @@ export default function SettingsHubPage() {
               <Key className="h-4.5 w-4.5" />
             </div>
             <span className="text-xs font-bold text-gray-700 dark:text-gray-300 text-left">Change Password</span>
-          </button>
-
-          {/* Add Team Member */}
-          <button 
-            onClick={() => router.push('/dashboard/settings/team')}
-            className="shrink-0 w-40 md:w-auto h-24 bg-white dark:bg-gray-900 hover:bg-orange-50/20 dark:hover:bg-gray-800/50 transition-all rounded-2xl p-4 flex flex-col items-start justify-between border border-gray-100 dark:border-gray-800 active:scale-95 shadow-sm"
-          >
-            <div className="w-8 h-8 rounded-full bg-orange-50 dark:bg-orange-950/20 text-[#ff6900] flex items-center justify-center">
-              <UserPlus className="h-4.5 w-4.5" />
-            </div>
-            <span className="text-xs font-bold text-gray-700 dark:text-gray-300 text-left">Add Team Member</span>
           </button>
 
           {/* Connect Apps */}
@@ -203,42 +185,6 @@ export default function SettingsHubPage() {
               <span className="text-[10px] font-semibold text-gray-400 dark:text-gray-500 block">
                 Profile {completeness}% complete
               </span>
-            </div>
-          </div>
-
-          {/* Team Card */}
-          <div 
-            onClick={() => router.push('/dashboard/settings/team')}
-            className="bg-white dark:bg-gray-900 rounded-2xl p-5 shadow-sm border border-gray-100 dark:border-gray-800 hover:border-orange-500/30 transition-all cursor-pointer group flex flex-col justify-between h-40"
-          >
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-gray-50 dark:bg-gray-800 text-gray-600 dark:text-gray-400 flex items-center justify-center group-hover:bg-orange-50 dark:group-hover:bg-orange-950/20 group-hover:text-[#ff6900] transition-colors">
-                  <Users className="h-5 w-5" />
-                </div>
-                <h4 className="text-base font-bold text-gray-900 dark:text-white">Team Management</h4>
-              </div>
-              <ChevronRight className="h-5 w-5 text-gray-400 group-hover:text-[#ff6900] transition-colors" />
-            </div>
-            <div className="flex items-end justify-between mt-4">
-              <div className="flex flex-col">
-                <span className="text-3xl font-extrabold text-gray-900 dark:text-white tracking-tight">
-                  {activeMembersCount}
-                </span>
-                <span className="text-[10px] font-semibold text-gray-400 dark:text-gray-500">
-                  Active Team Members
-                </span>
-              </div>
-              <div className="flex -space-x-2">
-                <div className="w-8 h-8 rounded-full bg-orange-100 dark:bg-orange-950/40 border-2 border-white dark:border-gray-900 flex items-center justify-center text-xs font-bold text-[#ff6900]">
-                  {userProfile?.firstName?.[0] || 'U'}
-                </div>
-                {activeMembersCount > 1 && (
-                  <div className="w-8 h-8 rounded-full bg-gray-100 dark:bg-gray-800 border-2 border-white dark:border-gray-900 flex items-center justify-center text-xs font-bold text-gray-600 dark:text-gray-400">
-                    +{activeMembersCount - 1}
-                  </div>
-                )}
-              </div>
             </div>
           </div>
 

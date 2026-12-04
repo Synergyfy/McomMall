@@ -138,7 +138,6 @@ export const useGetTiers = (type: string = 'all') => {
             maxPromotionalProductImports: 50,
             maxPromotionalServiceImports: 50,
             maxImagesPerListing: 20,
-            featuredListingAllowance: 10,
           },
           featureFlags: {
             priorityInSearch: true,
@@ -210,7 +209,6 @@ export const useGetTierById = (id: string) => {
             maxPromotionalProductImports: 50,
             maxPromotionalServiceImports: 50,
             maxImagesPerListing: 20,
-            featuredListingAllowance: 10,
           },
           featureFlags: {
             priorityInSearch: true,

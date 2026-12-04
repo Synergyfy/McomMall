@@ -15,7 +15,6 @@ const baseConfig = {
     maxCouponTemplates: 1,
     maxLoyaltyPrograms: 0,
     maxImagesPerListing: 3,
-    featuredListingAllowance: 0,
   },
   featureFlags: {
     priorityInSearch: false,

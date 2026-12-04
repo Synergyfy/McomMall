@@ -26,7 +26,6 @@ import {
     Bell,
     Menu,
     LogOut,
-    User,
     Settings,
     Moon,
     Sun,
@@ -343,10 +342,6 @@ export function AdminHeader({ onMenuClick }: AdminHeaderProps) {
                             </div>
                         </DropdownMenuLabel>
                         <DropdownMenuSeparator />
-                        <DropdownMenuItem onClick={() => router.push('/admin/team')} className="cursor-pointer">
-                            <User className="mr-2 h-4 w-4" />
-                            Team & Access
-                        </DropdownMenuItem>
                         <DropdownMenuItem onClick={() => router.push('/admin/settings')} className="cursor-pointer">
                             <Settings className="mr-2 h-4 w-4" />
                             Settings

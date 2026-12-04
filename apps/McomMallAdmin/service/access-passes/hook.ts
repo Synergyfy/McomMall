@@ -3,11 +3,15 @@ import { toast } from 'sonner';
 import {
   createAccessPassPlan,
   deactivateAccessPassPlan,
+  getAccessPassGrants,
   getAccessPassPlans,
+  getAccessPassStats,
   updateAccessPassPlan,
 } from './api';
 import {
+  AccessPassSource,
   CreateAccessPassPlanInput,
+  GetAccessPassGrantsParams,
   UpdateAccessPassPlanInput,
 } from './types';
 
@@ -17,6 +21,22 @@ export const useGetAccessPassPlans = () => {
   return useQuery({
     queryKey: ACCESS_PASS_PLANS_KEY,
     queryFn: getAccessPassPlans,
+  });
+};
+
+export const useGetAccessPassGrants = (
+  params: GetAccessPassGrantsParams,
+) => {
+  return useQuery({
+    queryKey: ['admin-access-pass-grants', params],
+    queryFn: () => getAccessPassGrants(params),
+  });
+};
+
+export const useGetAccessPassStats = (source?: AccessPassSource) => {
+  return useQuery({
+    queryKey: ['admin-access-pass-stats', source ?? 'all'],
+    queryFn: () => getAccessPassStats(source),
   });
 };
 

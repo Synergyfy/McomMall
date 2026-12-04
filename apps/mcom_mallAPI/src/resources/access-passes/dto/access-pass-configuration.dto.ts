@@ -105,11 +105,6 @@ export class AccessPassQuotasDto implements CapabilityQuotas {
   @IsNumber()
   @Min(-1)
   maxImagesPerListing: number;
-
-  @ApiProperty({ example: 0, description: '-1 = unlimited' })
-  @IsNumber()
-  @Min(-1)
-  featuredListingAllowance: number;
 }
 
 export class AccessPassFeatureFlagsDto implements CapabilityFeatureFlags {

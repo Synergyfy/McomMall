@@ -97,11 +97,6 @@ const QUOTA_CONTROLS: Array<{
     label: 'Promo services',
     hint: 'MCOM promotional services the business may import',
   },
-  {
-    limitKey: 'featuredListingAllowance',
-    label: 'Featured listings',
-    hint: 'Active featured-placement slots',
-  },
 ];
 
 const FLAG_FIELDS: Array<{

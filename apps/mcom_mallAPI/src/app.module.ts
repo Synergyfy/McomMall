@@ -66,7 +66,6 @@ import { GoogleBusinessModule } from './resources/google-business/google-busines
 import { EventsModule } from './resources/events/events.module';
 import { InterestSignalsModule } from './resources/interest-signals/interest-signals.module';
 import { VisibilityModule } from './resources/visibility/visibility.module';
-import { TeamModule } from './resources/team/team.module';
 import { SsoModule } from './resources/sso/sso.module';
 import { ProfileSyncModule } from './resources/profile-sync/profile-sync.module';
 import { MembershipSyncModule } from './resources/membership-sync/membership-sync.module';
@@ -91,7 +90,6 @@ import { OnboardingModule } from './resources/onboarding/onboarding.module';
 import { QualityModule } from './resources/quality/quality.module';
 import { ExposModule } from './resources/expos/expos.module';
 import { WebhooksModule } from './resources/webhooks/webhooks.module';
-import { InstitutionalPartnersModule } from './resources/institutional-partners/institutional-partners.module';
 import { DealsModule } from './resources/deals/deals.module';
 import { InstrumentsModule } from './resources/instruments/instruments.module';
 import { PromotionalOfferModule } from './resources/promotional-offer/promotional-offer.module';
@@ -116,7 +114,6 @@ import { TakedealsModule } from './resources/takedeals/takedeals.module';
     QualityModule,
     ExposModule,
     WebhooksModule,
-    InstitutionalPartnersModule,
     DealsModule,
     InstrumentsModule,
     PromotionalOfferModule,
@@ -145,7 +142,6 @@ import { TakedealsModule } from './resources/takedeals/takedeals.module';
     SearchModule,
     MembershipModule,
     AccessPassModule,
-    TeamModule,
     ServiceProviderProfileModule,
     PartnershipModule,
     AdminModule,

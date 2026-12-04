@@ -27,7 +27,6 @@ const quotaSchema = z.object({
   maxPromotionalProductImports: z.coerce.number<number>().min(-1),
   maxPromotionalServiceImports: z.coerce.number<number>().min(-1),
   maxImagesPerListing: z.coerce.number<number>().min(-1),
-  featuredListingAllowance: z.coerce.number<number>().min(-1),
 });
 
 const featureFlagsSchema = z.object({
@@ -102,7 +101,6 @@ export const DEFAULT_CONFIGURATION = {
     maxPromotionalProductImports: 0,
     maxPromotionalServiceImports: 0,
     maxImagesPerListing: 3,
-    featuredListingAllowance: 0,
   },
   featureFlags: {
     priorityInSearch: false,

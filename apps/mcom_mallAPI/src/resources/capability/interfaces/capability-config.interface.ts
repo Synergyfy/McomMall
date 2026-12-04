@@ -17,7 +17,6 @@ export interface CapabilityQuotas {
   maxPromotionalProductImports: number; // -1 for unlimited
   maxPromotionalServiceImports: number; // -1 for unlimited
   maxImagesPerListing: number; // -1 for unlimited
-  featuredListingAllowance: number; // -1 for unlimited
 }
 
 export interface CapabilityFeatureFlags {

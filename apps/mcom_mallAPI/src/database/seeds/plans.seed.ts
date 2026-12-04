@@ -23,7 +23,6 @@ interface QuotaOverrides {
   maxPromotionalProductImports?: number;
   maxPromotionalServiceImports?: number;
   maxImagesPerListing?: number;
-  featuredListingAllowance?: number;
 }
 
 interface FlagOverrides {
@@ -56,7 +55,6 @@ function configuration(
     maxPromotionalProductImports: 0,
     maxPromotionalServiceImports: 0,
     maxImagesPerListing: 3,
-    featuredListingAllowance: 0,
     ...quotas,
   };
 
@@ -129,7 +127,6 @@ const PLANS: CreatePlanDto[] = [
             maxGiftCardTemplates: 2,
             maxCouponTemplates: 5,
             maxLoyaltyPrograms: 1,
-            featuredListingAllowance: 1,
           },
           { priorityInSearch: true, advancedAnalytics: true },
         ),
@@ -151,7 +148,6 @@ const PLANS: CreatePlanDto[] = [
             maxGiftCardTemplates: 5,
             maxCouponTemplates: 10,
             maxLoyaltyPrograms: 2,
-            featuredListingAllowance: 3,
           },
           {
             priorityInSearch: true,
@@ -180,7 +176,6 @@ const PLANS: CreatePlanDto[] = [
             maxGiftCardTemplates: 2,
             maxCouponTemplates: 5,
             maxLoyaltyPrograms: 1,
-            featuredListingAllowance: 1,
           },
           { priorityInSearch: true },
         ),
@@ -202,7 +197,6 @@ const PLANS: CreatePlanDto[] = [
             maxGiftCardTemplates: 5,
             maxCouponTemplates: 12,
             maxLoyaltyPrograms: 3,
-            featuredListingAllowance: 4,
           },
           {
             priorityInSearch: true,
@@ -228,7 +222,6 @@ const PLANS: CreatePlanDto[] = [
             maxGiftCardTemplates: 8,
             maxCouponTemplates: 20,
             maxLoyaltyPrograms: 5,
-            featuredListingAllowance: 6,
           },
           {
             priorityInSearch: true,
@@ -258,7 +251,6 @@ const PLANS: CreatePlanDto[] = [
             maxGiftCardTemplates: 5,
             maxCouponTemplates: 12,
             maxLoyaltyPrograms: 3,
-            featuredListingAllowance: 4,
           },
           { priorityInSearch: true, advancedAnalytics: true },
         ),
@@ -280,7 +272,6 @@ const PLANS: CreatePlanDto[] = [
             maxGiftCardTemplates: 10,
             maxCouponTemplates: 25,
             maxLoyaltyPrograms: 6,
-            featuredListingAllowance: 8,
           },
           {
             priorityInSearch: true,
@@ -306,7 +297,6 @@ const PLANS: CreatePlanDto[] = [
             maxGiftCardTemplates: 15,
             maxCouponTemplates: 40,
             maxLoyaltyPrograms: 10,
-            featuredListingAllowance: 12,
           },
           {
             priorityInSearch: true,

@@ -28,7 +28,6 @@ export interface QuotaUsage {
 
 export interface CapabilityUsageResources
   extends Record<QuotaResourceKey, QuotaUsage> {
-  featuredListings: QuotaUsage;
   imagesPerListing: {
     limit: number;
     unlimited: boolean;
@@ -145,18 +144,12 @@ export class QuotaLockService {
       QuotaUsage
     >;
 
-    const [featuredListings, imagesPerListing] = await Promise.all([
-      this.getFeaturedUsage(userId, config),
-      Promise.resolve({
-        limit: config.quotas.maxImagesPerListing,
-        unlimited: config.quotas.maxImagesPerListing === -1,
-      }),
-    ]);
-
     return {
       ...resources,
-      featuredListings,
-      imagesPerListing,
+      imagesPerListing: {
+        limit: config.quotas.maxImagesPerListing,
+        unlimited: config.quotas.maxImagesPerListing === -1,
+      },
     };
   }
 
@@ -203,18 +196,12 @@ export class QuotaLockService {
       results.map((result) => [result.definition.key, result.usage]),
     ) as Record<QuotaResourceKey, QuotaUsage>;
 
-    const [featuredListings, imagesPerListing] = await Promise.all([
-      this.getFeaturedUsage(userId, config),
-      Promise.resolve({
-        limit: config.quotas.maxImagesPerListing,
-        unlimited: config.quotas.maxImagesPerListing === -1,
-      }),
-    ]);
-
     return {
       ...resources,
-      featuredListings,
-      imagesPerListing,
+      imagesPerListing: {
+        limit: config.quotas.maxImagesPerListing,
+        unlimited: config.quotas.maxImagesPerListing === -1,
+      },
     };
   }
 
@@ -508,46 +495,4 @@ export class QuotaLockService {
     return rows.map((row) => ({ ...row, resourceType }));
   }
 
-  private async getFeaturedUsage(
-    userId: string,
-    config: CapabilityConfig,
-  ): Promise<QuotaUsage> {
-    const [productRows, serviceRows]: [
-      Array<{ count: string }>,
-      Array<{ count: string }>,
-    ] = await Promise.all([
-        this.dataSource.query(
-          `SELECT count(*)::text AS count
-             FROM "Products" p
-             INNER JOIN "businesses" b ON b.id = p."businessId"
-            WHERE b."userId" = $1
-              AND p."isFeatured" = true
-              AND p.deleted_at IS NULL`,
-          [userId],
-        ),
-        this.dataSource.query(
-          `SELECT count(*)::text AS count
-             FROM "services" s
-             INNER JOIN "businesses" b ON b.id = s."businessId"
-            WHERE b."userId" = $1
-              AND s."isFeatured" = true
-              AND s.deleted_at IS NULL`,
-          [userId],
-        ),
-      ]);
-
-    const used =
-      Number(productRows[0]?.count ?? 0) + Number(serviceRows[0]?.count ?? 0);
-    const limit = config.quotas.featuredListingAllowance;
-    return {
-      allowed: true,
-      used,
-      locked: limit === -1 ? 0 : Math.max(0, used - limit),
-      total: used,
-      limit,
-      remaining: limit === -1 ? -1 : Math.max(0, limit - used),
-      unlimited: limit === -1,
-      canCreate: limit === -1 || used < limit,
-    };
-  }
 }
