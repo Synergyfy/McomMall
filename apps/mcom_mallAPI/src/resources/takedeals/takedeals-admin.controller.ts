@@ -56,12 +56,18 @@ export class TakedealsAdminController {
   }
 
   @Post('sync')
-  @ApiOperation({ summary: 'Trigger a TakeDeals sync' })
+  @ApiOperation({ summary: 'Start a TakeDeals sync in the background' })
   sync(@Body() dto: SyncTakedealsDto) {
-    if (dto.type === 'all') return this.syncService.syncAll();
-    if (dto.type === 'merchants') return this.syncService.syncMerchants();
-    if (dto.type === 'coupons') return this.syncService.syncCoupons();
-    return this.syncService.syncReports();
+    return this.syncService.startSync(dto.type);
+  }
+
+  @Get('sync-status')
+  @ApiOperation({ summary: 'Get the current TakeDeals sync status' })
+  syncStatus() {
+    return {
+      syncing: this.syncService.syncing,
+      type: this.syncService.activeSyncType,
+    };
   }
 
   @Get('sync-runs')
@@ -223,8 +229,8 @@ export class TakedealsAdminController {
   }
 
   @Post('reports/sync')
-  @ApiOperation({ summary: 'Trigger a TakeDeals report sync' })
+  @ApiOperation({ summary: 'Start a TakeDeals report sync in the background' })
   syncReports() {
-    return this.syncService.syncReports();
+    return this.syncService.startSync('reports');
   }
 }

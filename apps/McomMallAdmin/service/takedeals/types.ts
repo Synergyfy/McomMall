@@ -41,6 +41,8 @@ export interface TakedealsOverview {
     sourceConfigured: boolean;
     baseUrl: string;
     syncEnabled: boolean;
+    syncing: boolean;
+    activeSyncType: TakedealsSyncType | null;
   };
   lastSuccessfulSync?: string | null;
   recentSyncRuns: TakedealsSyncRun[];

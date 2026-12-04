@@ -36,6 +36,8 @@ export const useGetTakeadsOverview = () =>
       const { data } = await api.get('/admin/takeads/overview');
       return data;
     },
+    refetchInterval: (query) =>
+      query.state.data?.connection?.syncing ? 5000 : false,
   });
 
 export const useGetTakeadsSyncRuns = () =>
@@ -54,12 +56,12 @@ export const useTriggerTakeadsSync = () => {
       const { data } = await api.post('/admin/takeads/sync', { type });
       return data;
     },
-    onSuccess: () => {
+    onSuccess: (data: any) => {
       queryClient.invalidateQueries({ queryKey: ['takeads-overview'] });
       queryClient.invalidateQueries({ queryKey: ['takeads-sync-runs'] });
       queryClient.invalidateQueries({ queryKey: ['takeads-merchants'] });
       queryClient.invalidateQueries({ queryKey: ['takeads-coupons'] });
-      toast.success('TakeAds sync finished.');
+      toast.success(data?.message || 'TakeAds sync started in the background.');
     },
     onError: (error: any) =>
       toast.error(errorMessage(error, 'TakeAds sync failed.')),
@@ -425,14 +427,16 @@ export const useSyncTakeadsReports = () => {
       const { data } = await api.post('/admin/takeads/reports/sync');
       return data;
     },
-    onSuccess: () => {
+    onSuccess: (data: any) => {
       queryClient.invalidateQueries({ queryKey: ['takeads-report-summary'] });
       queryClient.invalidateQueries({ queryKey: ['takeads-actions'] });
       queryClient.invalidateQueries({ queryKey: ['takeads-click-reports'] });
       queryClient.invalidateQueries({
         queryKey: ['takeads-product-performance'],
       });
-      toast.success('TakeAds reports synced.');
+      toast.success(
+        data?.message || 'TakeAds report sync started in the background.',
+      );
     },
     onError: (error: any) =>
       toast.error(errorMessage(error, 'Could not sync TakeAds reports.')),
