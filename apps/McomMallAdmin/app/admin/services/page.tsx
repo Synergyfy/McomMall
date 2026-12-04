@@ -312,12 +312,6 @@ export default function ServicesPage() {
                             New Promotional Service
                         </Link>
                     </Button>
-                    <Button className="bg-orange-500 hover:bg-orange-600" asChild>
-                        <Link href="/admin/services/add">
-                            <Plus className="h-4 w-4 mr-2" />
-                            Add Service
-                        </Link>
-                    </Button>
                 </div>
             </div>
 

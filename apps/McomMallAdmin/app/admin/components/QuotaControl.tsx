@@ -10,7 +10,7 @@ import { cn } from '@/lib/utils';
 interface QuotaControlProps {
   label: string;
   description?: string;
-  /** Omit to render a limit-only control (images, featured slots). */
+  /** Omit to render a limit-only control (for example, images per listing). */
   allowed?: boolean;
   onAllowedChange?: (allowed: boolean) => void;
   limit: number;

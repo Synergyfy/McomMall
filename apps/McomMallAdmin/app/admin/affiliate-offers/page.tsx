@@ -8,6 +8,7 @@ import {
   Edit,
   ExternalLink,
   Loader2,
+  Megaphone,
   Package,
   Plus,
   Power,
@@ -150,6 +151,12 @@ export default function PromotionalOffersPage() {
             <Link href="/admin/affiliate-offers/new/service">
               <Plus className="mr-2 h-4 w-4" />
               New affiliate service
+            </Link>
+          </Button>
+          <Button asChild variant="outline">
+            <Link href="/admin/promotional-campaigns">
+              <Megaphone className="mr-2 h-4 w-4" />
+              Promotional campaigns
             </Link>
           </Button>
           <Button asChild variant="outline">

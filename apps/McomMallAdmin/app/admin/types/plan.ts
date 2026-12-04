@@ -42,7 +42,6 @@ export interface PlanQuota {
   maxPromotionalProductImports: number;
   maxPromotionalServiceImports: number;
   maxImagesPerListing: number;
-  featuredListingAllowance: number;
 }
 
 export interface PlanFeatureFlags {

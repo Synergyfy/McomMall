@@ -5,12 +5,19 @@ import { Loader2, Search, Sparkles, Tag } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import TakeadsOfferCard from '@/components/takeads/TakeadsOfferCard';
 import TakedealsOfferCard from '@/components/takedeals/TakedealsOfferCard';
 import BrandMarquee from '@/app/components/BrandMarquee';
 import { useGetPublicTakeadsDeals } from '@/service/takeads/hook';
 import { useGetPublicTakedealsDeals } from '@/service/takedeals/hook';
-import { PublicTakeadsOffer } from '@/service/takeads/types';
+import { PublicTakeadsOffer, TakeadsOfferType } from '@/service/takeads/types';
 import { PublicTakedealsOffer } from '@/service/takedeals/types';
 
 const PAGE_SIZE = 12;
@@ -19,18 +26,31 @@ type DealItem =
   | { provider: 'takeads'; offer: PublicTakeadsOffer }
   | { provider: 'takedeals'; offer: PublicTakedealsOffer };
 
+type OfferTypeFilter = TakeadsOfferType | 'all';
+
+const OFFER_TYPE_OPTIONS: { value: OfferTypeFilter; label: string }[] = [
+  { value: 'all', label: 'All offer types' },
+  { value: 'coupon', label: 'Coupons' },
+  { value: 'deal', label: 'Deals' },
+  { value: 'product', label: 'Products' },
+  { value: 'service', label: 'Services' },
+];
+
 export default function DealsPage() {
   const [search, setSearch] = useState('');
   const [query, setQuery] = useState('');
+  const [offerType, setOfferType] = useState<OfferTypeFilter>('all');
   const [page, setPage] = useState(1);
 
   const takeads = useGetPublicTakeadsDeals({
     q: query || undefined,
+    offerType: offerType === 'all' ? undefined : offerType,
     page,
     limit: PAGE_SIZE,
   });
   const takedeals = useGetPublicTakedealsDeals({
     q: query || undefined,
+    offerType: offerType === 'all' ? undefined : offerType,
     page,
     limit: PAGE_SIZE,
   });
@@ -117,6 +137,24 @@ export default function DealsPage() {
           >
             Search deals
           </Button>
+          <Select
+            value={offerType}
+            onValueChange={(value) => {
+              setOfferType(value as OfferTypeFilter);
+              setPage(1);
+            }}
+          >
+            <SelectTrigger className="h-11 w-[180px] rounded-xl bg-white">
+              <SelectValue placeholder="Filter by type" />
+            </SelectTrigger>
+            <SelectContent>
+              {OFFER_TYPE_OPTIONS.map((option) => (
+                <SelectItem key={option.value} value={option.value}>
+                  {option.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
           {query && (
             <Button
               variant="outline"
@@ -169,12 +207,14 @@ export default function DealsPage() {
                     key={`takedeals-${offer.id}`}
                     offer={offer as PublicTakedealsOffer}
                     source="deals"
+                    showCommission={false}
                   />
                 ) : (
                   <TakeadsOfferCard
                     key={`takeads-${offer.id}`}
                     offer={offer as PublicTakeadsOffer}
                     source="deals"
+                    showCommission={false}
                   />
                 ),
               )}
@@ -205,8 +245,8 @@ export default function DealsPage() {
         )}
 
         <p className="mt-10 text-center text-xs text-gray-400">
-          MCOM Mall may earn a commission from qualifying purchases. Offers are
-          supplied by external merchants and are subject to their terms.
+          Offers are supplied by external merchants and are subject to their
+          terms.
         </p>
       </div>
     </div>

@@ -124,6 +124,11 @@ export class TakedealsPublicService {
         merchantId: query.merchantId,
       });
     }
+    if (query.offerType) {
+      qb.andWhere('offer.offerType = :offerType', {
+        offerType: query.offerType,
+      });
+    }
 
     qb.orderBy('offer.isFeatured', 'DESC')
       .addOrderBy('offer.displayOrder', 'ASC')

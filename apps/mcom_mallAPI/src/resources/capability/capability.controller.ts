@@ -57,7 +57,6 @@ export class CapabilityController {
           maxCouponTemplates: 10,
           maxLoyaltyPrograms: 1,
           maxImagesPerListing: 5,
-          featuredListingAllowance: 2,
         },
         featureFlags: {
           priorityInSearch: true,

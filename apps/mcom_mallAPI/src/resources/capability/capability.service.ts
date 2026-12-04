@@ -349,7 +349,6 @@ export class CapabilityService {
           resources.promotionalServiceImports,
         ),
         imagesPerListing: resources.imagesPerListing,
-        featuredListings: legacy(resources.featuredListings),
       },
       features: config.featureFlags,
     };
@@ -395,44 +394,6 @@ export class CapabilityService {
         `Your current plan allows up to ${limit} image${
           limit === 1 ? '' : 's'
         } per listing.`,
-      );
-    }
-  }
-
-  /**
-   * Enforce `featuredListingAllowance` across all of the owner's products and
-   * services. Existing featured rows can be excluded when re-saving them so an
-   * update does not consume a second slot for the same listing.
-   */
-  async assertFeaturedListingAllowed(
-    userId: string,
-    exclude?: { productId?: string; serviceId?: string },
-  ): Promise<void> {
-    const config = await this.getEffectiveConfig(userId);
-    if (!config) {
-      throw new ForbiddenException(
-        'Active membership or trial is required to perform this action.',
-      );
-    }
-
-    const limit = config.quotas.featuredListingAllowance;
-    if (limit === -1) return;
-    if (limit <= 0) {
-      throw new ForbiddenException(
-        'Your current plan does not include featured listings.',
-      );
-    }
-
-    const [featuredProducts, featuredServices] = await Promise.all([
-      this.productService.countFeaturedForUser(userId, exclude?.productId),
-      this.servicesService.countFeaturedForUser(userId, exclude?.serviceId),
-    ]);
-
-    if (featuredProducts + featuredServices >= limit) {
-      throw new ForbiddenException(
-        `Your current plan allows ${limit} featured listing${
-          limit === 1 ? '' : 's'
-        }. Unfeature another listing before featuring this one.`,
       );
     }
   }

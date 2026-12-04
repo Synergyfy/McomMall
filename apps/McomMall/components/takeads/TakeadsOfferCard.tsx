@@ -16,6 +16,8 @@ interface TakeadsOfferCardProps {
   /** Business-only offers authenticate the click instead of using an anchor. */
   onCtaClick?: (offer: PublicTakeadsOffer) => void | Promise<void>;
   ctaLoading?: boolean;
+  /** Show the affiliate commission disclosure in the card footer. */
+  showCommission?: boolean;
 }
 
 export default function TakeadsOfferCard({
@@ -25,6 +27,7 @@ export default function TakeadsOfferCard({
   compact = false,
   onCtaClick,
   ctaLoading = false,
+  showCommission = true,
 }: TakeadsOfferCardProps) {
   const image = offer.images?.[0];
   const href = getTakeadsClickUrl(offer.id, {
@@ -138,7 +141,9 @@ export default function TakeadsOfferCard({
               <ArrowUpRight className="h-4 w-4 shrink-0" />
             </Link>
           )}
-          {!compact && <TakeadsDisclosure compact />}
+          {!compact && (
+            <TakeadsDisclosure compact showCommission={showCommission} />
+          )}
         </div>
       </div>
     </div>

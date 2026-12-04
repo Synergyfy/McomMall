@@ -39,7 +39,6 @@ export interface PlanVariantConfiguration {
     maxPromotionalProductImports: number;
     maxPromotionalServiceImports: number;
     maxImagesPerListing: number;
-    featuredListingAllowance: number;
   };
   featureFlags: {
     priorityInSearch: boolean;
@@ -151,10 +150,6 @@ export function getPlanQuotaFeatures(
         )
           ? `${formatQuotaValue(quotas.maxPromotionalProductImports)} products · ${formatQuotaValue(quotas.maxPromotionalServiceImports)} services`
           : 'Not included',
-    },
-    {
-      label: 'Featured slots',
-      value: formatQuotaValue(quotas.featuredListingAllowance),
     },
   ];
 }

@@ -20,7 +20,6 @@ const sharedQuotas = {
   maxPromotionalProductImports: 0,
   maxPromotionalServiceImports: 0,
   maxImagesPerListing: 3,
-  featuredListingAllowance: 0,
 };
 
 const sharedFlags = {
@@ -90,7 +89,6 @@ const plans: Array<Partial<AccessPassPlan>> = [
         maxPromotionalProductImports: 5,
         maxPromotionalServiceImports: 5,
         maxImagesPerListing: 5,
-        featuredListingAllowance: 2,
       },
       featureFlags: {
         ...sharedFlags,
@@ -136,7 +134,6 @@ const plans: Array<Partial<AccessPassPlan>> = [
         maxPromotionalProductImports: -1,
         maxPromotionalServiceImports: -1,
         maxImagesPerListing: 10,
-        featuredListingAllowance: 5,
       },
       featureFlags: {
         priorityInSearch: true,

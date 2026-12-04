@@ -19,8 +19,10 @@ import { toast } from 'sonner';
 
 // --- API Functions ---
 
-const getUserStats = async (): Promise<AdminUserStats> => {
-    const { data } = await api.get('/admin/users/stats');
+const getUserStats = async (type?: string): Promise<AdminUserStats> => {
+    const { data } = await api.get('/admin/users/stats', {
+        params: type ? { type } : undefined,
+    });
     return data;
 };
 
@@ -76,10 +78,10 @@ const getAdminTransactionStats = async (): Promise<AdminTransactionStats> => {
 
 // --- Hooks ---
 
-export const useGetUserStats = () => {
+export const useGetUserStats = (type?: string) => {
     return useQuery({
-        queryKey: ['admin-user-stats'],
-        queryFn: getUserStats,
+        queryKey: ['admin-user-stats', type ?? 'all'],
+        queryFn: () => getUserStats(type),
     });
 };
 

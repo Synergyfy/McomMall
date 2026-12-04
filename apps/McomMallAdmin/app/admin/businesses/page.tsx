@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import {
     Search,
     MoreVertical,
@@ -37,7 +38,15 @@ import {
     DropdownMenuSeparator,
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import {
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+} from '@/components/ui/select';
 import { cn } from '@/lib/utils';
+import api from '@/service/api';
 import {
     useGetAdminBusinesses,
     useGetBusinessStats,
@@ -49,6 +58,11 @@ import {
 import type { AdminBusiness } from '@/service/admin/types';
 
 const PAGE_SIZE = 10;
+
+interface BusinessSectorOption {
+    id: string;
+    name: string;
+}
 
 function initials(name: string): string {
     return name
@@ -64,9 +78,21 @@ export default function BusinessManagementDashboard() {
     const [selectedId, setSelectedId] = useState<string | null>(null);
     const [searchQuery, setSearchQuery] = useState('');
     const [debouncedSearch, setDebouncedSearch] = useState('');
+    const [statusFilter, setStatusFilter] = useState('all');
+    const [sectorFilter, setSectorFilter] = useState('all');
     const [page, setPage] = useState(1);
 
     const { data: stats, isLoading: statsLoading } = useGetBusinessStats();
+    const { data: sectors = [] } = useQuery({
+        queryKey: ['admin-business-sectors'],
+        queryFn: async () => {
+            const { data } = await api.get<BusinessSectorOption[]>('/taxonomy/sectors');
+            return data;
+        },
+    });
+    const sectorNames = Array.from(
+        new Set(sectors.map((sector) => sector.name).filter(Boolean)),
+    );
     const {
         data: businessesData,
         isLoading: listLoading,
@@ -75,6 +101,8 @@ export default function BusinessManagementDashboard() {
         refetch,
     } = useGetAdminBusinesses({
         search: debouncedSearch || undefined,
+        status: statusFilter === 'all' ? undefined : statusFilter,
+        sector: sectorFilter === 'all' ? undefined : sectorFilter,
         page,
         limit: PAGE_SIZE,
     });
@@ -148,8 +176,8 @@ export default function BusinessManagementDashboard() {
                                 {listLoading ? 'Loading businesses…' : `${total} businesses found`}
                             </CardDescription>
                         </div>
-                        <div className="flex items-center gap-3">
-                            <div className="relative w-full sm:w-80">
+                        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+                            <div className="relative w-full sm:w-72">
                                 <Search className="absolute left-4 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
                                 <Input
                                     placeholder="Search business or owner…"
@@ -166,6 +194,42 @@ export default function BusinessManagementDashboard() {
                                     }}
                                 />
                             </div>
+                            <Select
+                                value={statusFilter}
+                                onValueChange={(value) => {
+                                    setStatusFilter(value);
+                                    setPage(1);
+                                }}
+                            >
+                                <SelectTrigger className="w-full sm:w-40 h-12 bg-white rounded-xl">
+                                    <SelectValue placeholder="Status" />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    <SelectItem value="all">All statuses</SelectItem>
+                                    <SelectItem value="active">Active</SelectItem>
+                                    <SelectItem value="pending">Pending</SelectItem>
+                                    <SelectItem value="suspended">Suspended</SelectItem>
+                                </SelectContent>
+                            </Select>
+                            <Select
+                                value={sectorFilter}
+                                onValueChange={(value) => {
+                                    setSectorFilter(value);
+                                    setPage(1);
+                                }}
+                            >
+                                <SelectTrigger className="w-full sm:w-44 h-12 bg-white rounded-xl">
+                                    <SelectValue placeholder="Sector" />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    <SelectItem value="all">All sectors</SelectItem>
+                                    {sectorNames.map((sector) => (
+                                        <SelectItem key={sector} value={sector}>
+                                            {sector}
+                                        </SelectItem>
+                                    ))}
+                                </SelectContent>
+                            </Select>
                         </div>
                     </div>
                 </CardHeader>
@@ -188,7 +252,7 @@ export default function BusinessManagementDashboard() {
                         <div className="p-12 text-center">
                             <Building2 className="h-8 w-8 mx-auto text-slate-300" />
                             <p className="mt-3 font-bold text-slate-700">No businesses found</p>
-                            <p className="text-sm text-slate-400">Try adjusting your search.</p>
+                            <p className="text-sm text-slate-400">Try adjusting your search or filters.</p>
                             <Button
                                 variant="outline"
                                 size="sm"
@@ -196,10 +260,12 @@ export default function BusinessManagementDashboard() {
                                 onClick={() => {
                                     setSearchQuery('');
                                     setDebouncedSearch('');
+                                    setStatusFilter('all');
+                                    setSectorFilter('all');
                                     setPage(1);
                                 }}
                             >
-                                Clear search
+                                Reset filters
                             </Button>
                         </div>
                     )}
