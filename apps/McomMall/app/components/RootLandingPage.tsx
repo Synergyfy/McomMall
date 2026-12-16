@@ -3,12 +3,13 @@
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Search, ShoppingBag, Store, Flower2, Utensils, Coffee, Scissors, Wheat, Play, X, Sparkles, MapPin, ArrowDown, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Search, ShoppingBag, Store, Play, X, Sparkles, MapPin, ArrowDown, ChevronLeft, ChevronRight } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { redirectToMcomSolutionsLogin } from '@/service/auth/hook';
 import { useSelector } from 'react-redux';
 import { RootState } from '@/service/store/store';
 import BrandMarquee from '@/app/components/BrandMarquee';
+import HomeFeaturesSection from '@/app/components/HomeFeaturesSection';
 
 const SLIDES = [
   {
@@ -220,10 +221,13 @@ export default function RootLandingPage() {
               <Sparkles size={24} className="text-orange-400 md:w-8 md:h-8" />
             </h2>
             <p className="text-slate-600 font-medium text-sm sm:text-base md:text-lg lg:text-xl leading-relaxed md:leading-relaxed">
-              MCOM is the ultimate geographic commerce intelligence platform. We're digitizing the high street, connecting vibrant local businesses with hyper-local communities, and building a proximity-driven ecosystem where everyone wins.
+              McomMall is your local high street, online. Discover nearby shops, services and experiences, earn rewards and cashback when you shop local — while local businesses get everything they need to sell online, get booked and grow.
             </p>
           </motion.div>
         </div>
+
+        {/* Feature Showcase */}
+        <HomeFeaturesSection />
 
         {/* Video Preview Modal Trigger */}
         <div className="w-full px-6 pb-12 md:pb-20">
@@ -308,26 +312,6 @@ export default function RootLandingPage() {
             </div>
           </motion.div>
         </div>
-
-        {/* Trusted By Strip */}
-        <motion.div 
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          transition={{ duration: 0.6, delay: 0.5 }}
-          className="w-full px-6 mt-16 md:mt-24 mb-8"
-        >
-          <p className="text-xs md:text-sm font-bold text-slate-400 uppercase tracking-widest text-center mb-6 md:mb-10">
-            Trusted by the best local brands
-          </p>
-          <div className="flex justify-center flex-wrap items-center gap-8 md:gap-16 lg:gap-24 px-4 opacity-50 text-slate-600 grayscale hover:grayscale-0 transition-all duration-500">
-            {/* Minimal icons representing categories */}
-            <div className="flex flex-col items-center gap-2 md:gap-3"><Flower2 size={24} className="md:w-10 md:h-10" /><span className="text-[9px] md:text-xs font-bold tracking-wider">BLOOME</span></div>
-            <div className="flex flex-col items-center gap-2 md:gap-3"><Utensils size={24} className="md:w-10 md:h-10" /><span className="text-[9px] md:text-xs font-bold tracking-wider">TASTE</span></div>
-            <div className="flex flex-col items-center gap-2 md:gap-3"><Coffee size={24} className="md:w-10 md:h-10" /><span className="text-[9px] md:text-xs font-bold tracking-wider">BREW</span></div>
-            <div className="flex flex-col items-center gap-2 md:gap-3"><Scissors size={24} className="md:w-10 md:h-10" /><span className="text-[9px] md:text-xs font-bold tracking-wider">TRIM</span></div>
-            <div className="flex flex-col items-center gap-2 md:gap-3"><Wheat size={24} className="md:w-10 md:h-10" /><span className="text-[9px] md:text-xs font-bold tracking-wider">GROCER</span></div>
-          </div>
-        </motion.div>
       </main>
 
       {/* Minimal Footer */}

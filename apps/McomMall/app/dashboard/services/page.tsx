@@ -1,21 +1,23 @@
 'use client';
 
 import * as React from 'react';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Checkbox } from '@/components/ui/checkbox';
+import {
+  DataTable,
+  RowActionsMenu,
+  TableToolbar,
+} from '@/components/ui/data-table';
+import { PageHeader } from '@/components/ui/page-header';
+import { SearchInput } from '@/components/ui/search-input';
+import { StatusBadge } from '@/components/ui/status-badge';
+import { ConfirmDialog } from '@/components/ui/modal';
+import {
+  NoResultsEmpty,
+  NoServicesEmpty,
+} from '@/components/dashboard/empty-states';
 import {
   ChevronRight,
   PlusCircle,
-  MoreHorizontal,
   Trash2,
   Edit,
   Copy,
@@ -36,24 +38,6 @@ import { SpareCapacityModal } from './components/SpareCapacityModal';
 import { PromoteServiceModal } from './components/PromoteServiceModal';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
 import { Service } from '@/service/services/types';
 import PromotionalCatalogPanel from '@/components/promotional/PromotionalCatalogPanel';
 import {
@@ -63,6 +47,7 @@ import {
 import { useCapability } from '@/components/capability/CapabilityProvider';
 import { UsageMeter } from '@/components/capability/UsageMeter';
 import { QuotaLockedBadge } from '@/components/capability/QuotaLockedBadge';
+import { cn } from '@/lib/utils';
 
 const isImageUrl = (url: string) => {
   if (!url) return false;
@@ -90,8 +75,7 @@ const formatDate = (dateString: string) => {
 
 export default function ServicesDashboard() {
   const capability = useCapability('services');
-  const { data: services = [], isLoading, isError, error } = useGetMyServices();
-  const [selectedRows, setSelectedRows] = React.useState<string[]>([]);
+  const { data: services = [], isLoading, isError, error, refetch } = useGetMyServices();
   const [showDeleteConfirmation, setShowDeleteConfirmation] =
     React.useState(false);
   const [selectedService, setSelectedService] = React.useState<string | null>(
@@ -165,372 +149,316 @@ export default function ServicesDashboard() {
     }
   };
 
-  const handleSelectAll = (checked: boolean) => {
-    setSelectedRows(checked ? services.map((s) => s.id) : []);
-  };
+  const [searchTerm, setSearchTerm] = React.useState('');
 
-  const handleSelectRow = (serviceId: string, checked: boolean) => {
-    setSelectedRows((prev) =>
-      checked ? [...prev, serviceId] : prev.filter((id) => id !== serviceId),
+  const filteredServices = React.useMemo(() => {
+    const query = searchTerm.trim().toLowerCase();
+    if (!query) return services;
+    return services.filter(
+      (service) =>
+        service.name?.toLowerCase().includes(query) ||
+        getPricingTypeLabel(service).toLowerCase().includes(query)
     );
-  };
+  }, [services, searchTerm]);
 
-  const isAllSelected =
-    selectedRows.length > 0 &&
-    services &&
-    selectedRows.length === services.length;
+  const getServiceStatus = (service: Service) => {
+    if (service.adminDisabled) {
+      return { label: 'Delisted by admin', tone: 'warning' as const };
+    }
+    if (service.approvalStatus === 'pending') {
+      return { label: 'Pending approval', tone: 'warning' as const };
+    }
+    if (service.approvalStatus === 'rejected') {
+      return { label: 'Rejected', tone: 'danger' as const };
+    }
+    if (service.status === 'draft') {
+      return { label: 'Draft', tone: 'info' as const };
+    }
+    if (service.isActive) {
+      return { label: 'Active', tone: 'success' as const };
+    }
+    return { label: 'Inactive', tone: 'neutral' as const };
+  };
 
   return (
     <>
-      <div className="min-h-screen bg-gray-50 p-4 sm:p-6 lg:p-8 font-sans">
-        <AlertDialog
-          open={showDeleteConfirmation}
-          onOpenChange={setShowDeleteConfirmation}
-        >
-          <AlertDialogContent>
-            <AlertDialogHeader>
-              <AlertDialogTitle>Are you sure?</AlertDialogTitle>
-              <AlertDialogDescription>
-                This action cannot be undone. This will permanently delete the
-                service.
-              </AlertDialogDescription>
-            </AlertDialogHeader>
-            <AlertDialogFooter>
-              <AlertDialogCancel>Cancel</AlertDialogCancel>
-              <AlertDialogAction onClick={handleDelete} disabled={isDeleting}>
-                {isDeleting ? 'Deleting...' : 'Delete'}
-              </AlertDialogAction>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
-        <div className="max-w-7xl mx-auto">
-          <header className="flex flex-col sm:flex-row justify-between sm:items-center mb-6 gap-4">
-            <div>
-              <h1 className="text-3xl font-bold text-gray-800">
-                Services Dashboard
-              </h1>
-              <p className="text-sm text-gray-600 mt-2">
-                Manage your services, view their status, and perform actions like
-                editing or deleting them.
-              </p>
-              <div className="mt-3">
-                <UsageMeter resource="services" />
-              </div>
-            </div>
-            <div className="flex items-center text-sm text-gray-500">
+      <div className="mx-auto w-full max-w-7xl space-y-6">
+        <PageHeader
+          title="Services Dashboard"
+          description="Manage your services, view their status, and keep your availability up to date."
+          breadcrumbs={
+            <span className="inline-flex items-center gap-1">
               <span>Home</span>
-              <ChevronRight className="h-4 w-4 mx-1" />
-              <span className="text-gray-700">Dashboard</span>
-            </div>
-          </header>
+              <ChevronRight className="size-3.5" aria-hidden="true" />
+              <span className="text-slate-700">Dashboard</span>
+            </span>
+          }
+          actions={
+            <Button
+              onClick={() => router.push('/dashboard/services/add-service')}
+              disabled={!capability.canCreate}
+              className="w-full sm:w-auto"
+            >
+              <PlusCircle aria-hidden="true" /> Add new service
+            </Button>
+          }
+        />
 
-          <div className="bg-white rounded-lg shadow-sm p-4 sm:p-6">
-            <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center border-b pb-4 mb-4">
-              <div className="flex flex-wrap items-center text-sm text-gray-600 -mb-2">
-                <button
-                  type="button"
-                  onClick={() => setActiveView('mine')}
-                  className={`px-3 py-2 rounded-md mb-2 ${activeView === 'mine'
-                    ? 'bg-gray-100 font-semibold text-gray-800'
-                    : ''
-                    }`}
-                >
-                  My Services ({services.length})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setActiveView('promotional')}
-                  className={`px-3 py-2 rounded-md mb-2 ${activeView === 'promotional'
-                    ? 'bg-sky-50 font-semibold text-sky-700'
-                    : ''
-                    }`}
-                >
-                  MCOM Promotional Services
-                </button>
-              </div>
-              <Button
-                className="mt-4 sm:mt-0 w-full sm:w-auto bg-red-600 hover:bg-red-700 text-white disabled:opacity-50 disabled:cursor-not-allowed"
-                disabled={!capability.canCreate}
-                onClick={() => router.push('/dashboard/services/add-service')}
-              >
-                <PlusCircle className="mr-2 h-4 w-4" /> Add new service
-              </Button>
-            </div>
+        <div>
+          <UsageMeter resource="services" />
+        </div>
 
-            {activeView === 'promotional' ? (
-              <PromotionalCatalogPanel offeringType="service" />
-            ) : (
-              <>
-            <div className="rounded-md border overflow-x-auto">
-              <Table className="min-w-full">
-                <TableHeader className="hidden md:table-header-group bg-gray-50">
-                  <TableRow>
-                    <TableHead className="w-[50px]">
-                      <Checkbox
-                        onCheckedChange={handleSelectAll}
-                        checked={isAllSelected}
-                        aria-label="Select all rows"
-                      />
-                    </TableHead>
-                    <TableHead className="w-[80px]">Image</TableHead>
-                    <TableHead>Name</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead>Pricing Model</TableHead>
-                    <TableHead>Price</TableHead>
-                    <TableHead>Date</TableHead>
-                    <TableHead className="w-[50px]"></TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody className="block md:table-row-group">
-                  {isLoading ? (
-                    <TableRow>
-                      <TableCell colSpan={8} className="h-24 text-center">
-                        Loading services...
-                      </TableCell>
-                    </TableRow>
-                  ) : isError ? (
-                    <TableRow>
-                      <TableCell
-                        colSpan={8}
-                        className="h-24 text-center text-red-500"
-                      >
-                        Error loading services: {error.message}
-                      </TableCell>
-                    </TableRow>
-                  ) : services.length > 0 ? (
-                    services.map((service) => {
-                      const firstImageUrl =
-                        service.media && service.media.length > 0
-                          ? service.media.find(isImageUrl) || service.media[0]
-                          : service.images && service.images.length > 0
-                            ? service.images.find(isImageUrl) ||
-                              service.images[0]
-                            : null;
-                      return (
-                        <TableRow
-                          key={service.id}
-                          className={`mobile-table-card md:table-row ${
-                            service.quotaLocked ? 'opacity-50 grayscale' : ''
-                          }`}
-                          data-state={
-                            selectedRows.includes(service.id) ? 'selected' : ''
-                          }
-                        >
-                          <TableCell className="mobile-table-cell-checkbox md:table-cell">
-                            <Checkbox
-                              checked={selectedRows.includes(service.id)}
-                              onCheckedChange={(checked) =>
-                                handleSelectRow(service.id, !!checked)
-                              }
-                              aria-label={`Select row for ${service.name}`}
-                            />
-                          </TableCell>
-                          <TableCell
-                            data-label="Image"
-                            className="mobile-table-cell md:table-cell"
-                          >
-                            <Link href={`/services/${service.id}`} passHref>
-                              <div className="w-10 h-10 bg-gray-200 rounded-md flex items-center justify-center cursor-pointer overflow-hidden border border-gray-100">
-                                {firstImageUrl ? (
-                                  <img
-                                    src={firstImageUrl}
-                                    alt={service.name}
-                                    className="w-full h-full object-cover"
-                                  />
-                                ) : (
-                                  <div className="w-8 h-8 text-gray-400 bg-gray-100 rounded flex items-center justify-center">
-                                    <MoreHorizontal className="w-4 h-4 opacity-20" />
-                                  </div>
-                                )}
-                              </div>
-                            </Link>
-                          </TableCell>
-                          <TableCell
-                            data-label="Name"
-                            className="mobile-table-cell md:table-cell font-medium text-gray-800"
-                          >
-                            <Link
-                              href={`/services/${service.id}`}
-                              className="hover:underline"
-                            >
-                              {service.name}
-                              {service.quotaLocked ? (
-                                <span className="ml-2 inline-flex align-middle">
-                                  <QuotaLockedBadge />
-                                </span>
-                              ) : null}
-                            </Link>
-                          </TableCell>
-                          <TableCell
-                            data-label="Status"
-                            className="mobile-table-cell md:table-cell"
-                          >
-                            <Badge
-                              variant={
-                                service.adminDisabled
-                                  ? 'destructive'
-                                  : service.approvalStatus === 'pending'
-                                    ? 'secondary'
-                                    : service.approvalStatus === 'rejected'
-                                      ? 'destructive'
-                                      : service.status === 'draft'
-                                        ? 'outline'
-                                        : service.isActive
-                                          ? 'default'
-                                          : 'secondary'
-                              }
-                              className={
-                                service.adminDisabled
-                                  ? 'bg-amber-100 text-amber-800 border-none px-3'
-                                  : service.approvalStatus === 'pending'
-                                    ? 'bg-amber-100 text-amber-800 border-none px-3'
-                                    : service.approvalStatus === 'rejected'
-                                      ? 'bg-red-100 text-red-800 border-none px-3'
-                                      : service.status === 'draft'
-                                        ? 'bg-blue-50 text-blue-700 border-blue-100 px-3'
-                                        : service.isActive
-                                          ? 'bg-green-100 text-green-800 border-none px-3'
-                                          : 'px-3'
-                              }
-                            >
-                              {service.adminDisabled
-                                ? 'Delisted by admin'
-                                : service.approvalStatus === 'pending'
-                                  ? 'Pending approval'
-                                  : service.approvalStatus === 'rejected'
-                                    ? 'Rejected'
-                                    : service.status === 'draft'
-                                      ? 'Draft'
-                                      : service.isActive
-                                        ? 'Active'
-                                        : 'Inactive'}
-                            </Badge>
-                          </TableCell>
-                          <TableCell
-                            data-label="Pricing Model"
-                            className="mobile-table-cell md:table-cell text-gray-600 capitalize"
-                          >
-                            {getPricingTypeLabel(service)}
-                          </TableCell>
-                          <TableCell
-                            data-label="Price"
-                            className="mobile-table-cell md:table-cell text-gray-900 font-bold"
-                          >
-                            {getServicePriceLabel(service)}
-                          </TableCell>
-                          <TableCell
-                            data-label="Date"
-                            className="mobile-table-cell md:table-cell text-gray-600"
-                          >
-                            <div className="flex flex-col text-xs items-end md:items-start">
-                              <span className="font-medium text-gray-900">
-                                {formatDate(
-                                  service.created_at ||
-                                    (service as any).createdAt ||
-                                    '',
-                                )}
-                              </span>
-                              <span className="text-gray-400 text-[10px] uppercase tracking-tighter">
-                                Created
-                              </span>
-                            </div>
-                          </TableCell>
-                          <TableCell className="mobile-table-cell md:table-cell">
-                            <DropdownMenu>
-                              <DropdownMenuTrigger asChild>
-                                <Button variant="ghost" size="icon">
-                                  <MoreHorizontal className="h-4 w-4" />
-                                </Button>
-                              </DropdownMenuTrigger>
-                              <DropdownMenuContent align="end">
-                                <DropdownMenuLabel>Actions</DropdownMenuLabel>
-                                <DropdownMenuSeparator />
-                                <DropdownMenuItem
-                                  onSelect={() =>
-                                    router.push(
-                                      `/dashboard/services/edit/${service.id}`,
-                                    )
-                                  }
-                                >
-                                  <Edit className="mr-2 h-4 w-4" />
-                                  Edit
-                                </DropdownMenuItem>
-                                <DropdownMenuItem
-                                  onSelect={() => handleDuplicate(service)}
-                                >
-                                  <Copy className="mr-2 h-4 w-4" />
-                                  Duplicate
-                                </DropdownMenuItem>
-                                <DropdownMenuItem
-                                  onSelect={() => handleToggleActive(service)}
-                                >
-                                  {service.isActive ? (
-                                    <>
-                                      <Pause className="mr-2 h-4 w-4" />
-                                      Pause
-                                    </>
-                                  ) : (
-                                    <>
-                                      <Play className="mr-2 h-4 w-4" />
-                                      Activate
-                                    </>
-                                  )}
-                                </DropdownMenuItem>
-                                <DropdownMenuItem
-                                  onSelect={() => {
-                                    setPromoteService(service);
-                                    setShowPromoteModal(true);
-                                  }}
-                                  className="text-orange-600"
-                                >
-                                  <Megaphone className="mr-2 h-4 w-4" />
-                                  Promote
-                                </DropdownMenuItem>
-                                <DropdownMenuItem
-                                  onSelect={() => {
-                                    setSpareCapacityService(service);
-                                    setShowSpareCapacityModal(true);
-                                  }}
-                                  className="text-teal-600"
-                                >
-                                  <Zap className="mr-2 h-4 w-4" />
-                                  Spare Capacity
-                                </DropdownMenuItem>
-                                <DropdownMenuSeparator />
-                                <DropdownMenuItem
-                                  onSelect={() => {
-                                    setSelectedService(service.id);
-                                    setShowDeleteConfirmation(true);
-                                  }}
-                                  className="text-red-600"
-                                >
-                                  <Trash2 className="mr-2 h-4 w-4" />
-                                  Delete
-                                </DropdownMenuItem>
-                              </DropdownMenuContent>
-                            </DropdownMenu>
-                          </TableCell>
-                        </TableRow>
-                      );
-                    })
-                  ) : (
-                    <TableRow className="block md:table-row">
-                      <TableCell
-                        colSpan={8}
-                        className="h-24 text-center block md:table-cell"
-                      >
-                        No services found.
-                      </TableCell>
-                    </TableRow>
-                  )}
-                </TableBody>
-              </Table>
-            </div>
-              </>
-            )}
+        <div className="space-y-4">
+          <div className="-mx-1 flex items-center gap-1 overflow-x-auto px-1 pb-1">
+            <Button
+              type="button"
+              variant={activeView === 'mine' ? 'secondary' : 'ghost'}
+              size="sm"
+              onClick={() => setActiveView('mine')}
+              className={cn(
+                'shrink-0 whitespace-nowrap rounded-lg',
+                activeView === 'mine'
+                  ? 'bg-orange-50 font-semibold text-orange-700 hover:bg-orange-50'
+                  : 'text-slate-600'
+              )}
+            >
+              My Services ({services.length})
+            </Button>
+            <Button
+              type="button"
+              variant={activeView === 'promotional' ? 'secondary' : 'ghost'}
+              size="sm"
+              onClick={() => setActiveView('promotional')}
+              className={cn(
+                'shrink-0 whitespace-nowrap rounded-lg',
+                activeView === 'promotional'
+                  ? 'bg-orange-50 font-semibold text-orange-700 hover:bg-orange-50'
+                  : 'text-slate-600'
+              )}
+            >
+              MCOM Promotional Services
+            </Button>
           </div>
+
+          {activeView === 'promotional' ? (
+            <PromotionalCatalogPanel offeringType="service" />
+          ) : (
+            <DataTable<Service>
+              data={filteredServices}
+              isLoading={isLoading}
+              loadingRows={6}
+              isError={isError}
+              errorMessage={
+                error?.message
+                  ? `Error loading services: ${error.message}`
+                  : undefined
+              }
+              onRetry={() => refetch()}
+              getRowId={(service) => service.id}
+              rowClassName={(service) =>
+                service.quotaLocked ? 'opacity-60 grayscale' : ''
+              }
+              toolbar={
+                <TableToolbar
+                  search={
+                    <SearchInput
+                      value={searchTerm}
+                      onChange={setSearchTerm}
+                      placeholder="Search services..."
+                      aria-label="Search services"
+                    />
+                  }
+                />
+              }
+              empty={
+                searchTerm.trim() ? (
+                  <NoResultsEmpty
+                    title="No services match your search"
+                    description="Try a different search term or clear the search."
+                    onClear={() => setSearchTerm('')}
+                  />
+                ) : (
+                  <NoServicesEmpty
+                    onCreate={() =>
+                      router.push('/dashboard/services/add-service')
+                    }
+                    showAction={capability.canCreate}
+                  />
+                )
+              }
+              columns={[
+                {
+                  id: 'image',
+                  header: 'Image',
+                  width: '68px',
+                  mobile: { role: 'hidden' },
+                  cell: (service) => {
+                    const image =
+                      service.media && service.media.length > 0
+                        ? service.media.find(isImageUrl) || service.media[0]
+                        : service.images && service.images.length > 0
+                          ? service.images.find(isImageUrl) || service.images[0]
+                          : null;
+                    return (
+                      <Link
+                        href={`/services/${service.id}`}
+                        className="block size-10 overflow-hidden rounded-lg border border-slate-100 bg-slate-100"
+                      >
+                        {image ? (
+                          <img
+                            src={image}
+                            alt={service.name}
+                            className="size-full object-cover"
+                            loading="lazy"
+                          />
+                        ) : (
+                          <span className="flex size-full items-center justify-center text-slate-400">
+                            <Zap className="size-4 opacity-40" aria-hidden="true" />
+                          </span>
+                        )}
+                      </Link>
+                    );
+                  },
+                },
+                {
+                  id: 'name',
+                  header: 'Service',
+                  sortable: true,
+                  sortValue: (service) => service.name,
+                  mobile: { role: 'title' },
+                  cell: (service) => (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Link
+                        href={`/services/${service.id}`}
+                        className="font-medium text-slate-900 hover:text-orange-700 hover:underline"
+                      >
+                        {service.name}
+                      </Link>
+                      {service.quotaLocked ? <QuotaLockedBadge /> : null}
+                    </div>
+                  ),
+                },
+                {
+                  id: 'status',
+                  header: 'Status',
+                  mobile: { role: 'badge' },
+                  cell: (service) => {
+                    const status = getServiceStatus(service);
+                    return (
+                      <StatusBadge tone={status.tone} dot>
+                        {status.label}
+                      </StatusBadge>
+                    );
+                  },
+                },
+                {
+                  id: 'pricingModel',
+                  header: 'Pricing model',
+                  mobile: { role: 'meta', label: 'Pricing' },
+                  cell: (service) => (
+                    <span className="capitalize text-slate-600">
+                      {getPricingTypeLabel(service)}
+                    </span>
+                  ),
+                },
+                {
+                  id: 'price',
+                  header: 'Price',
+                  align: 'right',
+                  mobile: { role: 'meta', label: 'Price' },
+                  cell: (service) => (
+                    <span className="font-semibold text-slate-900">
+                      {getServicePriceLabel(service)}
+                    </span>
+                  ),
+                },
+                {
+                  id: 'createdAt',
+                  header: 'Created',
+                  sortable: true,
+                  sortValue: (service) =>
+                    service.created_at || (service as any).createdAt || '',
+                  mobile: { role: 'meta', label: 'Created' },
+                  cell: (service) => (
+                    <span className="whitespace-nowrap text-xs text-slate-500">
+                      {formatDate(
+                        service.created_at || (service as any).createdAt || ''
+                      )}
+                    </span>
+                  ),
+                },
+              ]}
+              rowActions={(service) => (
+                <RowActionsMenu
+                  label={`Actions for ${service.name}`}
+                  items={[
+                    {
+                      label: 'Edit',
+                      icon: Edit,
+                      onSelect: () =>
+                        router.push(`/dashboard/services/edit/${service.id}`),
+                    },
+                    {
+                      label: 'Duplicate',
+                      icon: Copy,
+                      onSelect: () => handleDuplicate(service),
+                    },
+                    service.isActive
+                      ? {
+                          label: 'Pause',
+                          icon: Pause,
+                          onSelect: () => handleToggleActive(service),
+                        }
+                      : {
+                          label: 'Activate',
+                          icon: Play,
+                          onSelect: () => handleToggleActive(service),
+                        },
+                    {
+                      label: 'Promote',
+                      icon: Megaphone,
+                      variant: 'brand',
+                      onSelect: () => {
+                        setPromoteService(service);
+                        setShowPromoteModal(true);
+                      },
+                    },
+                    {
+                      label: 'Spare Capacity',
+                      icon: Zap,
+                      onSelect: () => {
+                        setSpareCapacityService(service);
+                        setShowSpareCapacityModal(true);
+                      },
+                    },
+                    {
+                      label: 'Delete',
+                      icon: Trash2,
+                      variant: 'destructive',
+                      separatorBefore: true,
+                      onSelect: () => {
+                        setSelectedService(service.id);
+                        setShowDeleteConfirmation(true);
+                      },
+                    },
+                  ]}
+                />
+              )}
+            />
+          )}
         </div>
       </div>
+
+      <ConfirmDialog
+        open={showDeleteConfirmation}
+        onOpenChange={setShowDeleteConfirmation}
+        title="Delete service?"
+        description="This action cannot be undone. This will permanently delete the service."
+        confirmLabel="Delete"
+        variant="destructive"
+        loading={isDeleting}
+        onConfirm={handleDelete}
+      />
 
       {/* Spare Capacity Modal */}
       <SpareCapacityModal

@@ -4,54 +4,31 @@ import * as React from 'react';
 import { useMemo, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
-import { ChevronRight, Search, MoreHorizontal, Download } from 'lucide-react';
+import { ChevronRight, MoreHorizontal, Download, MessageSquare } from 'lucide-react';
 import { fetchStoreOrders, useGetStoreOrders } from '@/service/store/orders/hook';
-import Pagination from '@/components/marketplace/Pagination';
 import Papa from 'papaparse';
 import { useSelector } from 'react-redux';
 import { RootState } from '@/service/store/store';
 import { useMarkNotificationsAsSeen, useGetNotifications } from '@/service/notifications/hook';
 import { type Order as ApiOrder } from '@/service/store/orders/types';
-
-// In a real Next.js app with shadcn/ui, you would import components like this:
 import { Button } from '@/components/ui/button';
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
+  DataTable,
+  TableToolbar,
+} from '@/components/ui/data-table';
+import { Modal } from '@/components/ui/modal';
+import { PageHeader } from '@/components/ui/page-header';
+import { SearchInput } from '@/components/ui/search-input';
+import { StatusBadge } from '@/components/ui/status-badge';
 import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from '@/components/ui/tooltip';
-import { Badge } from '@/components/ui/badge';
-import { Checkbox } from '@/components/ui/checkbox';
-import { Input } from '@/components/ui/input';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table';
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogDescription,
-} from '@/components/ui/dialog';
-import { MessageSquare } from 'lucide-react';
+  NoOrdersEmpty,
+  NoResultsEmpty,
+} from '@/components/dashboard/empty-states';
+import { cn } from '@/lib/utils';
 
 // --- Type Definitions ---
 type ActualOrderStatus = 'Processing' | 'Shipped' | 'Delivered' | 'Cancelled';
 type OrderStatus = 'All' | ActualOrderStatus;
-type BadgeStatus = ActualOrderStatus;
 type Order = {
   id: string;
   userId: string;
@@ -84,29 +61,6 @@ const formatDate = (dateString: string) => {
   };
 };
 
-const StatusBadge: React.FC<{ status: BadgeStatus }> = ({ status }) => {
-  const variants: Record<
-    BadgeStatus,
-    'default' | 'secondary' | 'destructive' | 'outline'
-  > = {
-    Delivered: 'default',
-    Shipped: 'secondary',
-    Processing: 'outline',
-    Cancelled: 'destructive',
-  };
-  const classNames: Record<BadgeStatus, string> = {
-    Delivered: 'bg-green-100 text-green-800 border-green-200',
-    Shipped: 'bg-yellow-100 text-yellow-800 border-yellow-200',
-    Processing: 'bg-blue-100 text-blue-800 border-blue-200',
-    Cancelled: 'bg-red-100 text-red-800 border-red-200',
-  };
-  return (
-    <Badge variant={variants[status]} className={classNames[status]}>
-      {status}
-    </Badge>
-  );
-};
-
 const toUiOrder = (order: ApiOrder): Order => {
   // Map API status to UI status
   const rawStatus = (order.status || 'PENDING').toUpperCase();
@@ -136,7 +90,7 @@ const ORDERS_PER_PAGE = 10;
 export default function OrdersDashboard() {
   const { userRole } = useSelector((state: RootState) => state.auth);
   const [page, setPage] = React.useState(1);
-  const { data: ordersPage, isLoading } = useGetStoreOrders({
+  const { data: ordersPage, isLoading, isError, error, refetch } = useGetStoreOrders({
     page,
     limit: ORDERS_PER_PAGE,
   });
@@ -177,18 +131,6 @@ export default function OrdersDashboard() {
       );
     return tempOrders;
   }, [orders, activeTab, searchTerm]);
-
-  const handleSelectAll = (checked: boolean | 'indeterminate') => {
-    setSelectedRows(checked === true ? filteredOrders.map(o => o.id) : []);
-  };
-
-  const handleSelectRow = (orderId: string) => {
-    setSelectedRows(prev =>
-      prev.includes(orderId)
-        ? prev.filter(id => id !== orderId)
-        : [...prev, orderId]
-    );
-  };
 
   const handleBulkAction = (action: string) => {
     if (selectedRows.length === 0) {
@@ -253,363 +195,403 @@ export default function OrdersDashboard() {
     'Delivered',
     'Cancelled',
   ];
-  const isAllSelected =
-    selectedRows.length > 0 && selectedRows.length === filteredOrders.length;
-  const isIndeterminate =
-    selectedRows.length > 0 && selectedRows.length < filteredOrders.length;
+  const hasActiveSearch = searchTerm.trim().length > 0;
+
+  const orderTone = (status: ActualOrderStatus) => {
+    switch (status) {
+      case 'Delivered':
+        return 'success' as const;
+      case 'Shipped':
+        return 'warning' as const;
+      case 'Cancelled':
+        return 'danger' as const;
+      default:
+        return 'info' as const;
+    }
+  };
+
+  const orderColumns = [
+    {
+      id: 'orderId',
+      header: 'Order ID',
+      hideBelow: 'lg' as const,
+      mobile: { role: 'meta' as const, label: 'Order ID' },
+      cell: (order: Order) => (
+        <span className="font-mono text-xs text-slate-500">
+          #{order.id.slice(0, 8)}
+        </span>
+      ),
+    },
+    {
+      id: 'customer',
+      header: isMerchant ? 'Customer' : 'Store',
+      mobile: { role: 'subtitle' as const },
+      cell: (order: Order) => (
+        <div className="flex min-w-0 flex-col">
+          <span className="font-medium text-slate-900">
+            {order.customerName}
+          </span>
+          <span className="truncate text-xs text-slate-500">
+            {order.customerEmail}
+          </span>
+        </div>
+      ),
+    },
+    {
+      id: 'product',
+      header: 'Product',
+      mobile: { role: 'title' as const },
+      cell: (order: Order) => (
+        <span className="font-medium text-slate-900">{order.productName}</span>
+      ),
+    },
+    {
+      id: 'status',
+      header: 'Status',
+      mobile: { role: 'badge' as const },
+      cell: (order: Order) => (
+        <StatusBadge tone={orderTone(order.status)} dot>
+          {order.status}
+        </StatusBadge>
+      ),
+    },
+    {
+      id: 'items',
+      header: 'Items',
+      align: 'right' as const,
+      hideBelow: 'md' as const,
+      mobile: { role: 'meta' as const, label: 'Items' },
+      cell: (order: Order) => (
+        <span className="tabular-nums text-slate-600">{order.itemCount}</span>
+      ),
+    },
+    {
+      id: 'rewards',
+      header: 'Rewards',
+      align: 'right' as const,
+      hideBelow: 'lg' as const,
+      mobile: { role: 'meta' as const, label: 'Rewards' },
+      cell: (order: Order) =>
+        order.rewardDiscount > 0 ? (
+          <span className="font-medium text-emerald-600">
+            −£{order.rewardDiscount.toFixed(2)}
+          </span>
+        ) : (
+          <span className="text-slate-400">—</span>
+        ),
+    },
+    {
+      id: 'total',
+      header: 'Total',
+      align: 'right' as const,
+      sortable: true,
+      sortValue: (order: Order) => order.total,
+      mobile: { role: 'meta' as const, label: 'Total' },
+      cell: (order: Order) => (
+        <span className="font-semibold tabular-nums text-slate-900">
+          £{order.total.toFixed(2)}
+        </span>
+      ),
+    },
+    {
+      id: 'date',
+      header: 'Date',
+      mobile: { role: 'meta' as const, label: 'Date' },
+      cell: (order: Order) => (
+        <span className="whitespace-nowrap text-xs text-slate-500">
+          {formatDate(order.date).main}
+        </span>
+      ),
+    },
+  ];
 
   return (
     <>
-      {selectedOrder && (
-        <Dialog open={!!selectedOrder} onOpenChange={() => setSelectedOrder(null)}>
-          <DialogContent>
-            <DialogHeader>
-              <DialogTitle>Order Details</DialogTitle>
-              <DialogDescription>
-                Full details for order #{selectedOrder.id}
-              </DialogDescription>
-            </DialogHeader>
-            <div className="space-y-4">
-              <p><strong>{isMerchant ? 'Customer' : 'Store'}:</strong> {selectedOrder.customerName}</p>
-              <p><strong>Email:</strong> {selectedOrder.customerEmail}</p>
-              <p><strong>Product:</strong> {selectedOrder.productName}</p>
-              <p><strong>Status:</strong> {selectedOrder.status}</p>
-              <p><strong>Items:</strong> {selectedOrder.itemCount}</p>
-              {selectedOrder.rewardDiscount > 0 && (
-                <p className="text-green-700">
-                  <strong>MCOM Rewards discount:</strong> −£
-                  {selectedOrder.rewardDiscount.toFixed(2)}
-                </p>
-              )}
-              <p><strong>Total:</strong> £{selectedOrder.total.toFixed(2)}</p>
-              <p><strong>Date:</strong> {formatDate(selectedOrder.date).main}</p>
-              {isMerchant && (
-                <Button onClick={() => router.push(`/dashboard/messages?receiverId=${selectedOrder.userId}`)}>
-                  <MessageSquare className="mr-2 h-4 w-4" /> Message Customer
-                </Button>
-              )}
-            </div>
-          </DialogContent>
-        </Dialog>
-      )}
-      <style jsx global>{`
-        @media (max-width: 1023px) {
-          .responsive-table thead {
-            display: none;
+      <div className="mx-auto w-full max-w-7xl space-y-6">
+        <PageHeader
+          title={isMerchant ? 'Sales Dashboard' : 'My Purchases'}
+          description={
+            isMerchant
+              ? 'Track orders from your storefront, update fulfilment status, and export sales.'
+              : 'Track your orders and purchases from McomMall businesses.'
           }
-          .responsive-table tr {
-            margin-bottom: 1rem;
-            border-radius: 0.5rem;
-            border: 1px solid #e2e8f0;
-            overflow: hidden;
-            box-shadow: 0 1px 2px 0 rgb(0 0 0 / 0.05);
-          }
-          .responsive-table td {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            padding: 0.75rem 1rem;
-            border-bottom: 1px solid #f1f5f9;
-            text-align: right;
-          }
-          .responsive-table td:last-child {
-            border-bottom: none;
-          }
-          .responsive-table td::before {
-            content: attr(data-label);
-            font-weight: 600;
-            text-align: left;
-            margin-right: 1rem;
-            color: #475569;
-          }
-        }
-      `}</style>
-      <div className="min-h-screen bg-gray-50 p-4 sm:p-6 lg:p-8 font-sans">
-        <div className="max-w-7xl mx-auto">
-          <header className="flex flex-col sm:flex-row justify-between sm:items-center mb-6 gap-4">
-            <div>
-              <h1 className="text-3xl font-bold text-gray-800">
-                {isMerchant ? 'Sales Dashboard' : 'My Purchases'}
-              </h1>
-              <TooltipProvider>
-                <div className="text-sm text-gray-600 mt-2 flex items-center gap-2">
-                  <span>Order Status Flow:</span>
-                  <Tooltip>
-                    <TooltipTrigger>
-                      <Badge variant="outline">Processing</Badge>
-                    </TooltipTrigger>
-                    <TooltipContent>
-                      <p>Initial status of an order after it has been placed.</p>
-                    </TooltipContent>
-                  </Tooltip>
-                  <span>→</span>
-                  <Tooltip>
-                    <TooltipTrigger>
-                      <Badge variant="secondary">Shipped</Badge>
-                    </TooltipTrigger>
-                    <TooltipContent>
-                      <p>Status after the order has been shipped to the customer.</p>
-                    </TooltipContent>
-                  </Tooltip>
-                  <span>→</span>
-                  <Tooltip>
-                    <TooltipTrigger>
-                      <Badge variant="default">Delivered</Badge>
-                    </TooltipTrigger>
-                    <TooltipContent>
-                      <p>Status when the order has been successfully delivered.</p>
-                    </TooltipContent>
-                  </Tooltip>
-                  <Tooltip>
-                    <TooltipTrigger>
-                      <Badge variant="destructive">Cancelled</Badge>
-                    </TooltipTrigger>
-                    <TooltipContent>
-                      <p>Status if the order is cancelled.</p>
-                    </TooltipContent>
-                  </Tooltip>
-                </div>
-              </TooltipProvider>
-            </div>
-            <div className="flex items-center text-sm text-gray-500">
+          breadcrumbs={
+            <span className="inline-flex items-center gap-1">
               <span>Home</span>
-              <ChevronRight className="h-4 w-4 mx-1" />
-              <span>Dashboard</span>
-            </div>
-          </header>
+              <ChevronRight className="size-3.5" aria-hidden="true" />
+              <span className="text-slate-700">Dashboard</span>
+            </span>
+          }
+          actions={
+            <Button
+              type="button"
+              variant="outline"
+              onClick={handleExport}
+              disabled={!orders || orders.length === 0}
+              className="w-full sm:w-auto"
+            >
+              <Download aria-hidden="true" /> Export{' '}
+              {isMerchant ? 'Orders' : 'History'}
+            </Button>
+          }
+        />
 
-          <div className="bg-white rounded-lg shadow-sm p-4 sm:p-6">
-            <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center border-b pb-4 mb-4">
-              <div className="flex flex-wrap items-center text-sm text-gray-600 -mb-2">
-                {TABS.map(tab => (
-                  <button
-                    key={tab}
-                    onClick={() => {
-                      if (tab === 'All') {
-                        setActiveTab(tab);
-                      } else {
-                        toast.info('Filtering by status is not yet available.');
-                      }
-                    }}
-                    className={`pb-2 sm:pb-0 px-3 py-2 rounded-md mb-2 ${activeTab === tab
-                      ? 'bg-gray-100 font-semibold text-gray-800'
-                      : ''
-                      }`}
-                  >
-                    {tab} (
-                    {tab === 'All'
-                      ? ordersMeta?.totalItems ?? orders.length
-                      : orders.filter(o => o.status === tab).length}
-                    )
-                  </button>
-                ))}
-              </div>
-              <Button className="mt-4 sm:mt-0 w-full sm:w-auto bg-orange-600 hover:bg-orange-700 text-white" onClick={handleExport} disabled={!orders || orders.length === 0}>
-                <Download className="mr-2 h-4 w-4" /> Export {isMerchant ? 'Orders' : 'History'}
+        <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+          <span>Order status flow:</span>
+          <StatusBadge tone="info" dot>
+            Processing
+          </StatusBadge>
+          <span aria-hidden="true">→</span>
+          <StatusBadge tone="warning" dot>
+            Shipped
+          </StatusBadge>
+          <span aria-hidden="true">→</span>
+          <StatusBadge tone="success" dot>
+            Delivered
+          </StatusBadge>
+          <span aria-hidden="true">→</span>
+          <StatusBadge tone="danger" dot>
+            Cancelled
+          </StatusBadge>
+        </div>
+
+        <div className="space-y-4">
+          <div className="-mx-1 flex items-center gap-1 overflow-x-auto px-1 pb-1">
+            {TABS.map((tab) => (
+              <Button
+                key={tab}
+                type="button"
+                variant={activeTab === tab ? 'secondary' : 'ghost'}
+                size="sm"
+                onClick={() => {
+                  if (tab === 'All') {
+                    setActiveTab(tab);
+                  } else {
+                    toast.info('Filtering by status is not yet available.');
+                  }
+                }}
+                className={cn(
+                  'shrink-0 whitespace-nowrap rounded-lg',
+                  activeTab === tab
+                    ? 'bg-orange-50 font-semibold text-orange-700 hover:bg-orange-50'
+                    : 'text-slate-600'
+                )}
+              >
+                {tab} (
+                {tab === 'All'
+                  ? ordersMeta?.totalItems ?? orders.length
+                  : orders.filter((order) => order.status === tab).length}
+                )
               </Button>
-            </div>
-
-            <div className="flex flex-col md:flex-row justify-between gap-4 mb-4">
-              <div className="flex items-center gap-4">
-                {isMerchant && (
-                  <div className="flex items-center gap-2">
-                    <Checkbox
-                      id="select-all"
-                      onCheckedChange={handleSelectAll}
-                      checked={
-                        isAllSelected ||
-                        (isIndeterminate ? 'indeterminate' : false)
-                      }
-                    />
-                    <label htmlFor="select-all" className="text-sm font-medium">
-                      Select All
-                    </label>
-                  </div>
-                )}
-                {isMerchant && (
-                  <Select onValueChange={handleBulkAction} disabled={selectedRows.length === 0}>
-                    <SelectTrigger className="w-[180px]">
-                      <SelectValue placeholder="Bulk Actions" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="delete">
-                        Delete Selected
-                      </SelectItem>
-                      <SelectItem value="mark-shipped">
-                        Mark as Shipped
-                      </SelectItem>
-                      <SelectItem value="mark-delivered">
-                        Mark as Delivered
-                      </SelectItem>
-                    </SelectContent>
-                  </Select>
-                )}
-              </div>
-              <div className="relative flex-grow md:flex-grow-0 md:w-1/3">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
-                <input
-                  placeholder={isMerchant ? "Search Orders by ID or Customer..." : "Search by ID or Product..."}
-                  className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 pl-10"
-                  value={searchTerm}
-                  onChange={e => setSearchTerm(e.target.value)}
-                />
-              </div>
-            </div>
-
-            <div className="rounded-md border overflow-x-auto">
-              <Table className="min-w-full responsive-table">
-                <TableHeader className="hidden md:table-header-group bg-gray-50">
-                  <TableRow>
-                    {isMerchant && (
-                      <TableHead className="w-[50px]">
-                        <Checkbox
-                          onCheckedChange={handleSelectAll}
-                          checked={
-                            isAllSelected ||
-                            (isIndeterminate ? 'indeterminate' : false)
-                          }
-                        />
-                      </TableHead>
-                    )}
-                    <TableHead>Order ID</TableHead>
-                    <TableHead>{isMerchant ? 'Customer' : 'Store'}</TableHead>
-                    <TableHead>Product Name</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead>Items</TableHead>
-                    <TableHead>Rewards</TableHead>
-                    <TableHead>Total</TableHead>
-                    <TableHead>Date</TableHead>
-                    <TableHead className="w-[50px]"></TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody className="block md:table-row-group">
-                  {isLoading ? (
-                    <TableRow>
-                      <TableCell
-                        colSpan={9}
-                        className="h-24 text-center block md:table-cell"
-                      >
-                        Loading...
-                      </TableCell>
-                    </TableRow>
-                  ) : filteredOrders.length > 0 ? (
-                    filteredOrders.map(order => (
-                      <TableRow
-                        key={order.id}
-                        className="mobile-table-card md:table-row hover:bg-gray-50 transition-colors"
-                        data-state={
-                          selectedRows.includes(order.id) ? 'selected' : ''
-                        }
-                      >
-                        {isMerchant && (
-                          <TableCell
-                            data-label="Select"
-                            className="responsive-cell"
-                          >
-                            <Checkbox
-                              checked={selectedRows.includes(order.id)}
-                              onCheckedChange={() => handleSelectRow(order.id)}
-                            />
-                          </TableCell>
-                        )}
-                        <TableCell
-                          data-label="Order ID"
-                          className="responsive-cell font-medium text-gray-800"
-                        >
-                          {order.id}
-                        </TableCell>
-                        <TableCell
-                          data-label={isMerchant ? "Customer" : "Store"}
-                          className="responsive-cell"
-                        >
-                          <div className="flex flex-col items-end md:items-start">
-                            <span className="font-medium text-blue-600">
-                              {order.customerName}
-                            </span>
-                            <span className="text-xs text-gray-500">
-                              {order.customerEmail}
-                            </span>
-                          </div>
-                        </TableCell>
-                        <TableCell
-                          data-label="Product Name"
-                          className="responsive-cell font-medium text-gray-800"
-                        >
-                          {order.productName}
-                        </TableCell>
-                        <TableCell
-                          data-label="Status"
-                          className="responsive-cell"
-                        >
-                          <StatusBadge status={order.status as BadgeStatus} />
-                        </TableCell>
-                        <TableCell
-                          data-label="Items"
-                          className="responsive-cell text-gray-600"
-                        >
-                          {order.itemCount}
-                        </TableCell>
-                        <TableCell
-                          data-label="Rewards"
-                          className="responsive-cell font-medium text-green-700"
-                        >
-                          {order.rewardDiscount > 0
-                            ? `−£${order.rewardDiscount.toFixed(2)}`
-                            : '—'}
-                        </TableCell>
-                        <TableCell
-                          data-label="Total"
-                          className="responsive-cell font-medium text-gray-800"
-                        >
-                          £{order.total.toFixed(2)}
-                        </TableCell>
-                        <TableCell
-                          data-label="Date"
-                          className="responsive-cell text-gray-600"
-                        >
-                          <div className="flex flex-col text-xs items-end md:items-start">
-                            <span className="font-medium">{formatDate(order.date).main}</span>
-                            <span className="text-gray-400">
-                              {formatDate(order.date).sub}
-                            </span>
-                          </div>
-                        </TableCell>
-                        <TableCell className="responsive-cell">
-                          <Button variant="ghost" size="icon" onClick={() => setSelectedOrder(order)}>
-                            <MoreHorizontal className="h-4 w-4" />
-                          </Button>
-                        </TableCell>
-                      </TableRow>
-                    ))
-                  ) : (
-                    <TableRow className="block md:table-row">
-                      <TableCell
-                        colSpan={9}
-                        className="h-24 text-center block md:table-cell text-gray-500"
-                      >
-                        No orders found.
-                      </TableCell>
-                    </TableRow>
-                  )}
-                </TableBody>
-              </Table>
-            </div>
-
-            {ordersMeta && ordersMeta.totalPages > 1 && (
-              <div className="mt-4 flex flex-col items-center gap-2">
-                <Pagination
-                  currentPage={ordersMeta.currentPage}
-                  totalPages={ordersMeta.totalPages}
-                  onPageChange={handlePageChange}
-                />
-                <p className="text-xs text-gray-500">
-                  Showing {orders.length} of {ordersMeta.totalItems} orders
-                </p>
-              </div>
-            )}
+            ))}
           </div>
+
+          <DataTable<Order>
+            data={filteredOrders}
+            columns={orderColumns}
+            getRowId={(order) => order.id}
+            isLoading={isLoading}
+            isError={isError}
+            errorMessage={
+              error instanceof Error ? error.message : undefined
+            }
+            onRetry={() => refetch()}
+            selectedIds={isMerchant ? selectedRows : undefined}
+            onSelectionChange={isMerchant ? setSelectedRows : undefined}
+            bulkActions={
+              <>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => handleBulkAction('mark-shipped')}
+                >
+                  Mark as shipped
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => handleBulkAction('mark-delivered')}
+                >
+                  Mark as delivered
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => handleBulkAction('delete')}
+                  className="border-red-200 text-red-600 hover:bg-red-50 hover:text-red-700"
+                >
+                  Delete
+                </Button>
+              </>
+            }
+            toolbar={
+              <TableToolbar
+                search={
+                  <SearchInput
+                    value={searchTerm}
+                    onChange={setSearchTerm}
+                    placeholder={
+                      isMerchant
+                        ? 'Search orders by ID or customer...'
+                        : 'Search by ID or product...'
+                    }
+                    aria-label="Search orders"
+                  />
+                }
+              />
+            }
+            empty={
+              hasActiveSearch ? (
+                <NoResultsEmpty
+                  title="No orders match your search"
+                  description="Try a different order ID, customer, or product."
+                  onClear={() => setSearchTerm('')}
+                />
+              ) : (
+                <NoOrdersEmpty
+                  isMerchant={isMerchant}
+                  onBrowse={
+                    isMerchant
+                      ? () => router.push('/dashboard/store/products')
+                      : () => router.push('/marketplace')
+                  }
+                />
+              )
+            }
+            pagination={
+              ordersMeta && ordersMeta.totalItems > 0
+                ? {
+                    page: ordersMeta.currentPage ?? page,
+                    pageSize: ORDERS_PER_PAGE,
+                    total: ordersMeta.totalItems,
+                    totalPages: ordersMeta.totalPages,
+                    onPageChange: handlePageChange,
+                    itemLabel: isMerchant ? 'orders' : 'purchases',
+                  }
+                : undefined
+            }
+            rowActions={(order) => (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                aria-label={`View order ${order.id}`}
+                onClick={() => setSelectedOrder(order)}
+                className="text-slate-500 hover:bg-slate-100 hover:text-slate-800"
+              >
+                <MoreHorizontal aria-hidden="true" />
+              </Button>
+            )}
+          />
         </div>
       </div>
+
+      <Modal
+        open={Boolean(selectedOrder)}
+        onOpenChange={(open) => {
+          if (!open) setSelectedOrder(null);
+        }}
+        title="Order details"
+        description={
+          selectedOrder ? `Full details for order #${selectedOrder.id}` : undefined
+        }
+        size="md"
+        footer={
+          selectedOrder ? (
+            <>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setSelectedOrder(null)}
+                className="w-full sm:w-auto"
+              >
+                Close
+              </Button>
+              {isMerchant && (
+                <Button
+                  type="button"
+                  onClick={() => {
+                    router.push(
+                      `/dashboard/messages?receiverId=${selectedOrder.userId}`
+                    );
+                    setSelectedOrder(null);
+                  }}
+                  className="w-full sm:w-auto"
+                >
+                  <MessageSquare aria-hidden="true" /> Message customer
+                </Button>
+              )}
+            </>
+          ) : undefined
+        }
+      >
+        {selectedOrder && (
+          <dl className="grid gap-4 sm:grid-cols-2">
+            <div className="rounded-xl border border-slate-100 bg-slate-50/60 p-3">
+              <dt className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                {isMerchant ? 'Customer' : 'Store'}
+              </dt>
+              <dd className="mt-1 text-sm font-medium text-slate-900">
+                {selectedOrder.customerName}
+              </dd>
+              <dd className="mt-0.5 break-all text-xs text-slate-500">
+                {selectedOrder.customerEmail}
+              </dd>
+            </div>
+            <div className="rounded-xl border border-slate-100 bg-slate-50/60 p-3">
+              <dt className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                Status
+              </dt>
+              <dd className="mt-1.5">
+                <StatusBadge tone={orderTone(selectedOrder.status)} dot>
+                  {selectedOrder.status}
+                </StatusBadge>
+              </dd>
+            </div>
+            <div className="rounded-xl border border-slate-100 bg-slate-50/60 p-3">
+              <dt className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                Product
+              </dt>
+              <dd className="mt-1 text-sm font-medium text-slate-900">
+                {selectedOrder.productName}
+              </dd>
+            </div>
+            <div className="rounded-xl border border-slate-100 bg-slate-50/60 p-3">
+              <dt className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                Items
+              </dt>
+              <dd className="mt-1 text-sm font-medium text-slate-900">
+                {selectedOrder.itemCount}
+              </dd>
+            </div>
+            <div className="rounded-xl border border-slate-100 bg-slate-50/60 p-3">
+              <dt className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                Total
+              </dt>
+              <dd className="mt-1 text-sm font-semibold text-slate-900">
+                £{selectedOrder.total.toFixed(2)}
+              </dd>
+              {selectedOrder.rewardDiscount > 0 && (
+                <dd className="mt-0.5 text-xs text-emerald-600">
+                  −£{selectedOrder.rewardDiscount.toFixed(2)} MCOM Rewards
+                  discount
+                </dd>
+              )}
+            </div>
+            <div className="rounded-xl border border-slate-100 bg-slate-50/60 p-3">
+              <dt className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                Date
+              </dt>
+              <dd className="mt-1 text-sm font-medium text-slate-900">
+                {formatDate(selectedOrder.date).main}
+              </dd>
+            </div>
+          </dl>
+        )}
+      </Modal>
     </>
   );
 }

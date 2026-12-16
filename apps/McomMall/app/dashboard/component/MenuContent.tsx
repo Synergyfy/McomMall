@@ -80,10 +80,12 @@ export const MenuContent = ({ onLinkClick, isCollapsed }: MenuContentProps) => {
             <button
               key={index}
               onClick={handleLogout}
-              className={`flex items-center w-full px-3 py-2 text-sm font-medium rounded-lg transition-colors text-red-600 hover:bg-red-50 ${isCollapsed ? 'justify-center' : ''}`}
+              className={`flex items-center w-full px-3 py-2 text-sm font-medium leading-5 tracking-[-0.01em] rounded-lg transition-colors text-red-600 hover:bg-red-50 ${isCollapsed ? 'justify-center' : 'gap-2.5'}`}
             >
               <LogOut className="w-5 h-5 shrink-0" />
-              {!isCollapsed && <span className="ml-3 font-semibold">{item.title}</span>}
+              {!isCollapsed && (
+                <span className="min-w-0 truncate whitespace-nowrap">{item.title}</span>
+              )}
             </button>
           );
         }
@@ -94,16 +96,24 @@ export const MenuContent = ({ onLinkClick, isCollapsed }: MenuContentProps) => {
               <button
                 onClick={() => toggleSubMenu(item.title)}
                 title={isLocked ? 'Not included in your current plan' : undefined}
-                className={`flex items-center justify-between w-full px-3 py-2 text-sm font-medium rounded-lg transition-colors hover:bg-gray-200 text-gray-700 ${isLocked ? 'opacity-50' : ''} ${isCollapsed ? 'justify-center' : ''}`}
+                className={`flex items-center justify-between w-full px-3 py-2 text-sm font-medium leading-5 tracking-[-0.01em] rounded-lg transition-colors hover:bg-gray-200 text-gray-700 ${isLocked ? 'opacity-50' : ''} ${isCollapsed ? 'justify-center' : 'gap-2'}`}
               >
-                <div className="flex items-center">
+                <div className="flex min-w-0 items-center gap-2.5">
                   <Icon className="w-5 h-5 shrink-0" />
-                  {!isCollapsed && <span className="ml-3 font-semibold">{item.title}</span>}
-                  {!isCollapsed && isLocked && <Lock className="ml-2 h-3.5 w-3.5 text-amber-600" />}
+                  {!isCollapsed && (
+                    <span
+                      className={`min-w-0 truncate whitespace-nowrap ${isOpen ? 'font-semibold text-gray-900' : ''}`}
+                    >
+                      {item.title}
+                    </span>
+                  )}
+                  {!isCollapsed && isLocked && (
+                    <Lock className="h-3.5 w-3.5 shrink-0 text-amber-600" />
+                  )}
                 </div>
                 {!isCollapsed && (
                   <ChevronDown
-                    className={`w-4 h-4 transition-transform ${isOpen ? 'rotate-180' : ''}`}
+                    className={`h-4 w-4 shrink-0 transition-transform ${isOpen ? 'rotate-180' : ''}`}
                   />
                 )}
               </button>
@@ -116,15 +126,23 @@ export const MenuContent = ({ onLinkClick, isCollapsed }: MenuContentProps) => {
                   router.push(item.href);
                   if (onLinkClick) onLinkClick();
                 }}
-                className={`flex items-center px-3 py-2 text-sm font-medium rounded-lg transition-all duration-200 ${isActive ? 'bg-orange-500 text-white shadow-md' : 'text-gray-700 hover:bg-gray-200'} ${isLocked ? 'opacity-50' : ''} ${isCollapsed ? 'justify-center' : ''}`}
+                className={`flex items-center px-3 py-2 text-sm font-medium leading-5 tracking-[-0.01em] rounded-lg transition-all duration-200 ${isActive ? 'bg-orange-500 text-white shadow-md' : 'text-gray-700 hover:bg-gray-200'} ${isLocked ? 'opacity-50' : ''} ${isCollapsed ? 'justify-center' : 'gap-2.5'}`}
               >
                 <Icon className={`w-5 h-5 shrink-0 ${isActive ? 'text-white' : 'text-gray-500'}`} />
-                {!isCollapsed && <span className="ml-3 font-semibold">{item.title}</span>}
-                {!isCollapsed && isLocked && <Lock className="ml-2 h-3.5 w-3.5 text-amber-600" />}
+                {!isCollapsed && (
+                  <span
+                    className={`min-w-0 truncate whitespace-nowrap ${isActive ? 'font-semibold' : ''}`}
+                  >
+                    {item.title}
+                  </span>
+                )}
+                {!isCollapsed && isLocked && (
+                  <Lock className="h-3.5 w-3.5 shrink-0 text-amber-600" />
+                )}
               </a>
             )}
             {!isCollapsed && hasSubItems && isOpen && (
-              <div className="mt-1 ml-9 space-y-1">
+              <div className="mt-1 ml-8 space-y-0.5">
                 {item.subMenu!.map((subItem, subIndex) => {
                   const isSubActive = pathname === subItem.href;
                   return (
@@ -136,9 +154,9 @@ export const MenuContent = ({ onLinkClick, isCollapsed }: MenuContentProps) => {
                         router.push(subItem.href);
                         if (onLinkClick) onLinkClick();
                       }}
-                      className={`flex items-center px-3 py-2 text-sm font-medium rounded-lg transition-colors ${isSubActive ? 'text-orange-600 font-bold' : 'text-gray-500 hover:text-gray-900'}`}
+                      className={`flex items-center px-2.5 py-2 text-[13px] font-medium leading-5 tracking-[-0.005em] rounded-lg transition-colors whitespace-nowrap ${isSubActive ? 'text-orange-600 font-semibold' : 'text-gray-500 hover:text-gray-900'}`}
                     >
-                      {subItem.title}
+                      <span className="min-w-0 truncate">{subItem.title}</span>
                     </a>
                   );
                 })}
