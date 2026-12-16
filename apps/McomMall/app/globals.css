@@ -611,3 +611,25 @@ body {
   box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.05);
 }
 
+
+/* Dashboard-scoped theme tokens: keeps the public site untouched while giving
+   the business dashboard one consistent brand/control palette. */
+.dashboard-theme {
+  --primary: #ff6904;
+  --primary-foreground: #ffffff;
+  --ring: #ff6904;
+  --background: #ffffff;
+  --foreground: #0f172a;
+  --card: #ffffff;
+  --card-foreground: #0f172a;
+  --popover: #ffffff;
+  --popover-foreground: #0f172a;
+  --secondary: #f1f5f9;
+  --secondary-foreground: #0f172a;
+  --muted: #f1f5f9;
+  --muted-foreground: #64748b;
+  --accent: #f1f5f9;
+  --accent-foreground: #0f172a;
+  --border: #e2e8f0;
+  --input: #e2e8f0;
+}

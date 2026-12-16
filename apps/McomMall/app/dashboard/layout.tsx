@@ -127,9 +127,9 @@ export default function DashboardLayout({
       <CapabilityProvider>
         <CustomerPointsProvider>
         <AuthRedirect />
-        <section className="fixed inset-0 flex w-full h-full overflow-hidden bg-[#F6F6F6]">
+        <section className="dashboard-theme fixed inset-0 flex w-full h-full overflow-hidden bg-[#F6F6F6]">
         {/* --- DESKTOP SIDEBAR (Left) --- */}
-        <div className={`hidden md:block p-5 transition-all duration-300 ${isSidebarCollapsed ? 'w-20' : 'w-[19rem]'}`}>
+        <div className={`hidden md:block p-5 transition-all duration-300 ${isSidebarCollapsed ? 'w-20' : 'w-[20.5rem]'}`}>
           <div className="flex flex-col h-full">
             <Link
               href="/"
@@ -173,7 +173,7 @@ export default function DashboardLayout({
                           <Menu className="h-5 w-5 text-gray-700" />
                         </Button>
                       </SheetTrigger>
-                      <SheetContent side="left" className="p-0 w-[18rem] flex flex-col h-full">
+                      <SheetContent side="left" className="p-0 w-[19rem] flex flex-col h-full">
                         <div className="p-5 border-b shrink-0">
                           <Link href="/" className="flex items-center space-x-2">
                             <div className="w-8 h-8 bg-red-500 rounded-full flex items-center justify-center">

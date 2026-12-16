@@ -4,34 +4,14 @@ import { useState, useMemo, useEffect } from 'react';
 import type { FC } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useMarkNotificationsAsSeen, useGetNotifications } from '@/service/notifications/hook';
-import { MoreHorizontal } from 'lucide-react';
+import { ChevronRight, Download } from 'lucide-react';
 
-// Import Shadcn UI Components
 import { Button } from '@/components/ui/button';
-import { Card, CardContent } from '@/components/ui/card';
-import { Badge } from '@/components/ui/badge';
-import {
-  Breadcrumb,
-  BreadcrumbItem,
-  BreadcrumbLink,
-  BreadcrumbList,
-  BreadcrumbPage,
-  BreadcrumbSeparator,
-} from '@/components/ui/breadcrumb';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
-import {
-  Pagination,
-  PaginationContent,
-  PaginationItem,
-  PaginationLink,
-  PaginationNext,
-  PaginationPrevious,
-} from '@/components/ui/pagination';
+import { PageHeader } from '@/components/ui/page-header';
+import { SelectField } from '@/components/ui/select-field';
+import { StatusBadge } from '@/components/ui/status-badge';
+import { PaginationBar } from '@/components/ui/data-table';
+import { NoBookingsEmpty } from '@/components/dashboard/empty-states';
 import {
   useGetBusinessBookings,
   useApproveBooking,
@@ -43,6 +23,27 @@ import Papa from 'papaparse';
 const BookingsPage: FC = () => {
   const approveBookingMutation = useApproveBooking();
   const declineBookingMutation = useDeclineBooking();
+
+  const [days, setDays] = useState<number | undefined>(undefined);
+  const { data: bookings, isLoading } = useGetBusinessBookings(days);
+  const [currentPage, setCurrentPage] = useState<number>(1);
+  const itemsPerPage: number = 4;
+  const [selectedBookings, setSelectedBookings] = useState<string[]>([]);
+
+  const searchParams = useSearchParams();
+  const statusParam = searchParams.get('status');
+  const { newBookingsCount, newBookingIds } = useGetNotifications();
+  const { mutate: markAsSeen } = useMarkNotificationsAsSeen();
+
+  useEffect(() => {
+    if (newBookingsCount > 0) {
+      markAsSeen({ notificationIds: newBookingIds });
+    }
+  }, [newBookingsCount, newBookingIds, markAsSeen]);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [days, statusParam]);
 
   const handleBulkApprove = () => {
     selectedBookings.forEach(id => approveBookingMutation.mutate(id));
@@ -63,10 +64,10 @@ const BookingsPage: FC = () => {
         Customer: booking.user.name,
         Status: booking.status,
         Date: new Date(booking.createdAt).toLocaleDateString(),
-        Time: `£{new Date(booking.startTime).toLocaleTimeString([], {
+        Time: `${new Date(booking.startTime).toLocaleTimeString([], {
           hour: '2-digit',
           minute: '2-digit',
-        })} - £{new Date(booking.endTime).toLocaleTimeString([], {
+        })} - ${new Date(booking.endTime).toLocaleTimeString([], {
           hour: '2-digit',
           minute: '2-digit',
         })}`,
@@ -81,12 +82,6 @@ const BookingsPage: FC = () => {
     document.body.removeChild(link);
   };
 
-  const [days, setDays] = useState<number | undefined>(undefined);
-  const { data: bookings, isLoading } = useGetBusinessBookings(days);
-  const [currentPage, setCurrentPage] = useState<number>(1);
-  const itemsPerPage: number = 4;
-  const [selectedBookings, setSelectedBookings] = useState<string[]>([]);
-
   const handleSelectionChange = (bookingId: string, isSelected: boolean) => {
     setSelectedBookings(prev =>
       isSelected
@@ -94,17 +89,6 @@ const BookingsPage: FC = () => {
         : prev.filter(id => id !== bookingId)
     );
   };
-
-  const searchParams = useSearchParams();
-  const statusParam = searchParams.get('status');
-  const { newBookingsCount, newBookingIds } = useGetNotifications();
-  const { mutate: markAsSeen } = useMarkNotificationsAsSeen();
-
-  useEffect(() => {
-    if (newBookingsCount > 0) {
-      markAsSeen({ notificationIds: newBookingIds });
-    }
-  }, [newBookingsCount, newBookingIds, markAsSeen]);
 
   const filteredBookings = useMemo(() => {
     if (!bookings) return [];
@@ -137,157 +121,150 @@ const BookingsPage: FC = () => {
     }
   };
 
-  if (isLoading) {
-    return <div>Loading bookings...</div>;
-  }
-
   return (
-    <div className="min-h-screen bg-gray-50 p-4 sm:p-6 lg:p-8">
-      <header className="flex flex-col sm:flex-row sm:items-center sm:justify-between mb-8">
-        <div>
-          <h1 className="text-3xl font-bold text-gray-800">Business Bookings</h1>
-          <p className="text-sm text-gray-600 mt-2">
-            This page displays all your customer bookings. You can approve, decline, or mark them as complete.
-          </p>
-          <p className="text-sm text-gray-600 mt-2">
-            Orders move from <Badge variant="outline">pending</Badge> to <Badge variant="outline" className="bg-green-100 text-green-800">approved</Badge> once you approve them. Once the service is rendered, you can mark them as <Badge variant="outline" className="bg-blue-100 text-blue-800">completed</Badge>. If a customer cancels, the status will change to <Badge variant="outline" className="bg-red-100 text-red-800">cancelled</Badge>.
-          </p>
-        </div>
-        <Breadcrumb className="mt-2 sm:mt-0">
-          <BreadcrumbList>
-            <BreadcrumbItem>
-              <BreadcrumbLink href="/">Home</BreadcrumbLink>
-            </BreadcrumbItem>
-            <BreadcrumbSeparator />
-            <BreadcrumbItem>
-              <BreadcrumbPage>Dashboard</BreadcrumbPage>
-            </BreadcrumbItem>
-          </BreadcrumbList>
-        </Breadcrumb>
-      </header>
+    <div className="mx-auto w-full max-w-7xl space-y-6">
+      <PageHeader
+        title="Business Bookings"
+        description="This page displays all your customer bookings. You can approve, decline, or mark them as complete."
+        breadcrumbs={
+          <span className="inline-flex items-center gap-1">
+            <span>Home</span>
+            <ChevronRight className="size-3.5" aria-hidden="true" />
+            <span className="text-slate-700">Dashboard</span>
+          </span>
+        }
+        actions={
+          <Button
+            type="button"
+            variant="outline"
+            onClick={handleExport}
+            disabled={!bookings || bookings.length === 0}
+            className="w-full sm:w-auto"
+          >
+            <Download aria-hidden="true" /> Export bookings
+          </Button>
+        }
+      />
 
-      <Card className="mb-8 shadow-sm">
-        <CardContent className="p-4 flex justify-between items-center">
-          <h2 className="font-semibold text-gray-700">Your Customer Bookings</h2>
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button variant="outline" size="sm">
-                {days ? `Last £{days} Days` : 'All Time'}
-                <MoreHorizontal className="ml-2 h-4 w-4" />
+      <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+        <span>Booking status flow:</span>
+        <StatusBadge tone="warning" dot>
+          Pending
+        </StatusBadge>
+        <span aria-hidden="true">→</span>
+        <StatusBadge tone="success" dot>
+          Approved
+        </StatusBadge>
+        <span aria-hidden="true">→</span>
+        <StatusBadge tone="info" dot>
+          Completed
+        </StatusBadge>
+        <span aria-hidden="true">→</span>
+        <StatusBadge tone="danger" dot>
+          Cancelled
+        </StatusBadge>
+      </div>
+
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <SelectField
+          label="Date range"
+          options={[
+            { value: 'all', label: 'All time' },
+            { value: '30', label: 'Last 30 days' },
+            { value: '90', label: 'Last 90 days' },
+          ]}
+          value={days ? String(days) : 'all'}
+          onValueChange={value =>
+            setDays(value === 'all' ? undefined : Number(value))
+          }
+          fullWidth={false}
+          className="w-full sm:w-[190px]"
+        />
+        {selectedBookings.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2 rounded-xl border border-orange-100 bg-orange-50/60 px-3 py-2 text-sm animate-in fade-in-0 slide-in-from-top-1 duration-150 motion-reduce:animate-none">
+            <span className="font-medium text-orange-900">
+              {selectedBookings.length} selected
+            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={handleBulkApprove}
+                loading={approveBookingMutation.isPending}
+              >
+                Approve selected
               </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem onClick={() => setDays(30)}>
-                Last 30 Days
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => setDays(90)}>
-                Last 90 Days
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => setDays(undefined)}>
-                All Time
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </CardContent>
-      </Card>
-
-      <div className="flex justify-end space-x-4 mb-4">
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button variant="outline">
-              Bulk Actions <MoreHorizontal className="ml-2 h-4 w-4" />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            <DropdownMenuItem onSelect={handleBulkApprove}>
-              Approve Selected
-            </DropdownMenuItem>
-            <DropdownMenuItem onSelect={handleBulkDecline}>
-              Decline Selected
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-        <Button variant="outline" onClick={handleExport}>
-          Export Orders
-        </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={handleBulkDecline}
+                loading={declineBookingMutation.isPending}
+                className="border-red-200 text-red-600 hover:bg-red-50 hover:text-red-700"
+              >
+                Decline selected
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => setSelectedBookings([])}
+                className="text-slate-600"
+              >
+                Clear selection
+              </Button>
+            </div>
+          </div>
+        )}
       </div>
 
       <main className="space-y-6">
-        <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
-          {paginatedBookings.length > 0 ? (
-            paginatedBookings.map(booking => (
+        {isLoading ? (
+          <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+            {Array.from({ length: 4 }).map((_, index) => (
+              <div
+                key={index}
+                className="space-y-3 rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm"
+              >
+                <div className="h-4 w-1/3 rounded-md bg-slate-200/70 animate-pulse motion-reduce:animate-none" />
+                <div className="h-3 w-2/3 rounded-md bg-slate-200/50 animate-pulse motion-reduce:animate-none" />
+                <div className="h-20 rounded-xl bg-slate-100 animate-pulse motion-reduce:animate-none" />
+              </div>
+            ))}
+          </div>
+        ) : paginatedBookings.length > 0 ? (
+          <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+            {paginatedBookings.map(booking => (
               <BookingCard
                 key={booking.id}
                 booking={booking}
                 isSelected={selectedBookings.includes(booking.id)}
                 onSelectionChange={handleSelectionChange}
               />
-            ))
-          ) : (
-            <div className="text-center py-12 col-span-2">
-              <h3 className="text-lg font-semibold">No bookings found</h3>
-              <p className="text-gray-500">
-                There are no bookings with the status &apos;{statusParam}&apos;.
-              </p>
-            </div>
-          )}
-        </div>
+            ))}
+          </div>
+        ) : (
+          <div className="rounded-2xl border border-slate-200/80 bg-white shadow-sm">
+            <NoBookingsEmpty
+              statusLabel={statusParam ?? undefined}
+              className="py-12 sm:py-16"
+            />
+          </div>
+        )}
 
-        {paginatedBookings.length > 0 ? (
-          <Pagination>
-            <PaginationContent>
-              <PaginationItem>
-                <PaginationPrevious
-                  href="#"
-                  onClick={e => {
-                    e.preventDefault();
-                    handlePageChange(currentPage - 1);
-                  }}
-                  className={
-                    currentPage === 1
-                      ? 'pointer-events-none text-gray-400'
-                      : ''
-                  }
-                />
-              </PaginationItem>
-              <div className="hidden sm:flex">
-                {[...Array(totalPages)].map((_, i) => (
-                  <PaginationItem key={i}>
-                    <PaginationLink
-                      href="#"
-                      isActive={currentPage === i + 1}
-                      onClick={(e: React.MouseEvent<HTMLAnchorElement>) => {
-                        e.preventDefault();
-                        handlePageChange(i + 1);
-                      }}
-                    >
-                      {i + 1}
-                    </PaginationLink>
-                  </PaginationItem>
-                ))}
-              </div>
-              <div className="sm:hidden">
-                <PaginationItem>
-                  <PaginationLink isActive>{currentPage}</PaginationLink>
-                </PaginationItem>
-              </div>
-              <PaginationItem>
-                <PaginationNext
-                  href="#"
-                  onClick={e => {
-                    e.preventDefault();
-                    handlePageChange(currentPage + 1);
-                  }}
-                  className={
-                    currentPage === totalPages
-                      ? 'pointer-events-none text-gray-400'
-                      : ''
-                  }
-                />
-              </PaginationItem>
-            </PaginationContent>
-          </Pagination>
-        ) : null}
+        {!isLoading && filteredBookings.length > 0 && (
+          <div className="rounded-2xl border border-slate-200/80 bg-white px-4 py-3.5 shadow-sm sm:px-5">
+            <PaginationBar
+              page={currentPage}
+              pageSize={itemsPerPage}
+              total={filteredBookings.length}
+              totalPages={totalPages}
+              onPageChange={handlePageChange}
+              itemLabel="bookings"
+            />
+          </div>
+        )}
       </main>
     </div>
   );

@@ -4,7 +4,6 @@ import {
   LayoutDashboard,
   MessageSquare,
   Package,
-  Settings,
   ShoppingBag,
   Star,
   Ticket,
@@ -32,7 +31,6 @@ const BUSINESS_LINKS: UserMenuLink[] = [
   { title: 'Deals', href: '/dashboard/deals', icon: Ticket },
   { title: 'Messages', href: '/dashboard/messages', icon: MessageSquare },
   { title: 'Wallet', href: '/dashboard/wallet', icon: Wallet },
-  { title: 'Settings', href: '/dashboard/settings', icon: Settings },
 ];
 
 const CUSTOMER_LINKS: UserMenuLink[] = [
@@ -42,7 +40,6 @@ const CUSTOMER_LINKS: UserMenuLink[] = [
   { title: 'Wishlist', href: '/dashboard/wishlist', icon: Heart },
   { title: 'Rewards', href: '/dashboard/rewards', icon: Star },
   { title: 'Wallet', href: '/dashboard/wallet', icon: Wallet },
-  { title: 'Settings', href: '/dashboard/settings', icon: Settings },
 ];
 
 export function getUserMenuLinks(role?: string | null): UserMenuLink[] {

@@ -14,7 +14,6 @@ import {
   Users, 
   Wallet, 
   History, 
-  Settings, 
   MessageSquare,
   Heart,
   ChevronLeft,
@@ -36,7 +35,6 @@ const SHORTCUTS = [
   { title: "Wallet", icon: Wallet, href: "/dashboard/wallet", color: "text-green-600", bg: "bg-green-100" },
   { title: "Messages", icon: MessageSquare, href: "/dashboard/messages", color: "text-pink-600", bg: "bg-pink-100" },
   { title: "History", icon: History, href: "/dashboard/history/my-vouchers", color: "text-slate-600", bg: "bg-slate-100" },
-  { title: "Settings", icon: Settings, href: "/dashboard/settings", color: "text-gray-600", bg: "bg-gray-100" },
 ];
 
 // Mobile Dashboard Hub Component with dynamic proximity slides

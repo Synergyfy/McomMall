@@ -2,36 +2,31 @@
 'use client';
 
 import * as React from 'react';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Checkbox } from '@/components/ui/checkbox';
-import { Input } from '@/components/ui/input';
+import {
+  DataTable,
+  RowActionsMenu,
+  TableToolbar,
+} from '@/components/ui/data-table';
+import { PageHeader } from '@/components/ui/page-header';
+import { SearchInput } from '@/components/ui/search-input';
+import { SelectField } from '@/components/ui/select-field';
+import { StatusBadge } from '@/components/ui/status-badge';
+import { ConfirmDialog } from '@/components/ui/modal';
+import {
+  NoProductsEmpty,
+  NoResultsEmpty,
+} from '@/components/dashboard/empty-states';
 import {
   ChevronRight,
   PlusCircle,
-  Search,
-  MoreHorizontal,
   Trash2,
   Edit,
   Eye,
   Copy,
   Megaphone,
   Archive,
+  X,
 } from 'lucide-react';
 import { useGetMyProducts, useDeleteProduct, useAddProduct, useUpdateProduct } from '@/service/store/products/hook';
 import { useRouter } from 'next/navigation';
@@ -39,25 +34,7 @@ import Link from 'next/link';
 import { PromoteProductModal } from './components/PromoteProductModal';
 import { Product } from '@/service/listings/types';
 import PromotionalCatalogPanel from '@/components/promotional/PromotionalCatalogPanel';
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
-import { getProductMainImage } from '@/lib/utils';
+import { cn, getProductMainImage } from '@/lib/utils';
 import { useCapability } from '@/components/capability/CapabilityProvider';
 import { UsageMeter } from '@/components/capability/UsageMeter';
 import { CapabilityLockedNotice } from '@/components/capability/CapabilityLockedNotice';
@@ -97,7 +74,7 @@ const formatDate = (dateString: string) => {
 export default function StoreDashboard() {
   // --- STATE MANAGEMENT ---
   const capability = useCapability('products');
-  const { data: products = [], isLoading, isError, error } = useGetMyProducts();
+  const { data: products = [], isLoading, isError, error, refetch } = useGetMyProducts();
   const [activeTab, setActiveTab] = React.useState<string>('All');
   const [searchTerm, setSearchTerm] = React.useState('');
   const [selectedCategory, setSelectedCategory] = React.useState('all');
@@ -222,16 +199,6 @@ export default function StoreDashboard() {
     setSelectedBrand('all');
   };
 
-  const handleSelectAll = (checked: boolean) => {
-    setSelectedRows(checked ? filteredProducts.map(p => p.id) : []);
-  };
-
-  const handleSelectRow = (productId: string, checked: boolean) => {
-    setSelectedRows(prev =>
-      checked ? [...prev, productId] : prev.filter(id => id !== productId)
-    );
-  };
-
   const handleBulkAction = async (action: string) => {
     const { toast } = await import('sonner');
     if (selectedRows.length === 0) {
@@ -273,529 +240,466 @@ export default function StoreDashboard() {
   ];
   const categories = [...new Set((products || []).map(p => p.category))].filter((cat): cat is string => Boolean(cat));
   const brands = [...new Set((products || []).map(p => p.brand))].filter((brand): brand is string => Boolean(brand));
-  const isAllSelected =
-    selectedRows.length > 0 &&
-    filteredProducts &&
-    selectedRows.length === filteredProducts.length;
+  const hasActiveFilters =
+    activeTab !== 'All' ||
+    Boolean(searchTerm) ||
+    selectedCategory !== 'all' ||
+    selectedBrand !== 'all';
+
+  const getProductStatus = (product: Product) => {
+    if (product.adminDisabled) {
+      return { label: 'Delisted by admin', tone: 'warning' as const };
+    }
+    if (product.approvalStatus === 'pending') {
+      return { label: 'Pending approval', tone: 'warning' as const };
+    }
+    if (product.approvalStatus === 'rejected') {
+      return { label: 'Rejected', tone: 'danger' as const };
+    }
+    if (product.productStatus === 'published') {
+      return { label: 'Online', tone: 'success' as const };
+    }
+    if (
+      product.productStatus === 'pending' ||
+      product.productStatus === 'Pending Review'
+    ) {
+      return { label: 'Pending Review', tone: 'warning' as const };
+    }
+    if (product.productStatus === 'draft') {
+      return { label: 'Draft', tone: 'neutral' as const };
+    }
+    if (product.productStatus === 'archived') {
+      return { label: 'Archived', tone: 'neutral' as const };
+    }
+    return { label: product.productStatus || 'Unknown', tone: 'neutral' as const };
+  };
+
+  const renderPrice = (product: Product) => {
+    if (product.variations && product.variations.length > 0) {
+      const prices = product.variations
+        .map((variation: any) =>
+          variation.salePrice && variation.salePrice < variation.price
+            ? variation.salePrice
+            : variation.price
+        )
+        .filter((price: number) => price > 0);
+      if (prices.length === 0) {
+        return (
+          <span className="font-medium text-slate-900">
+            £{(product.salePrice || product.price || 0).toFixed(2)}
+          </span>
+        );
+      }
+      const min = Math.min(...prices);
+      const max = Math.max(...prices);
+      return (
+        <span className="font-semibold text-orange-600">
+          {min === max
+            ? `£${min.toFixed(2)}`
+            : `£${min.toFixed(2)} - £${max.toFixed(2)}`}
+        </span>
+      );
+    }
+
+    return (
+      <span className="inline-flex items-center gap-1.5 tabular-nums">
+        {product.price !== product.salePrice && product.salePrice ? (
+          <span className="text-xs text-slate-400 line-through">
+            £{product.price.toFixed(2)}
+          </span>
+        ) : null}
+        <span className="font-medium text-slate-900">
+          £{(product.salePrice || product.price || 0).toFixed(2)}
+        </span>
+      </span>
+    );
+  };
 
   return (
     <>
-      {/* Custom CSS for mobile table view */}
-      <style jsx global>{`
-        @media (max-width: 767px) {
-          .mobile-table-card {
-            display: block;
-            width: 100%;
-            border-bottom: 1px solid #e5e7eb;
-            padding: 1rem 0;
-          }
-          .mobile-table-card:last-child {
-            border-bottom: none;
-          }
-          .mobile-table-cell {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            padding: 0.5rem 1rem;
-            text-align: right;
-          }
-          .mobile-table-cell::before {
-            content: attr(data-label);
-            font-weight: 600;
-            text-align: left;
-            margin-right: 1rem;
-          }
-          .mobile-table-cell-checkbox {
-            padding: 0.5rem 1rem;
-          }
-        }
-      `}</style>
-      <div className="min-h-screen bg-gray-50 p-4 sm:p-6 lg:p-8 font-sans">
-        <AlertDialog
-          open={showDeleteConfirmation}
-          onOpenChange={setShowDeleteConfirmation}
-        >
-          <AlertDialogContent>
-            <AlertDialogHeader>
-              <AlertDialogTitle>Are you sure?</AlertDialogTitle>
-              <AlertDialogDescription>
-                This action cannot be undone. This will permanently delete the
-                product.
-              </AlertDialogDescription>
-            </AlertDialogHeader>
-            <AlertDialogFooter>
-              <AlertDialogCancel>Cancel</AlertDialogCancel>
-              <AlertDialogAction onClick={handleDelete} disabled={isDeleting}>
-                {isDeleting ? 'Deleting...' : 'Delete'}
-              </AlertDialogAction>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
-        <div className="max-w-7xl mx-auto">
-          {/* Header Section */}
-          <header className="flex flex-col sm:flex-row justify-between sm:items-center mb-6 gap-4">
-            <div>
-              <h1 className="text-3xl font-bold text-gray-800">
-                Store Dashboard
-              </h1>
-              <div className="mt-3">
-                <UsageMeter resource="products" />
-              </div>
-            </div>
-            <div className="flex items-center text-sm text-gray-500">
+      <div className="mx-auto w-full max-w-7xl space-y-6">
+        <PageHeader
+          title="Store Dashboard"
+          description="Manage your products, update availability, and promote your best sellers."
+          breadcrumbs={
+            <span className="inline-flex items-center gap-1">
               <span>Home</span>
-              <ChevronRight className="h-4 w-4 mx-1" />
-              <span className="text-gray-700">Dashboard</span>
-            </div>
-          </header>
+              <ChevronRight className="size-3.5" aria-hidden="true" />
+              <span className="text-slate-700">Dashboard</span>
+            </span>
+          }
+          actions={
+            <Button
+              onClick={() =>
+                router.push('/dashboard/store/products/add-product')
+              }
+              disabled={!capability.canCreate}
+              className="w-full sm:w-auto"
+            >
+              <PlusCircle aria-hidden="true" /> Add new product
+            </Button>
+          }
+        />
 
-          {/* Main Content Area */}
-          <div className="bg-white rounded-lg shadow-sm p-4 sm:p-6">
-            {/* Tabs and Add Product Button */}
-            <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center border-b pb-4 mb-4">
-              <div className="flex flex-wrap items-center text-sm text-gray-600 -mb-2">
-                {TABS.map(tab => (
-                  <button
-                    key={tab.key}
-                    onClick={() => setActiveTab(tab.key)}
-                    className={`pb-2 sm:pb-0 px-3 py-2 rounded-md mb-2 ${activeTab === tab.key
-                      ? 'bg-gray-100 font-semibold text-gray-800'
-                      : ''
-                      }`}
-                  >
-                    {tab.label}
-                    {tab.key === 'promotional'
-                      ? ''
-                      : ` (${
-                          tab.key === 'All'
-                            ? products?.length || 0
-                            : products?.filter(p => matchesTab(p, tab.key))
-                                .length || 0
-                        })`}
-                  </button>
-                ))}
-              </div>
+        <div>
+          <UsageMeter resource="products" />
+        </div>
+
+        <div className="space-y-4">
+          <div className="-mx-1 flex items-center gap-1 overflow-x-auto px-1 pb-1">
+            {TABS.map((tab) => (
               <Button
-                className="mt-4 sm:mt-0 w-full sm:w-auto bg-red-600 hover:bg-red-700 text-white disabled:opacity-50 disabled:cursor-not-allowed"
-                disabled={!capability.canCreate}
-                onClick={() =>
-                  router.push('/dashboard/store/products/add-product')
-                }
+                key={tab.key}
+                type="button"
+                variant={activeTab === tab.key ? 'secondary' : 'ghost'}
+                size="sm"
+                onClick={() => setActiveTab(tab.key)}
+                className={cn(
+                  'shrink-0 whitespace-nowrap rounded-lg',
+                  activeTab === tab.key
+                    ? 'bg-orange-50 font-semibold text-orange-700 hover:bg-orange-50'
+                    : 'text-slate-600'
+                )}
               >
-                <PlusCircle className="mr-2 h-4 w-4" /> Add new product
+                {tab.label}
+                {tab.key === 'promotional'
+                  ? ''
+                  : ` (${
+                      tab.key === 'All'
+                        ? products?.length || 0
+                        : products?.filter((p) => matchesTab(p, tab.key))
+                            .length || 0
+                    })`}
               </Button>
-            </div>
-
-            {activeTab === 'promotional' ? (
-              <PromotionalCatalogPanel offeringType="product" />
-            ) : (
-              <>
-            {/* Filters and Search Section */}
-            <div className="flex flex-col md:flex-row gap-4 mb-4">
-              <div className="flex flex-col sm:flex-row gap-4 flex-grow">
-                <Select
-                  value={selectedCategory}
-                  onValueChange={setSelectedCategory}
-                >
-                  <SelectTrigger className="w-full sm:w-auto md:w-[180px]">
-                    <SelectValue placeholder="Select a category" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">All Categories</SelectItem>
-                    {categories.map(cat => (
-                      <SelectItem key={cat} value={cat}>
-                        {cat}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <Select value={selectedBrand} onValueChange={setSelectedBrand}>
-                  <SelectTrigger className="w-full sm:w-auto md:w-[180px]">
-                    <SelectValue placeholder="Select a brand" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">All Brands</SelectItem>
-                    {brands.map(brand => (
-                      <SelectItem key={brand} value={brand}>
-                        {brand}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <Button
-                  variant="ghost"
-                  onClick={handleResetFilters}
-                  className="w-full sm:w-auto"
-                >
-                  Reset
-                </Button>
-              </div>
-              <div className="flex gap-2">
-                <Input
-                  placeholder="Search Products..."
-                  className="flex-grow"
-                  value={searchTerm}
-                  onChange={e => setSearchTerm(e.target.value)}
-                />
-                <Button
-                  className="bg-red-600 hover:bg-red-700 text-white"
-                  aria-label="Search"
-                >
-                  <Search className="h-4 w-4" />
-                </Button>
-              </div>
-            </div>
-
-            {/* Bulk Actions */}
-            <div className="flex items-center gap-4 mb-4">
-              <div className="flex items-center gap-2">
-                <Checkbox
-                  id="select-all-mobile"
-                  onCheckedChange={handleSelectAll}
-                  checked={isAllSelected}
-                  aria-label="Select all rows"
-                />
-                <label
-                  htmlFor="select-all-mobile"
-                  className="text-sm font-medium"
-                >
-                  Select All
-                </label>
-              </div>
-              <Select onValueChange={handleBulkAction}>
-                <SelectTrigger className="w-[180px]">
-                  <SelectValue placeholder="Bulk Actions" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="delete">Delete Selected</SelectItem>
-                  <SelectItem value="publish">Publish Selected</SelectItem>
-                  <SelectItem value="unpublish">Unpublish Selected</SelectItem>
-                </SelectContent>
-              </Select>
-              {/* The "Apply" button is removed in favor of direct action from the Select dropdown for simplicity */}
-            </div>
-
-            {/* Products Table */}
-            <div className="rounded-md border overflow-x-auto">
-              <Table className="min-w-full">
-                <TableHeader className="hidden md:table-header-group bg-gray-50">
-                  <TableRow>
-                    <TableHead className="w-[50px]">
-                      <Checkbox
-                        onCheckedChange={handleSelectAll}
-                        checked={isAllSelected}
-                        aria-label="Select all rows"
-                      />
-                    </TableHead>
-                    <TableHead className="w-[80px]">Image</TableHead>
-                    <TableHead>Name</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead>SKU</TableHead>
-                    <TableHead>Stock</TableHead>
-                    <TableHead>Price</TableHead>
-                    <TableHead className="hidden lg:table-cell">Type</TableHead>
-                    <TableHead className="hidden lg:table-cell">
-                      Views
-                    </TableHead>
-                    <TableHead>Date</TableHead>
-                    <TableHead className="w-[50px]"></TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody className="block md:table-row-group">
-                  {isLoading ? (
-                    <TableRow>
-                      <TableCell colSpan={11} className="h-24 text-center">
-                        Loading products...
-                      </TableCell>
-                    </TableRow>
-                  ) : isError ? (
-                    <TableRow>
-                      <TableCell
-                        colSpan={11}
-                        className="h-24 text-center text-red-500"
-                      >
-                        Error loading products: {error.message}
-                      </TableCell>
-                    </TableRow>
-                  ) : filteredProducts.length > 0 ? (
-                    filteredProducts.map(product => {
-                      const firstImageUrl = getProductMainImage(product);
-                      return (
-                        <TableRow
-                          key={product.id}
-                          className={`mobile-table-card md:table-row ${
-                            product.quotaLocked
-                              ? 'opacity-50 grayscale'
-                              : product.approvalStatus === 'pending' ||
-                            product.approvalStatus === 'rejected' ||
-                            product.productStatus === 'pending' ||
-                            product.productStatus === 'Pending Review'
-                              ? 'bg-red-50'
-                              : ''
-                          }`}
-                          data-state={
-                            selectedRows.includes(product.id) ? 'selected' : ''
-                          }
-                        >
-                          <TableCell className="mobile-table-cell-checkbox md:table-cell">
-                            <Checkbox
-                              checked={selectedRows.includes(product.id)}
-                              onCheckedChange={checked =>
-                                handleSelectRow(product.id, !!checked)
-                              }
-                              aria-label={`Select row for ${product.title}`}
-                            />
-                          </TableCell>
-                          <TableCell
-                            data-label="Image"
-                            className="mobile-table-cell md:table-cell"
-                          >
-                            <Link
-                              href={`/dashboard/product/${product.id}`}
-                              passHref
-                            >
-                              <div className="w-10 h-10 bg-gray-200 rounded-md flex items-center justify-center cursor-pointer">
-                                {firstImageUrl ? (
-                                  <img
-                                    src={firstImageUrl}
-                                    alt={product.title}
-                                    className="w-full h-full object-cover rounded-md"
-                                  />
-                                ) : (
-                                  <PlaceholderImage className="w-8 h-8 text-gray-400" />
-                                )}
-                              </div>
-                            </Link>
-                          </TableCell>
-                          <TableCell
-                            data-label="Name"
-                            className="mobile-table-cell md:table-cell font-medium text-gray-800"
-                          >
-                            <Link
-                              href={`/dashboard/product/${product.id}`}
-                              className="hover:underline"
-                            >
-                              {product.title}
-                            </Link>
-                            {product.quotaLocked ? (
-                              <span className="ml-2 inline-flex align-middle">
-                                <QuotaLockedBadge />
-                              </span>
-                            ) : null}
-                          </TableCell>
-                          <TableCell
-                            data-label="Status"
-                            className="mobile-table-cell md:table-cell"
-                          >
-                            <Badge
-                              variant={
-                                product.adminDisabled
-                                  ? 'destructive'
-                                  : product.approvalStatus === 'pending'
-                                    ? 'secondary'
-                                    : product.approvalStatus === 'rejected' ||
-                                        product.productStatus === 'pending' ||
-                                        product.productStatus === 'Pending Review'
-                                      ? 'destructive'
-                                      : product.productStatus === 'published'
-                                        ? 'default'
-                                        : 'secondary'
-                              }
-                              className={
-                                product.adminDisabled
-                                  ? 'bg-amber-100 text-amber-800'
-                                  : product.approvalStatus === 'pending'
-                                    ? 'bg-amber-100 text-amber-800'
-                                    : product.approvalStatus === 'rejected'
-                                      ? 'bg-red-100 text-red-800'
-                                      : product.productStatus === 'published'
-                                        ? 'bg-green-100 text-green-800'
-                                        : ''
-                              }
-                            >
-                              {product.adminDisabled
-                                ? 'Delisted by admin'
-                                : product.approvalStatus === 'pending'
-                                  ? 'Pending approval'
-                                  : product.approvalStatus === 'rejected'
-                                    ? 'Rejected'
-                                    : product.productStatus === 'published'
-                                      ? 'Online'
-                                      : product.productStatus === 'pending' ||
-                                          product.productStatus === 'Pending Review'
-                                        ? 'Pending Review'
-                                        : product.productStatus === 'draft'
-                                          ? 'Draft'
-                                          : product.productStatus === 'archived'
-                                            ? 'Archived'
-                                            : product.productStatus}
-                            </Badge>
-                          </TableCell>
-                          <TableCell
-                            data-label="SKU"
-                            className="mobile-table-cell md:table-cell text-gray-600"
-                          >
-                            {product.sku}
-                          </TableCell>
-                          <TableCell
-                            data-label="Stock"
-                            className="mobile-table-cell md:table-cell text-gray-600"
-                          >
-                            {product.stock && product.stock > 0 ? (
-                              <span className="text-green-600 font-semibold">
-                                In stock
-                              </span>
-                            ) : (
-                              <span className="text-red-600 font-semibold">
-                                Out of stock
-                              </span>
-                            )}
-                            {` (${product.stock || 0})`}
-                          </TableCell>
-                          <TableCell
-                            data-label="Price"
-                            className="mobile-table-cell md:table-cell text-gray-600"
-                          >
-                            <div className="flex flex-col items-end md:items-start">
-                              {product.variations && product.variations.length > 0 ? (
-                                (() => {
-                                  const prices = product.variations.map((v: any) => v.salePrice && v.salePrice < v.price ? v.salePrice : v.price).filter((p: number) => p > 0);
-                                  if (prices.length === 0) return <span>£{(product.salePrice || product.price || 0).toFixed(2)}</span>;
-                                  const min = Math.min(...prices);
-                                  const max = Math.max(...prices);
-                                  return (
-                                    <span className="font-semibold text-orange-600">
-                                      {min === max ? `£${min.toFixed(2)}` : `£${min.toFixed(2)} - £${max.toFixed(2)}`}
-                                    </span>
-                                  );
-                                })()
-                              ) : (
-                                <>
-                                  {product.price !== product.salePrice &&
-                                    product.salePrice && (
-                                      <span className="line-through text-gray-400">
-                                        £{product.price.toFixed(2)}
-                                      </span>
-                                    )}
-                                  <span>
-                                    £{(product.salePrice || product.price || 0).toFixed(2)}
-                                  </span>
-                                </>
-                              )}
-                            </div>
-                          </TableCell>
-                          <TableCell
-                            data-label="Type"
-                            className="mobile-table-cell md:table-cell lg:table-cell hidden text-gray-600"
-                          >
-                            {product.category}
-                          </TableCell>
-                          <TableCell
-                            data-label="Views"
-                            className="mobile-table-cell md:table-cell lg:table-cell hidden text-gray-600"
-                          >
-                            {product.views || 0}
-                          </TableCell>
-                          <TableCell
-                            data-label="Date"
-                            className="mobile-table-cell md:table-cell text-gray-600"
-                          >
-                            <div className="flex flex-col text-xs items-end md:items-start">
-                              <span>
-                                {formatDate(
-                                  product.updatedAt || product.createdAt || ''
-                                )}
-                              </span>
-                              <span className="text-gray-400">Last Modified</span>
-                            </div>
-                          </TableCell>
-                          <TableCell className="mobile-table-cell md:table-cell">
-                            <DropdownMenu>
-                              <DropdownMenuTrigger asChild>
-                                <Button variant="ghost" size="icon">
-                                  <MoreHorizontal className="h-4 w-4" />
-                                </Button>
-                              </DropdownMenuTrigger>
-                              <DropdownMenuContent align="end">
-                                <DropdownMenuLabel>Actions</DropdownMenuLabel>
-                                <DropdownMenuSeparator />
-                                <DropdownMenuItem
-                                  onSelect={() => {
-                                    const url = `/dashboard/product/${product.id}`;
-                                    window.open(url, '_blank');
-                                  }}
-                                >
-                                  <Eye className="mr-2 h-4 w-4" />
-                                  View Product
-                                </DropdownMenuItem>
-                                <DropdownMenuItem
-                                  onSelect={() =>
-                                    router.push(
-                                      `/dashboard/store/products/edit/${product.id}`
-                                    )
-                                  }
-                                >
-                                  <Edit className="mr-2 h-4 w-4" />
-                                  Edit
-                                </DropdownMenuItem>
-                                <DropdownMenuItem
-                                  onSelect={() => handleDuplicate(product as unknown as Product)}
-                                >
-                                  <Copy className="mr-2 h-4 w-4" />
-                                  Duplicate
-                                </DropdownMenuItem>
-                                <DropdownMenuItem
-                                  onSelect={() => {
-                                    setPromoteProduct(product as unknown as Product);
-                                    setShowPromoteModal(true);
-                                  }}
-                                  className="text-orange-600"
-                                >
-                                  <Megaphone className="mr-2 h-4 w-4" />
-                                  Promote
-                                </DropdownMenuItem>
-                                <DropdownMenuSeparator />
-                                <DropdownMenuItem
-                                  onSelect={() => handleArchive(product.id)}
-                                  className="text-gray-500"
-                                >
-                                  <Archive className="mr-2 h-4 w-4" />
-                                  Archive
-                                </DropdownMenuItem>
-                                <DropdownMenuItem
-                                  onSelect={() => {
-                                    setSelectedProduct(product.id);
-                                    setShowDeleteConfirmation(true);
-                                  }}
-                                  className="text-red-600"
-                                >
-                                  <Trash2 className="mr-2 h-4 w-4" />
-                                  Delete
-                                </DropdownMenuItem>
-                              </DropdownMenuContent>
-                            </DropdownMenu>
-                          </TableCell>
-                        </TableRow>
-                      )
-                    })
-                  ) : (
-                    <TableRow className="block md:table-row">
-                      <TableCell
-                        colSpan={11}
-                        className="h-24 text-center block md:table-cell"
-                      >
-                        No products found. Try adjusting your filters.
-                      </TableCell>
-                    </TableRow>
-                  )}
-                </TableBody>
-              </Table>
-            </div>
-              </>
-            )}
+            ))}
           </div>
+
+          {activeTab === 'promotional' ? (
+            <PromotionalCatalogPanel offeringType="product" />
+          ) : (
+            <DataTable<Product>
+              data={filteredProducts}
+              isLoading={isLoading}
+              loadingRows={6}
+              isError={isError}
+              errorMessage={
+                error?.message
+                  ? `Error loading products: ${error.message}`
+                  : undefined
+              }
+              onRetry={() => refetch()}
+              getRowId={(product) => product.id}
+              rowClassName={(product) =>
+                product.quotaLocked
+                  ? 'opacity-60 grayscale'
+                  : product.approvalStatus === 'pending' ||
+                      product.approvalStatus === 'rejected' ||
+                      product.productStatus === 'pending' ||
+                      product.productStatus === 'Pending Review'
+                    ? 'bg-amber-50/40 hover:bg-amber-50/60'
+                    : ''
+              }
+              selectedIds={selectedRows}
+              onSelectionChange={setSelectedRows}
+              bulkActions={
+                <>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => handleBulkAction('publish')}
+                  >
+                    Publish
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => handleBulkAction('unpublish')}
+                  >
+                    Move to draft
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => handleBulkAction('delete')}
+                    className="border-red-200 text-red-600 hover:bg-red-50 hover:text-red-700"
+                  >
+                    Delete
+                  </Button>
+                </>
+              }
+              toolbar={
+                <TableToolbar
+                  search={
+                    <SearchInput
+                      value={searchTerm}
+                      onChange={setSearchTerm}
+                      placeholder="Search products by name or SKU..."
+                      aria-label="Search products"
+                    />
+                  }
+                  filters={
+                    <>
+                      <SelectField
+                        options={[
+                          { value: 'all', label: 'All categories' },
+                          ...categories.map((category) => ({
+                            value: category,
+                            label: category,
+                          })),
+                        ]}
+                        value={selectedCategory}
+                        onValueChange={setSelectedCategory}
+                        ariaLabel="Filter by category"
+                        fullWidth={false}
+                        className="w-[calc(50%-0.25rem)] sm:w-[170px]"
+                      />
+                      <SelectField
+                        options={[
+                          { value: 'all', label: 'All brands' },
+                          ...brands.map((brand) => ({
+                            value: brand,
+                            label: brand,
+                          })),
+                        ]}
+                        value={selectedBrand}
+                        onValueChange={setSelectedBrand}
+                        ariaLabel="Filter by brand"
+                        fullWidth={false}
+                        className="w-[calc(50%-0.25rem)] sm:w-[170px]"
+                      />
+                      {hasActiveFilters && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={handleResetFilters}
+                          className="text-slate-500"
+                        >
+                          <X aria-hidden="true" /> Reset
+                        </Button>
+                      )}
+                    </>
+                  }
+                />
+              }
+              empty={
+                hasActiveFilters ? (
+                  <NoResultsEmpty
+                    title="No products match your filters"
+                    description="Try a different search or clear your filters."
+                    onClear={handleResetFilters}
+                  />
+                ) : (
+                  <NoProductsEmpty
+                    onCreate={() =>
+                      router.push('/dashboard/store/products/add-product')
+                    }
+                    showAction={capability.canCreate}
+                  />
+                )
+              }
+              columns={[
+                {
+                  id: 'image',
+                  header: 'Image',
+                  width: '68px',
+                  mobile: { role: 'hidden' },
+                  cell: (product) => {
+                    const image = getProductMainImage(product);
+                    return (
+                      <Link
+                        href={`/dashboard/product/${product.id}`}
+                        className="block size-10 overflow-hidden rounded-lg border border-slate-100 bg-slate-100"
+                      >
+                        {image ? (
+                          <img
+                            src={image}
+                            alt={product.title}
+                            className="size-full object-cover"
+                            loading="lazy"
+                          />
+                        ) : (
+                          <span className="flex size-full items-center justify-center">
+                            <PlaceholderImage className="size-7 text-slate-400" />
+                          </span>
+                        )}
+                      </Link>
+                    );
+                  },
+                },
+                {
+                  id: 'name',
+                  header: 'Product',
+                  sortable: true,
+                  sortValue: (product) => product.title,
+                  mobile: { role: 'title' },
+                  cell: (product) => (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Link
+                        href={`/dashboard/product/${product.id}`}
+                        className="font-medium text-slate-900 hover:text-orange-700 hover:underline"
+                      >
+                        {product.title}
+                      </Link>
+                      {product.quotaLocked ? <QuotaLockedBadge /> : null}
+                    </div>
+                  ),
+                },
+                {
+                  id: 'status',
+                  header: 'Status',
+                  mobile: { role: 'badge' },
+                  cell: (product) => {
+                    const status = getProductStatus(product);
+                    return (
+                      <StatusBadge tone={status.tone} dot>
+                        {status.label}
+                      </StatusBadge>
+                    );
+                  },
+                },
+                {
+                  id: 'sku',
+                  header: 'SKU',
+                  hideBelow: 'lg',
+                  mobile: { role: 'meta', label: 'SKU' },
+                  cell: (product) => (
+                    <span className="font-mono text-xs text-slate-500">
+                      {product.sku || '—'}
+                    </span>
+                  ),
+                },
+                {
+                  id: 'stock',
+                  header: 'Stock',
+                  sortable: true,
+                  sortValue: (product) => Number(product.stock) || 0,
+                  mobile: { role: 'meta', label: 'Stock' },
+                  cell: (product) =>
+                    product.stock && product.stock > 0 ? (
+                      <span className="font-medium text-emerald-600">
+                        In stock{' '}
+                        <span className="font-normal text-slate-500">
+                          ({product.stock})
+                        </span>
+                      </span>
+                    ) : (
+                      <span className="font-medium text-red-600">
+                        Out of stock{' '}
+                        <span className="font-normal text-slate-500">
+                          ({product.stock || 0})
+                        </span>
+                      </span>
+                    ),
+                },
+                {
+                  id: 'price',
+                  header: 'Price',
+                  align: 'right',
+                  sortable: true,
+                  sortValue: (product) =>
+                    Number(product.salePrice || product.price) || 0,
+                  mobile: { role: 'meta', label: 'Price' },
+                  cell: (product) => renderPrice(product),
+                },
+                {
+                  id: 'category',
+                  header: 'Type',
+                  hideBelow: 'lg',
+                  mobile: { role: 'meta', label: 'Type' },
+                  cell: (product) => product.category || '—',
+                },
+                {
+                  id: 'views',
+                  header: 'Views',
+                  align: 'right',
+                  hideBelow: 'xl',
+                  mobile: { role: 'meta', label: 'Views' },
+                  cell: (product) => (
+                    <span className="tabular-nums">{product.views || 0}</span>
+                  ),
+                },
+                {
+                  id: 'updatedAt',
+                  header: 'Last updated',
+                  sortable: true,
+                  sortValue: (product) =>
+                    product.updatedAt || product.createdAt || '',
+                  mobile: { role: 'meta', label: 'Updated' },
+                  cell: (product) => (
+                    <span className="whitespace-nowrap text-xs text-slate-500">
+                      {formatDate(product.updatedAt || product.createdAt || '')}
+                    </span>
+                  ),
+                },
+              ]}
+              rowActions={(product) => (
+                <RowActionsMenu
+                  label={`Actions for ${product.title}`}
+                  items={[
+                    {
+                      label: 'View product',
+                      icon: Eye,
+                      onSelect: () =>
+                        window.open(`/dashboard/product/${product.id}`, '_blank'),
+                    },
+                    {
+                      label: 'Edit',
+                      icon: Edit,
+                      onSelect: () =>
+                        router.push(`/dashboard/store/products/edit/${product.id}`),
+                    },
+                    {
+                      label: 'Duplicate',
+                      icon: Copy,
+                      onSelect: () => handleDuplicate(product),
+                    },
+                    {
+                      label: 'Promote',
+                      icon: Megaphone,
+                      variant: 'brand',
+                      onSelect: () => {
+                        setPromoteProduct(product);
+                        setShowPromoteModal(true);
+                      },
+                    },
+                    {
+                      label: 'Archive',
+                      icon: Archive,
+                      separatorBefore: true,
+                      onSelect: () => handleArchive(product.id),
+                    },
+                    {
+                      label: 'Delete',
+                      icon: Trash2,
+                      variant: 'destructive',
+                      separatorBefore: true,
+                      onSelect: () => {
+                        setSelectedProduct(product.id);
+                        setShowDeleteConfirmation(true);
+                      },
+                    },
+                  ]}
+                />
+              )}
+            />
+          )}
         </div>
       </div>
+
+      <ConfirmDialog
+        open={showDeleteConfirmation}
+        onOpenChange={setShowDeleteConfirmation}
+        title="Delete product?"
+        description="This action cannot be undone. This will permanently delete the product."
+        confirmLabel="Delete"
+        variant="destructive"
+        loading={isDeleting}
+        onConfirm={handleDelete}
+      />
 
       {/* Promote Modal */}
       <PromoteProductModal
