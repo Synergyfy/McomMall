@@ -40,7 +40,6 @@ export function DashboardAccessGate({ children }: { children: ReactNode }) {
     getRouteGate,
     refresh,
     isRefetching,
-    canAccessPage,
     errorMessage,
   } = useDashboardAccess();
   const pathname = usePathname();
@@ -103,10 +102,7 @@ export function DashboardAccessGate({ children }: { children: ReactNode }) {
     return (
       <AccessDenied
         variant="unavailable"
-        onRetry={refresh}
-        isRetrying={isRefetching}
         onBack={() => router.push('/dashboard')}
-        supportHref={canAccessPage('main.support-tickets') ? '/dashboard/support-tickets' : '/contact-us'}
       />
     );
   }
@@ -115,12 +111,8 @@ export function DashboardAccessGate({ children }: { children: ReactNode }) {
     return (
       <AccessDenied
         pageLabel={gate.pageLabel}
-        surface={snapshot.surface}
         variant="disabled"
-        onRetry={refresh}
-        isRetrying={isRefetching}
         onBack={() => router.push('/dashboard')}
-        supportHref={canAccessPage('main.support-tickets') ? '/dashboard/support-tickets' : '/contact-us'}
       />
     );
   }

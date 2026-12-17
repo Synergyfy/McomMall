@@ -238,10 +238,11 @@ export function SaveConfirmDialog({
                     are recorded in the activity log.
                   </li>
                   <li>
-                    Disabled pages disappear from every dashboard menu.
-                    Opening one by URL, or being on it when it is turned off,
-                    shows the “Page unavailable” screen; unsaved work on that
-                    page may be lost.
+                    Disabled pages stay visible in the dashboard menu. Opening
+                    one by URL, or being on it when it is turned off, shows
+                    the “You can&apos;t access this page for now” screen with a
+                    Contact Account Manager button; unsaved work on that page
+                    may be lost.
                   </li>
                   <li>
                     Pages turned back on remain subject to each user&apos;s

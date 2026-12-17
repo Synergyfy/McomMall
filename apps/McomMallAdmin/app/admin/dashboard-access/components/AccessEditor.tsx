@@ -166,7 +166,7 @@ export function AccessEditor({
                       }`
                     : rawOwn
                       ? page.href
-                      : 'Off — hidden from navigation and blocked by URL and API.'}
+                      : 'Off — stays in navigation; opening it shows the access message and its APIs are blocked.'}
               </p>
             </div>
           </div>
@@ -270,7 +270,7 @@ export function AccessEditor({
           const allPages = index.surfacePages[activeSurface].filter(
             (p) => p.sectionKey === section.key,
           );
-          const visiblePages = allPages.filter((p) =>
+          const accessiblePages = allPages.filter((p) =>
             getPageDecision(activeSurface, draftLookup, p.page.key).allowed,
           ).length;
           const gateablePages = allPages.filter((p) => p.gateable).length;
@@ -330,8 +330,8 @@ export function AccessEditor({
                     </div>
                     <p className="mt-0.5 text-[11px] text-slate-500">
                       {flatSection.gateable && !checked
-                        ? `Section off — ${gateablePages} pages hidden. Individual page choices are preserved.`
-                        : `${visiblePages} of ${allPages.length} pages visible${
+                        ? `Section off — ${gateablePages} pages blocked when opened. Pages stay in navigation and individual page choices are preserved.`
+                        : `${accessiblePages} of ${allPages.length} pages accessible${
                             allPages.length > gateablePages ? ' (including always-on)' : ''
                           }`}
                     </p>
@@ -369,8 +369,9 @@ export function AccessEditor({
           <Dot className="mt-[-2px] h-4 w-4 shrink-0 text-orange-500" />
           <span>
             Turning a section off gates all of its pages without erasing
-            individual page settings. Always-on pages stay available to prevent
-            account lockout.
+            individual page settings. Disabled pages remain visible in
+            navigation and show the access message when opened. Always-on
+            pages stay available to prevent account lockout.
           </span>
         </div>
       </div>

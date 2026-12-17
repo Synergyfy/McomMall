@@ -8,3 +8,4 @@ export const MCOM_SOLUTIONS_URL = (
 
 export const CENTRAL_BUSINESS_PROFILE_URL = `${MCOM_SOLUTIONS_URL}/dashboard/business-profile`;
 export const CENTRAL_BUSINESS_ONBOARDING_URL = `${MCOM_SOLUTIONS_URL}/getstarted/business?source=mcommall`;
+export const CENTRAL_ACCOUNT_MANAGER_URL = `${MCOM_SOLUTIONS_URL}/dashboard/account-manager`;

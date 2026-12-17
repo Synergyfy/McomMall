@@ -68,12 +68,15 @@ export function DashboardSidebarNav({
     label: string,
     href: string,
     depth = 0,
+    allowed = true,
   ) => {
     const active = isPathActive(activePath, href);
     return (
       <a
         key={key}
         href={href}
+        title={allowed ? undefined : 'Access currently unavailable'}
+        data-access-allowed={allowed}
         onClick={(event) => handleNavigate(event, href)}
         style={{ paddingLeft: `${10 + depth * 10}px` }}
         className={`flex items-center py-2 pr-2.5 text-[13px] font-medium leading-5 tracking-[-0.005em] rounded-lg transition-colors whitespace-nowrap ${
@@ -100,6 +103,7 @@ export function DashboardSidebarNav({
             view.label,
             view.href,
             depth,
+            page.allowed,
           ),
         )}
         {page.children.map((child) => (
@@ -109,6 +113,7 @@ export function DashboardSidebarNav({
               child.label,
               child.href,
               depth,
+              child.allowed,
             )}
             {renderSubItems(child, depth + 1)}
           </div>
@@ -129,6 +134,8 @@ export function DashboardSidebarNav({
           <button
             type="button"
             onClick={() => toggleSubMenu(page.key)}
+            title={!page.allowed ? 'Access currently unavailable' : undefined}
+            data-access-allowed={page.allowed}
             aria-expanded={isOpen}
             className={`flex items-center justify-between w-full px-3 py-2 text-sm font-medium leading-5 tracking-[-0.01em] rounded-lg transition-colors hover:bg-gray-200 text-gray-700 ${
               isActive ? 'bg-orange-50 text-orange-700' : ''
@@ -163,7 +170,14 @@ export function DashboardSidebarNav({
       <div key={page.key}>
         <a
           href={page.href}
-          title={isCollapsed ? page.label : undefined}
+          title={
+            !page.allowed
+              ? 'Access currently unavailable'
+              : isCollapsed
+                ? page.label
+                : undefined
+          }
+          data-access-allowed={page.allowed}
           onClick={(event) => handleNavigate(event, page.href)}
           className={`flex items-center px-3 py-2 text-sm font-medium leading-5 tracking-[-0.01em] rounded-lg transition-all duration-200 ${
             isActive
@@ -211,7 +225,12 @@ export function DashboardSidebarNav({
   const renderSection = (section: VisibleSection) => {
     const expanded = isCollapsed || expandedSection === section.key;
     return (
-      <nav key={section.key} className="mt-5 first:mt-0" aria-label={`${section.label} navigation`}>
+      <nav
+        key={section.key}
+        className="mt-5 first:mt-0"
+        aria-label={`${section.label} navigation`}
+        data-access-allowed={section.allowed}
+      >
         {!isCollapsed && (
           <button
             type="button"

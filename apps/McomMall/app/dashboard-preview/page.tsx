@@ -200,11 +200,6 @@ export default function DashboardPreviewPage() {
     () => getVisibleNavigation(surface, lookup),
     [surface, lookup],
   );
-  const canAccessPage = useCallback(
-    (pageKey: string) => getPageDecision(surface, lookup, pageKey).allowed,
-    [surface, lookup],
-  );
-
   const navigate = useCallback((href: string) => {
     setCurrentPath(href || '/dashboard');
     setUrlInput(href || '/dashboard');
@@ -484,7 +479,6 @@ export default function DashboardPreviewPage() {
                   <AccessDenied
                     variant={resolution ? 'disabled' : 'unavailable'}
                     pageLabel={pageDef?.label ?? null}
-                    surface={surface}
                     onBack={() => navigate('/dashboard')}
                     preview
                   />
@@ -497,14 +491,12 @@ export default function DashboardPreviewPage() {
               surface === 'business' ? (
                 <BusinessBottomNavView
                   activePath={currentPath}
-                  canAccessPage={canAccessPage}
                   onNavigate={navigate}
                   onMore={() => setMobileNavOpen(true)}
                 />
               ) : (
                 <CustomerBottomNavView
                   activePath={currentPath}
-                  canAccessPage={canAccessPage}
                   onNavigate={navigate}
                 />
               )
