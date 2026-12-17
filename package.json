@@ -5,12 +5,12 @@
   "main": "index.js",
   "scripts": {
     "test": "echo \"Error: no test specified\" && exit 1",
-    "dev": "turbo dev",
-    "dev:mall": "turbo dev --filter=@mcommall/dashboard --filter=@mcommall/api",
-    "dev:admin": "turbo dev --filter=@mcommall/admin --filter=@mcommall/api",
-    "dev:api": "turbo dev --filter=@mcommall/api",
-    "dev:frontends": "turbo dev --filter=@mcommall/dashboard --filter=@mcommall/admin",
-    "build": "turbo build"
+    "dev": "node init && turbo dev",
+    "dev:mall": "node init && turbo dev --filter=@mcommall/dashboard --filter=@mcommall/api",
+    "dev:admin": "node init && turbo dev --filter=@mcommall/admin --filter=@mcommall/api",
+    "dev:api": "node init && turbo dev --filter=@mcommall/api",
+    "dev:frontends": "node init && turbo dev --filter=@mcommall/dashboard --filter=@mcommall/admin",
+    "build": "node init && turbo build"
   },
   "keywords": [],
   "author": "",
