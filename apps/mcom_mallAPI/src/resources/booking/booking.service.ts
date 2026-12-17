@@ -829,34 +829,43 @@ export class BookingService {
 
       booking.status = BookingStatus.CANCELLED;
 
-      if (canRefund && booking.paymentIntentId) {
+      if (canRefund) {
         try {
           const transactionRepo = manager.getRepository(BookingTransaction);
-          let refundResult;
+          let refundResult: any;
+          const paidChargeId = booking.payment?.mcomChargeId;
 
-          const method = booking.payment?.paymentMethod;
-          if (method === PaymentMethod.MCOM_WALLET) {
+          if (paidChargeId) {
+            refundResult = await this.paymentOrchestrator.refundCharge(
+              paidChargeId,
+              Number(booking.payment?.amount ?? booking.totalAmount ?? 0),
+              'MCOM Mall booking refund',
+            );
+          } else if (
+            booking.payment?.paymentMethod === PaymentMethod.MCOM_WALLET &&
+            booking.paymentIntentId
+          ) {
+            // Uncaptured pre-authorisation: release the hold back to balance.
             await this.paymentProviderService.releaseWalletHold(
               booking.paymentIntentId,
               'Booking cancelled',
             );
-          } else if (method) {
+          } else if (booking.payment?.paymentMethod && booking.paymentIntentId) {
             refundResult = await this.paymentOrchestrator.refund({
-              rail: method,
+              rail: booking.payment.paymentMethod,
               reference: booking.paymentIntentId,
               reason: 'MCOM Mall booking refund',
             });
-            booking.refundId = refundResult.id;
           }
 
+          booking.refundId = refundResult?.id ?? booking.refundId;
+          booking.refundProcessed = true;
           if (refundResult) {
-            booking.refundProcessed = true;
             booking.status = BookingStatus.REFUNDED;
-
             const refundTx = transactionRepo.create({
               booking,
               type: TransactionType.REFUND,
-              amount: booking.totalAmount,
+              amount: booking.payment?.amount ?? booking.totalAmount,
               referenceId: booking.refundId,
               status: TransactionStatus.COMPLETED,
             });
@@ -1983,7 +1992,11 @@ export class BookingService {
           mallUserId: userId,
           centralUserId: booking.user?.centralUserId,
         },
-        metadata: { bookingId: booking.id },
+        metadata: {
+          bookingId: booking.id,
+          returnUrl: initiateDto.returnUrl,
+          cancelUrl: initiateDto.cancelUrl,
+        },
         reference: `booking-${booking.id}`,
         idempotencyKey: `booking-payment-${booking.id}-${payableAmount.toFixed(2)}`,
         intent: 'BOOKING' as McomPayIntent,
@@ -2015,11 +2028,17 @@ export class BookingService {
           mallUserId: userId,
           centralUserId: booking.user?.centralUserId,
         },
-        metadata: { bookingId: booking.id },
+        metadata: {
+          bookingId: booking.id,
+          returnUrl: initiateDto.returnUrl,
+          cancelUrl: initiateDto.cancelUrl,
+        },
         reference: `booking-${booking.id}`,
         idempotencyKey: `booking-payment-${booking.id}-${payableAmount.toFixed(2)}`,
         intent: 'BOOKING' as McomPayIntent,
         splits: bookingSettlement.splits,
+        returnUrl: initiateDto.returnUrl,
+        cancelUrl: initiateDto.cancelUrl,
       });
       if (initiated.rail !== 'paypal') {
         throw new BadRequestException('Invalid payment rail for PayPal.');
@@ -2051,6 +2070,7 @@ export class BookingService {
       where: { id: bookingId, user: { id: userId } },
       relations: [
         'user',
+        'payment',
         'service',
         'service.business',
         'service.business.user',
@@ -2059,6 +2079,13 @@ export class BookingService {
 
     if (!booking) {
       throw new NotFoundException('Booking not found.');
+    }
+
+    // Idempotent replay: an already-paid booking must never be charged again,
+    // whether the browser retries with the original hold reference or the web
+    // hook re-delivers the charge id after the browser completion won.
+    if (booking.payment) {
+      return booking;
     }
 
     if (
@@ -2111,24 +2138,42 @@ export class BookingService {
       transactionId &&
       booking.paymentIntentId !== transactionId
     ) {
-      // Legacy rows stored the MCOM Pay charge id in `paymentIntentId`, while
-      // the browser sends the Stripe PaymentIntent / PayPal order handle. Allow
-      // that mapping once, then normalise the row to the provider handle.
-      let matchedLegacyCharge = false;
+      let matchedReference = false;
       if (paymentProvider === PaymentMethod.STRIPE) {
+        // Legacy rows stored the MCOM Pay charge id in `paymentIntentId`, while
+        // the browser sends the Stripe PaymentIntent handle. Allow that mapping
+        // once, then normalise the row to the provider handle.
         try {
           const charge = await this.paymentOrchestrator.getCharge(
             booking.paymentIntentId,
           );
-          matchedLegacyCharge = charge.providerRef === transactionId;
+          matchedReference = charge.providerRef === transactionId;
         } catch {
-          matchedLegacyCharge = false;
+          matchedReference = false;
+        }
+        if (matchedReference) {
+          booking.paymentIntentId = transactionId;
+          await this.bookingRepository.save(booking);
+        }
+      } else if (paymentProvider === PaymentMethod.MCOM_WALLET) {
+        // A wallet hold is converted to a settled MCOM Pay wallet charge on
+        // confirmation. The webhook delivers the new charge id while the row
+        // still stores the original hold id — accept it only when the charge
+        // reference belongs to this booking. Keep the hold id on the row so a
+        // browser retry with the hold reference still matches.
+        try {
+          const charge = await this.paymentOrchestrator.getCharge(
+            transactionId,
+          );
+          matchedReference =
+            typeof charge?.reference === 'string' &&
+            charge.reference.startsWith(`booking-${booking.id}`);
+        } catch {
+          matchedReference = false;
         }
       }
-      if (matchedLegacyCharge) {
-        booking.paymentIntentId = transactionId;
-        await this.bookingRepository.save(booking);
-      } else {
+
+      if (!matchedReference) {
         throw new BadRequestException(
           'This payment reference does not belong to this booking.',
         );
@@ -2472,19 +2517,11 @@ export class BookingService {
         'booking_payment_failed',
       );
       try {
-        if (paymentProvider === PaymentMethod.MCOM_WALLET) {
-          await this.paymentProviderService.releaseWalletHold(
-            transactionId,
-            'Booking payment failed',
-          );
-        } else {
-          await this.paymentOrchestrator.refund({
-            rail: paymentProvider,
-            reference: transactionId,
-            amount,
-            reason: 'MCOM Mall booking payment failed',
-          });
-        }
+        await this.paymentOrchestrator.refundCharge(
+          paidChargeId || transactionId,
+          amount,
+          'MCOM Mall booking payment failed',
+        );
       } catch (refundErr) {
         this.logger.error(
           `Compensating refund also failed for booking ${bookingId}, transaction ${transactionId}: ${refundErr.message}`,
@@ -2776,13 +2813,23 @@ export class BookingService {
       }
 
       const transactionRepo = manager.getRepository(BookingTransaction);
-      let refundResult;
+      let refundResult: any;
+      const paidChargeId = booking.payment?.mcomChargeId;
 
-      if (booking.payment?.paymentMethod === PaymentMethod.MCOM_WALLET) {
+      if (paidChargeId) {
+        refundResult = await this.paymentOrchestrator.refundCharge(
+          paidChargeId,
+          Number(booking.payment?.amount ?? booking.totalAmount ?? 0),
+          'MCOM Mall booking refund',
+        );
+        booking.refundId = refundResult?.id ?? booking.refundId;
+      } else if (booking.payment?.paymentMethod === PaymentMethod.MCOM_WALLET) {
         await this.paymentProviderService.releaseWalletHold(
           booking.paymentIntentId,
           'Booking refunded',
         );
+        booking.refundProcessed = true;
+        booking.status = BookingStatus.REFUNDED;
       } else if (booking.payment?.paymentMethod) {
         refundResult = await this.paymentOrchestrator.refund({
           rail: booking.payment.paymentMethod,
@@ -2790,6 +2837,10 @@ export class BookingService {
           reason: 'MCOM Mall booking refund',
         });
         booking.refundId = refundResult.id;
+      } else {
+        throw new BadRequestException(
+          'This booking has no settled payment to refund.',
+        );
       }
 
       if (refundResult) {
@@ -2799,7 +2850,7 @@ export class BookingService {
         const refundTx = transactionRepo.create({
           booking,
           type: TransactionType.REFUND,
-          amount: booking.totalAmount,
+          amount: booking.payment?.amount ?? booking.totalAmount,
           referenceId: booking.refundId,
           status: TransactionStatus.COMPLETED,
         });

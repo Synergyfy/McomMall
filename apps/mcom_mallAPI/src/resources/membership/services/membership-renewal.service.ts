@@ -73,15 +73,25 @@ export class MembershipRenewalService {
     const now = new Date();
     const centralUserId = membership.user?.centralUserId;
     const amount = Number(membership.renewalAmount ?? 0);
-    const periodStart =
-      membership.expiresAt && membership.expiresAt > now
+
+    // Dunning retries must reuse the same billing period (and therefore the
+    // same idempotency key) until the period is either paid or abandoned.
+    const pendingRetry = await this.renewalRepository.findOne({
+      where: { membershipId: membership.id, status: 'failed' },
+      order: { created_at: 'DESC' },
+    });
+    const periodStart = pendingRetry
+      ? new Date(pendingRetry.periodStart)
+      : membership.expiresAt && membership.expiresAt > now
         ? new Date(membership.expiresAt)
         : now;
     const periodKey = periodStart.toISOString().slice(0, 10);
 
-    const existing = await this.renewalRepository.findOne({
-      where: { membershipId: membership.id, periodStart },
-    });
+    const existing =
+      pendingRetry ??
+      (await this.renewalRepository.findOne({
+        where: { membershipId: membership.id, periodStart },
+      }));
     if (existing?.status === 'paid') {
       // Already renewed for this period; make sure the schedule moved on.
       if (
@@ -217,11 +227,15 @@ export class MembershipRenewalService {
         `Membership ${membership.id} renewal canceled after ${attempts} attempts: ${reason}`,
       );
     } else {
-      const delayDays = DUNNING_DAYS[attempts - 1] ?? 7;
-      const nextAttempt = new Date(now);
-      nextAttempt.setUTCDate(nextAttempt.getUTCDate() + delayDays);
+      // Dunning schedule is anchored to the billing period start:
+      // attempt 2 at +1d, attempt 3 at +3d, attempt 4 at +7d.
+      const offsetDays = DUNNING_DAYS[attempts - 1] ?? 7;
+      const nextAttempt = new Date(
+        periodStart.getTime() + offsetDays * 24 * 60 * 60 * 1000,
+      );
       membership.renewalStatus = 'past_due';
-      membership.nextChargeAt = nextAttempt;
+      membership.nextChargeAt =
+        nextAttempt.getTime() <= now.getTime() ? now : nextAttempt;
       this.logger.warn(
         `Membership ${membership.id} renewal attempt ${attempts} failed (${reason}); retry ${nextAttempt.toISOString()}`,
       );

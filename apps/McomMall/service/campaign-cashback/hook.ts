@@ -50,8 +50,22 @@ export const useGetCampaignCashbackById = (id: string) => {
 
 export const useInitiateCampaignContribution = () => {
     return useMutation({
-        mutationFn: async ({ campaignId, paymentMethod }: { campaignId: string; paymentMethod: string }) => {
-            const { data } = await api.post(`/campaign-cashback/${campaignId}/contribute/initiate`, { paymentMethod });
+        mutationFn: async ({
+            campaignId,
+            paymentMethod,
+            returnUrl,
+            cancelUrl,
+        }: {
+            campaignId: string;
+            paymentMethod: string;
+            returnUrl?: string;
+            cancelUrl?: string;
+        }) => {
+            const { data } = await api.post(`/campaign-cashback/${campaignId}/contribute/initiate`, {
+                paymentMethod,
+                returnUrl,
+                cancelUrl,
+            });
             return data as {
                 clientSecret?: string;
                 orderId?: string;

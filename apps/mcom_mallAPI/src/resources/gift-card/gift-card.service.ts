@@ -477,10 +477,7 @@ export class GiftCardService {
       },
     };
 
-    const centralUserId =
-      initiateDto.paymentProvider === PaymentMethod.MCOM_WALLET
-        ? await this.getCentralUserId(userId)
-        : undefined;
+    const centralUserId = await this.getCentralUserId(userId);
     const initiated = await this.paymentOrchestrator.initiate({
       rail: initiateDto.paymentProvider,
       amount: initiateDto.amount,
@@ -599,10 +596,7 @@ export class GiftCardService {
       seller,
     );
     const currency = 'GBP';
-    const centralUserId =
-      paymentProvider === PaymentMethod.MCOM_WALLET
-        ? await this.getCentralUserId(userId)
-        : undefined;
+    const centralUserId = await this.getCentralUserId(userId);
 
     const verification = await this.paymentOrchestrator.confirm({
       rail: paymentProvider,
@@ -617,6 +611,11 @@ export class GiftCardService {
       contextReference: `gift-card-purchase-${template.id}-${userId}`,
       intent: 'PURCHASE',
       splits: expectedSplits,
+      localContext: {
+        purpose: 'GIFT_CARD',
+        userId,
+        purchaseDetails: { ...purchaseDetails, paymentProvider },
+      },
       idempotencyKey: this.paymentProviderService.buildWalletKey(
         'gift-card-capture',
         transactionId,
@@ -659,6 +658,13 @@ export class GiftCardService {
           const paymentRepo = manager.getRepository(OrderPayment);
           const giftCardRepo = manager.getRepository(GiftCard);
           const transactionRepo = manager.getRepository(GiftCardTransaction);
+
+          // Serialise browser confirmation and the MCOM Pay webhook for the
+          // same user so one payment can only ever issue one gift card.
+          await manager.findOne(User, {
+            where: { id: userId },
+            lock: { mode: 'pessimistic_write' },
+          });
 
           const reused = await paymentRepo.findOne({
             where: [
@@ -838,24 +844,43 @@ export class GiftCardService {
 
       return savedGiftCard;
     } catch (dbErr) {
+      // If a concurrent completion (webhook vs browser) already linked this
+      // payment to a gift card, return that card — never refund a fulfilled
+      // payment just because this duplicate insert lost a unique race.
+      try {
+        const existingPayment = await this.dataSource
+          .getRepository(OrderPayment)
+          .findOne({
+            where: [
+              { transactionId: paymentReference },
+              ...(paidChargeId ? [{ mcomChargeId: paidChargeId }] : []),
+            ],
+          });
+        if (existingPayment) {
+          const existingOrder = await this.dataSource
+            .getRepository(Order)
+            .findOne({ where: { payment: { id: existingPayment.id } } });
+          const existingCard = existingOrder
+            ? await this.dataSource
+                .getRepository(GiftCard)
+                .findOne({ where: { purchaseOrderId: existingOrder.id } })
+            : null;
+          if (existingCard) return existingCard;
+        }
+      } catch {
+        // Fall through to the compensating refund.
+      }
+
       this.logger.error(
         `Database transaction failed for gift card purchase after payment was verified/captured. Initiating compensating refund.`,
         dbErr,
       );
       try {
-        if (paymentProvider === PaymentMethod.MCOM_WALLET) {
-          await this.paymentProviderService.releaseWalletHold(
-            transactionId,
-            'Gift card purchase failed',
-          );
-        } else {
-          await this.paymentOrchestrator.refund({
-            rail: paymentProvider,
-            reference: transactionId,
-            amount,
-            reason: 'MCOM Mall gift card purchase failed',
-          });
-        }
+        await this.paymentOrchestrator.refundCharge(
+          paidChargeId || verification.transactionId || transactionId,
+          amount,
+          'MCOM Mall gift card purchase failed',
+        );
       } catch (refundErr) {
         this.logger.error(
           `Compensating refund also failed for gift card transaction ${transactionId}: ${refundErr.message}`,
@@ -924,6 +949,8 @@ export class GiftCardService {
         initiateDto.amount,
         seller,
       ),
+      returnUrl: initiateDto.returnUrl,
+      cancelUrl: initiateDto.cancelUrl,
       localContext: {
         purpose: 'GIFT_CARD_RELOAD',
         userId,
@@ -933,10 +960,7 @@ export class GiftCardService {
       },
     };
 
-    const centralUserId =
-      initiateDto.paymentProvider === PaymentMethod.MCOM_WALLET
-        ? await this.getCentralUserId(userId)
-        : undefined;
+    const centralUserId = await this.getCentralUserId(userId);
     const initiated = await this.paymentOrchestrator.initiate({
       rail: initiateDto.paymentProvider,
       amount: initiateDto.amount,
@@ -1020,10 +1044,7 @@ export class GiftCardService {
 
     this.validatePurchaseAmount(amount, template);
 
-    const centralUserId =
-      paymentProvider === PaymentMethod.MCOM_WALLET
-        ? await this.getCentralUserId(userId)
-        : undefined;
+    const centralUserId = await this.getCentralUserId(userId);
     const reloadSeller = {
       userId: template.ownerId,
       centralUserId: template.owner?.centralUserId,
@@ -1047,6 +1068,12 @@ export class GiftCardService {
       contextReference: `gift-card-reload-${giftCard.id}-${userId}`,
       intent: 'PURCHASE',
       splits: expectedSplits,
+      localContext: {
+        purpose: 'GIFT_CARD_RELOAD',
+        userId,
+        code,
+        amount,
+      },
       idempotencyKey: this.paymentProviderService.buildWalletKey(
         'gift-card-reload-capture',
         transactionId,

@@ -70,6 +70,9 @@ export interface WalletData {
 export interface InitiateFundingDto {
   amount: number;
   paymentProvider: 'stripe' | 'paypal';
+  idempotencyKey?: string;
+  returnUrl?: string;
+  cancelUrl?: string;
 }
 
 export interface VerifyFundingDto {

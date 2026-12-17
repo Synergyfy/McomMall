@@ -1,5 +1,6 @@
 import {
   Injectable,
+  Logger,
   NotFoundException,
   BadRequestException,
   Inject,
@@ -48,6 +49,8 @@ import { PageDto } from '../../common/dto/page.dto';
 
 @Injectable()
 export class CampaignCashbackService {
+  private readonly logger = new Logger(CampaignCashbackService.name);
+
   constructor(
     @InjectRepository(CampaignCashback)
     private campaignRepository: Repository<CampaignCashback>,
@@ -251,10 +254,28 @@ export class CampaignCashbackService {
     return userCampaign;
   }
 
+  private async resolveCentralUserId(user: User): Promise<string> {
+    let centralUserId = user.centralUserId?.trim();
+    if (!centralUserId) {
+      const fresh = await this.dataSource.manager.findOne(User, {
+        where: { id: user.id },
+        select: ['id', 'centralUserId'],
+      });
+      centralUserId = fresh?.centralUserId?.trim();
+    }
+    if (!centralUserId) {
+      throw new BadRequestException(
+        'A linked MCOM Central Hub account is required to make a payment. Please re-authenticate via SSO.',
+      );
+    }
+    return centralUserId;
+  }
+
   async initiateContribution(
     id: string,
     user: User,
     paymentMethod: ContributionPaymentProvider,
+    urls?: { returnUrl?: string; cancelUrl?: string },
   ): Promise<{
     clientSecret?: string;
     orderId?: string;
@@ -272,6 +293,13 @@ export class CampaignCashbackService {
     const amount = Number(userCampaign.campaign.levelValue);
     const reference = `campaign-contribution-${id}`;
     const idempotencyKey = `campaign-${id}-${user.id}-${amount.toFixed(2)}`;
+    const localContext = {
+      purpose: 'CAMPAIGN',
+      campaignId: id,
+      userId: user.id,
+      amount,
+    };
+    const centralUserId = await this.resolveCentralUserId(user);
 
     const rail: PaymentRail =
       paymentMethod === ContributionPaymentProvider.WALLET
@@ -281,16 +309,11 @@ export class CampaignCashbackService {
           : 'stripe';
 
     if (rail === 'mcom_wallet') {
-      if (!user.centralUserId) {
-        throw new BadRequestException(
-          'MCOM Wallet is not linked for this account. Please re-authenticate via SSO.',
-        );
-      }
       const initiated = await this.paymentOrchestrator.initiate({
         rail,
         amount,
         currency: 'GBP',
-        payer: { mallUserId: user.id, centralUserId: user.centralUserId },
+        payer: { mallUserId: user.id, centralUserId },
         reference,
         idempotencyKey,
         walletIdempotencyKey: this.paymentProviderService.buildWalletKey(
@@ -323,10 +346,21 @@ export class CampaignCashbackService {
       rail,
       amount,
       currency: 'GBP',
-      payer: { mallUserId: user.id, centralUserId: user.centralUserId },
+      payer: { mallUserId: user.id, centralUserId },
+      metadata: {
+        reference,
+        userId: user.id,
+        description: 'Campaign contribution',
+        returnUrl: urls?.returnUrl,
+        cancelUrl: urls?.cancelUrl,
+        localContext,
+      },
       reference,
       idempotencyKey,
       description: 'Campaign contribution',
+      intent: 'ORDER',
+      returnUrl: urls?.returnUrl,
+      cancelUrl: urls?.cancelUrl,
     });
     if (initiated.rail === 'stripe') {
       return {
@@ -374,8 +408,14 @@ export class CampaignCashbackService {
     const existingPayment = await this.orderPaymentRepository.findOne({
       where: { transactionId: contributeDto.transactionId },
     });
-    if (existingPayment)
+    if (existingPayment) {
+      const latest = await this.userCampaignRepository.findOne({
+        where: { id, user: { id: user.id } },
+        relations: ['campaign', 'wallets'],
+      });
+      if (latest?.contributionPaid) return latest;
       throw new BadRequestException('Transaction already processed');
+    }
 
     const rail: PaymentRail =
       contributeDto.paymentMethod === ContributionPaymentProvider.WALLET
@@ -384,12 +424,13 @@ export class CampaignCashbackService {
           ? 'paypal'
           : 'stripe';
 
+    const centralUserId = await this.resolveCentralUserId(user);
     const verification = await this.paymentOrchestrator.confirm({
       rail,
       reference: contributeDto.transactionId,
       amount: contributeDto.amount,
       currency,
-      payer: { mallUserId: user.id, centralUserId: user.centralUserId },
+      payer: { mallUserId: user.id, centralUserId },
       holdId:
         rail === 'mcom_wallet' ? contributeDto.transactionId : undefined,
       contextReference: `campaign-contribution-${id}`,
@@ -400,6 +441,12 @@ export class CampaignCashbackService {
               contributeDto.transactionId,
             )
           : undefined,
+      localContext: {
+        purpose: 'CAMPAIGN',
+        campaignId: id,
+        userId: user.id,
+        amount: contributeDto.amount,
+      },
     });
 
     if (!verification.ok) {
@@ -416,7 +463,8 @@ export class CampaignCashbackService {
       verification.transactionId || contributeDto.transactionId;
 
     // 3. SECURE UPDATE (Inside Transaction with Pessimistic Lock)
-    return this.dataSource.transaction(async (manager) => {
+    try {
+      return await this.dataSource.transaction(async (manager) => {
       // Fix: Lock the entity by ID directly to avoid "FOR UPDATE on outer join" error
       const lockedCampaign = await manager.findOne(UserCampaignCashback, {
         where: { id },
@@ -484,6 +532,60 @@ export class CampaignCashbackService {
 
       userCampaign.contributionPaid = true;
       return manager.save(userCampaign);
+      });
+    } catch (err) {
+      // A concurrent webhook/browser completion may already have unlocked the
+      // campaign for this payment.
+      const replay = await this.userCampaignRepository.findOne({
+        where: { id, user: { id: user.id } },
+        relations: ['campaign', 'wallets'],
+      });
+      if (replay?.contributionPaid) return replay;
+      try {
+        await this.paymentOrchestrator.refundCharge(
+          paidChargeId || verification.transactionId || contributeDto.transactionId,
+          Number(contributeDto.amount),
+          'MCOM Mall campaign contribution failed',
+        );
+      } catch (refundErr: any) {
+        this.logger?.error?.(
+          `Campaign contribution refund failed: ${refundErr?.message || refundErr}`,
+        );
+      }
+      throw err;
+    }
+  }
+
+  /** Webhook backstop: unlock a campaign after payment when the tab closed. */
+  async completeContributionFromWebhook(input: {
+    context: Record<string, any>;
+    method: string;
+    chargeId: string;
+    providerRef?: string | null;
+  }): Promise<void> {
+    const id = String(input.context?.campaignId ?? '');
+    const userId = String(input.context?.userId ?? '');
+    if (!id || !userId) return;
+    const user = await this.dataSource.manager.findOne(User, {
+      where: { id: userId },
+    });
+    if (!user) throw new NotFoundException('User not found');
+    const existing = await this.userCampaignRepository.findOne({
+      where: { id, user: { id: userId } },
+      relations: ['campaign', 'wallets'],
+    });
+    if (existing?.contributionPaid) return;
+    const method = String(input.method || '').toLowerCase();
+    const paymentMethod =
+      method === 'paypal'
+        ? ContributionPaymentProvider.PAYPAL
+        : method === 'wallet' || method === 'mcom_wallet'
+          ? ContributionPaymentProvider.WALLET
+          : ContributionPaymentProvider.STRIPE;
+    await this.contribute(id, user, {
+      amount: Number(input.context.amount),
+      paymentMethod,
+      transactionId: input.providerRef || input.chargeId,
     });
   }
 

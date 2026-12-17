@@ -133,6 +133,8 @@ export interface PurchaseVoucherDto {
 export interface InitiateReloadDto {
   amount: number;
   paymentProvider: 'stripe' | 'paypal' | 'mcom_wallet';
+  returnUrl?: string;
+  cancelUrl?: string;
 }
 
 interface ReloadDetailsDto {

@@ -245,6 +245,8 @@ export class MoneyEngineController {
       paymentAmount: number;
       paymentGateway: PaymentGateway;
       idempotencyKey?: string;
+      returnUrl?: string;
+      cancelUrl?: string;
     },
   ) {
     return this.moneyEngineService.initiatePurchase(user, dto);

@@ -1,4 +1,12 @@
-import { IsNumber, IsOptional, IsString, IsEnum, IsPositive, Max } from 'class-validator';
+import {
+  IsNumber,
+  IsOptional,
+  IsString,
+  IsEnum,
+  IsPositive,
+  Matches,
+  Max,
+} from 'class-validator';
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { PlanType } from '../enums/plan-type.enum';
 import { PaymentPurpose } from '../enums/payment-purpose.enum';
@@ -34,4 +42,14 @@ export class CreatePaypalOrderDto {
   @IsString()
   @IsOptional()
   idempotencyKey?: string;
+
+  @IsString()
+  @Matches(/^https?:\/\/[^\s]+$/i)
+  @IsOptional()
+  returnUrl?: string;
+
+  @IsString()
+  @Matches(/^https?:\/\/[^\s]+$/i)
+  @IsOptional()
+  cancelUrl?: string;
 }

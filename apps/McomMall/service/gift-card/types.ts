@@ -53,6 +53,8 @@ export interface InitiatePurchaseDto {
   senderName: string;
   personalMessage?: string;
   paymentProvider: 'stripe' | 'paypal' | 'mcom_wallet';
+  returnUrl?: string;
+  cancelUrl?: string;
 }
 
 export interface MyPurchase {
@@ -138,12 +140,15 @@ export interface GiftCardBalanceResponse {
 export interface InitiateReloadDto {
   amount: number;
   paymentProvider: 'stripe' | 'paypal' | 'mcom_wallet';
+  returnUrl?: string;
+  cancelUrl?: string;
 }
 
 export interface InitiateReloadResponse {
   provider: 'stripe' | 'paypal' | 'mcom_wallet';
   clientSecret?: string;
   orderId?: string;
+  approvalUrl?: string | null;
   transactionId?: string;
 }
 

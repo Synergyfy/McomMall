@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useRef, useState, useEffect, useCallback } from 'react';
 import { motion } from 'framer-motion';
 import { Loader } from 'lucide-react';
 import { useSearchParams, useRouter } from 'next/navigation';
@@ -41,6 +41,9 @@ export default function PricingCheckoutClient({
   const router = useRouter();
   const searchParams = useSearchParams();
   const stripeRedirect = searchParams.get('stripe_redirect');
+  const paypalState = searchParams.get('paypal');
+  const paypalToken = searchParams.get('token');
+  const paypalReturnHandled = useRef(false);
 
   const [isSuccessModalOpen, setSuccessModalOpen] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(
@@ -63,8 +66,11 @@ export default function PricingCheckoutClient({
       .catch(() => undefined);
   }, []);
 
-  const { mutate: recordPayment, isPending: isRecordingPayment } =
-    useRecordPayment();
+  const {
+    mutate: recordPayment,
+    mutateAsync: recordPaymentAsync,
+    isPending: isRecordingPayment,
+  } = useRecordPayment();
   const {
     mutateAsync: createStripeIntent,
     data: stripeIntent,
@@ -85,6 +91,7 @@ export default function PricingCheckoutClient({
 
   useEffect(() => {
     if (isTrial || stripeRedirect || totalPrice <= 0) return;
+    if (paypalState === 'return' || paypalState === 'cancelled') return;
     const payload = planVariantId
       ? {
           planVariantId,
@@ -99,10 +106,56 @@ export default function PricingCheckoutClient({
     if (paymentMethod === PaymentMethod.STRIPE) {
       createStripeIntent(payload);
     } else {
-      createPayPalOrder(payload);
+      const returnParams = new URLSearchParams({
+        paypal: 'return',
+        planName,
+        planPrice,
+      });
+      if (planVariantId) returnParams.set('planVariantId', planVariantId);
+      const origin =
+        typeof window !== 'undefined' ? window.location.origin : '';
+      const returnUrl = `${origin}/pricing?${returnParams.toString()}`;
+      const cancelParams = new URLSearchParams(returnParams);
+      cancelParams.set('paypal', 'cancelled');
+      const cancelUrl = `${origin}/pricing?${cancelParams.toString()}`;
+      createPayPalOrder({ ...payload, returnUrl, cancelUrl });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [totalPrice, paymentMethod, planVariantId, isTrial, stripeRedirect]);
+  }, [
+    totalPrice,
+    paymentMethod,
+    planVariantId,
+    isTrial,
+    stripeRedirect,
+    paypalState,
+    planName,
+    planPrice,
+  ]);
+
+  // Finish a PayPal redirect for a membership purchase.
+  useEffect(() => {
+    if (paypalState !== 'return' || !paypalToken) return;
+    if (paypalReturnHandled.current) return;
+    paypalReturnHandled.current = true;
+    if (!planVariantId) return;
+    recordPaymentAsync({
+      amount: totalPrice,
+      isTrial: false,
+      paymentGateway: PaymentGateway.PAYPAL,
+      transactionId: paypalToken,
+      currency: 'gbp',
+      purpose: PaymentPurpose.MEMBERSHIP,
+      planVariantId,
+    })
+      .then(() => setSuccessModalOpen(true))
+      .catch(() => undefined);
+  }, [
+    paypalState,
+    paypalToken,
+    planVariantId,
+    totalPrice,
+    recordPaymentAsync,
+  ]);
 
   const handlePaymentSuccess = useCallback(
     (transactionId: string, method: PaymentMethod) => {

@@ -186,12 +186,13 @@ Card orders should poll the splits route until `settlementState` is `SETTLED`.
 A `failed` split does not roll back the payment; MCOM retries it and
 `failureReason` explains why (for example a frozen payee wallet).
 
-## Guest card / PayPal buyers
+## Buyer identity (every rail)
 
-`mcomUserId` is sent whenever the mall account is SSO-linked. If it is absent,
-card and PayPal charges still proceed and MCOM records a guest buyer
-(Partner Guide B4.1a). Wallet payments always require a linked Central user
-because the wallet belongs to that account.
+There are no guest payments. `mcomUserId` is the buyer's Central Hub Solution
+(CHS) user id from SSO and is required for every MCOM Pay charge — card, PayPal
+and wallet. Confirmations assert the same CHS id; MCOM refuses unknown ids with
+400 and any payer mismatch with 403. Mall accounts without a linked Central Hub
+user cannot create a payment and are asked to sign in through SSO again.
 
 ## Split validation
 

@@ -1,4 +1,11 @@
-import { IsEnum, IsNotEmpty, IsOptional, IsNumber, IsString } from 'class-validator';
+import {
+  IsEnum,
+  IsNotEmpty,
+  IsOptional,
+  IsNumber,
+  IsString,
+  Matches,
+} from 'class-validator';
 import { Type } from 'class-transformer';
 import { PaymentMethod } from '../../order/entities/order-payment.entity';
 
@@ -54,4 +61,14 @@ export class InitiateBookingPaymentDto {
   @IsNumber()
   @Type(() => Number)
   moneyVoucherAmount?: number;
+
+  @IsOptional()
+  @IsString()
+  @Matches(/^https?:\/\/[^\s]+$/i)
+  returnUrl?: string;
+
+  @IsOptional()
+  @IsString()
+  @Matches(/^https?:\/\/[^\s]+$/i)
+  cancelUrl?: string;
 }

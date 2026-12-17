@@ -11,6 +11,10 @@ import { useVerifyFund } from '@/service/wallet/hooks/useVerifyFund';
 import { StripeCheckoutForm } from '@/components/StripeCheckoutForm';
 import { PayPalCheckoutButton } from '@/components/PayPalCheckoutButton';
 import {
+  buildPayPalReturnUrls,
+  storePendingPayPalPurchase,
+} from '@/lib/paypal-return';
+import {
   Select,
   SelectContent,
   SelectItem,
@@ -83,8 +87,18 @@ const ReloadCard: React.FC<ReloadCardProps> = ({ type, cardId }) => {
       toast.error('Minimum reload amount is 10 GBP');
       return;
     }
+    const { returnUrl, cancelUrl } = buildPayPalReturnUrls();
     initiateFund.mutate(
-      { amount, paymentProvider: provider },
+      {
+        amount,
+        paymentProvider: provider,
+        idempotencyKey:
+          typeof crypto !== 'undefined' && 'randomUUID' in crypto
+            ? crypto.randomUUID()
+            : `wallet-topup-${Date.now()}`,
+        returnUrl,
+        cancelUrl,
+      },
       {
         onSuccess: (data) => {
           if (data.clientSecret) {
@@ -93,6 +107,7 @@ const ReloadCard: React.FC<ReloadCardProps> = ({ type, cardId }) => {
           if (data.orderId) {
             setOrderId(data.orderId);
             setPaypalApprovalUrl(data.approvalUrl ?? null);
+            storePendingPayPalPurchase('wallet-topup', { amount });
           }
         },
         onError: (error) => {

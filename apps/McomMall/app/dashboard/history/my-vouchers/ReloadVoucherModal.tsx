@@ -22,6 +22,10 @@ import {
 import { StripeCheckoutForm } from '@/components/StripeCheckoutForm';
 import { PayPalCheckoutButton } from '@/components/PayPalCheckoutButton';
 import { InProgressDialog } from '@/components/InProgressDialog';
+import {
+  buildPayPalReturnUrls,
+  storePendingPayPalPurchase,
+} from '@/lib/paypal-return';
 
 interface ReloadVoucherModalProps {
   voucher: Voucher;
@@ -67,7 +71,8 @@ export const ReloadVoucherModal: React.FC<ReloadVoucherModalProps> = ({
         return;
       }
 
-      const payload = { ...data, amount: numericAmount };
+      const { returnUrl, cancelUrl } = buildPayPalReturnUrls();
+      const payload = { ...data, amount: numericAmount, returnUrl, cancelUrl };
       const initiationResponse = await initiateReload.mutateAsync(payload);
       setReloadAmount(numericAmount);
       setPaymentProvider(data.paymentProvider);
@@ -89,6 +94,10 @@ export const ReloadVoucherModal: React.FC<ReloadVoucherModalProps> = ({
       } else {
         setOrderId(initiationResponse.orderId);
         setPaypalApprovalUrl((initiationResponse as any).approvalUrl ?? null);
+        storePendingPayPalPurchase('voucher-reload', {
+          code: voucher.code,
+          amount: numericAmount,
+        });
       }
     } catch (error) {
       toast.error('Failed to initiate reload.');

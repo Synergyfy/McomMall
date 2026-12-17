@@ -11,6 +11,10 @@ import { X } from 'lucide-react';
 import { StripeCheckoutForm } from '@/components/StripeCheckoutForm';
 import { PayPalCheckoutButton } from '@/components/PayPalCheckoutButton';
 import { usePaymentFlow } from '@mcommall/payments';
+import {
+  buildPayPalReturnUrls,
+  storePendingPayPalPurchase,
+} from '@/lib/paypal-return';
 
 interface ReloadModalProps {
   purchase: MyPurchase;
@@ -38,9 +42,15 @@ const ReloadModal = ({ purchase, onClose }: ReloadModalProps) => {
 
   const flow = usePaymentFlow<ReloadInitiation, unknown>({
     initiate: async () => {
+      const { returnUrl, cancelUrl } = buildPayPalReturnUrls();
       return initiateReloadMutation.mutateAsync({
         code: purchase.code,
-        reloadData: { amount: Number(amount), paymentProvider },
+        reloadData: {
+          amount: Number(amount),
+          paymentProvider,
+          returnUrl,
+          cancelUrl,
+        },
       }) as Promise<ReloadInitiation>;
     },
     confirm: async (transactionId) => {
@@ -80,6 +90,11 @@ const ReloadModal = ({ purchase, onClose }: ReloadModalProps) => {
     } else if (paymentProvider === 'paypal') {
       if (!initiated.orderId) {
         toast.error('PayPal order could not be created.');
+      } else {
+        storePendingPayPalPurchase('gift-card-reload', {
+          code: purchase.code,
+          amount: Number(amount),
+        });
       }
     }
   };

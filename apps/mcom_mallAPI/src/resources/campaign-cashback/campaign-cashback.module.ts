@@ -2,6 +2,7 @@ import { Module, forwardRef } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { CampaignCashbackController } from './campaign-cashback.controller';
 import { CampaignCashbackService } from './campaign-cashback.service';
+import { CampaignPaymentListener } from './campaign-payment.listener';
 import { CampaignCashback } from './entities/campaign-cashback.entity';
 import { UserCampaignCashback } from './entities/user-campaign-cashback.entity';
 import { UserCampaignWallet } from './entities/user-campaign-wallet.entity';
@@ -23,7 +24,7 @@ import { OrderPayment } from '../order/entities/order-payment.entity';
     PaymentsModule,
   ],
   controllers: [CampaignCashbackController],
-  providers: [CampaignCashbackService],
+  providers: [CampaignCashbackService, CampaignPaymentListener],
   exports: [CampaignCashbackService],
 })
 export class CampaignCashbackModule {}

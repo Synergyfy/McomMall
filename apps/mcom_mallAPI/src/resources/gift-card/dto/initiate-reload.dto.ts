@@ -1,5 +1,5 @@
-import { ApiProperty } from '@nestjs/swagger';
-import { IsNotEmpty, IsNumber, IsString, Min } from 'class-validator';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { IsNotEmpty, IsNumber, IsOptional, IsString, Matches, Min } from 'class-validator';
 import { PaymentMethod } from '../../order/entities/order-payment.entity';
 
 export class InitiateReloadDto {
@@ -16,4 +16,20 @@ export class InitiateReloadDto {
   @IsString()
   @IsNotEmpty()
   paymentProvider: PaymentMethod;
+
+  @ApiPropertyOptional({
+    description: 'Where PayPal should return the payer after approval.',
+  })
+  @IsString()
+  @Matches(/^https?:\/\/[^\s]+$/i)
+  @IsOptional()
+  returnUrl?: string;
+
+  @ApiPropertyOptional({
+    description: 'Where PayPal should return the payer after cancelling.',
+  })
+  @IsString()
+  @Matches(/^https?:\/\/[^\s]+$/i)
+  @IsOptional()
+  cancelUrl?: string;
 }

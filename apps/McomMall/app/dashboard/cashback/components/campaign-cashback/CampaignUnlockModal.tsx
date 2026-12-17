@@ -15,6 +15,10 @@ import { CampaignCashback } from '@/service/campaign-cashback/types';
 import { Loader2, CheckCircle, AlertCircle } from 'lucide-react';
 import { StripeCheckoutForm } from '@/components/StripeCheckoutForm';
 import { PayPalCheckoutButton } from '@/components/PayPalCheckoutButton';
+import {
+    buildPayPalReturnUrls,
+    storePendingPayPalPurchase,
+} from '@/lib/paypal-return';
 
 interface Props {
     isOpen: boolean;
@@ -82,9 +86,12 @@ export const CampaignUnlockModal: React.FC<Props> = ({ isOpen, onClose, campaign
         setFlowState('paymentPending');
         setErrorMessage('');
         try {
+            const { returnUrl, cancelUrl } = buildPayPalReturnUrls();
             const initiated = await initiateMutation.mutateAsync({
                 campaignId: campaign.id,
                 paymentMethod,
+                returnUrl,
+                cancelUrl,
             });
             if (paymentMethod === 'stripe' && initiated.clientSecret) {
                 setClientSecret(initiated.clientSecret);
@@ -93,6 +100,10 @@ export const CampaignUnlockModal: React.FC<Props> = ({ isOpen, onClose, campaign
                 setOrderId(initiated.orderId);
                 setPaypalApprovalUrl((initiated as any).approvalUrl ?? null);
                 setFlowState('idle');
+                storePendingPayPalPurchase('campaign', {
+                    campaignId: campaign.id,
+                    amount: campaign.levelValue,
+                });
             } else {
                 throw new Error('The payment provider did not return a payment reference.');
             }

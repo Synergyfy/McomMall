@@ -622,6 +622,12 @@ export default function CheckoutClient() {
       checkout(checkoutData, {
         onSuccess: () => setSuccessModalOpen(true),
         onError: (error: any) => {
+          // A failed attempt (e.g. insufficient wallet balance) consumes its
+          // idempotency key; use a fresh key for the next user-initiated try.
+          checkoutIdempotencyKey.current =
+            typeof crypto !== 'undefined' && 'randomUUID' in crypto
+              ? crypto.randomUUID()
+              : `checkout-${Date.now()}-${Math.random().toString(36).slice(2)}`;
           const response = error?.response;
           const data = response?.data;
           if (

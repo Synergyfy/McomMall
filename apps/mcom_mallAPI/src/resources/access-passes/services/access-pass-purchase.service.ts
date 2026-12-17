@@ -371,6 +371,12 @@ export class AccessPassPurchaseService {
       holdId: dto.holdId || (providerPayload?.holdId as string) || undefined,
       contextReference: `access-pass-${checkout.id}`,
       intent: 'PURCHASE',
+      localContext: {
+        purpose: 'ACCESS_PASS',
+        userId: user.id,
+        checkoutId: checkout.id,
+        planId: plan.id,
+      },
       idempotencyKey:
         checkout.provider === AccessPassProvider.MCOM_WALLET
           ? this.walletService.buildKey('access-pass-capture', reference)
@@ -468,6 +474,12 @@ export class AccessPassPurchaseService {
           : undefined),
       contextReference: `access-pass-${checkout.id}`,
       intent: 'PURCHASE',
+      localContext: {
+        purpose: 'ACCESS_PASS',
+        userId: user.id,
+        checkoutId: checkout.id,
+        planId: plan.id,
+      },
       idempotencyKey:
         checkout.provider === AccessPassProvider.MCOM_WALLET
           ? this.walletService.buildKey('access-pass-capture', reference)

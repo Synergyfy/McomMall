@@ -21,7 +21,10 @@ export type PaymentRail = 'stripe' | 'paypal' | 'mcom_wallet';
 export interface PaymentPayer {
   /** Mall user id (JWT subject). */
   mallUserId: string;
-  /** Linked MCOM Central user id, required for wallet rails. */
+  /**
+   * Linked Central Hub Solution (CHS) user id from SSO. Required for every
+   * payment rail — MCOM rejects charges without a CHS payer.
+   */
   centralUserId?: string | null;
 }
 
@@ -51,6 +54,9 @@ export interface InitiatePaymentInput {
   walletMode?: 'hold' | 'charge';
   splits?: McomPaySplit[];
   intent?: McomPayIntent;
+  /** PayPal return/cancel URLs (forwarded on the charge). */
+  returnUrl?: string;
+  cancelUrl?: string;
   /** Retained for wallet hold TTLs. */
   ttlHours?: number;
 }
@@ -100,6 +106,8 @@ export interface ConfirmPaymentInput {
   /** Key used when a wallet hold is converted into a settled charge. */
   idempotencyKey?: string;
   metadata?: Record<string, any>;
+  /** Local business context saved on a wallet charge created at confirmation. */
+  localContext?: Record<string, any>;
 }
 
 export interface ConfirmPaymentResult {
@@ -244,6 +252,7 @@ export class PaymentOrchestratorService {
       reference?: string;
       intent?: McomPayIntent;
       splits?: McomPaySplit[];
+      localContext?: Record<string, any>;
     } = {
       mallUserId: input.payer.mallUserId,
       mcomUserId: input.payer.centralUserId ?? undefined,
@@ -251,6 +260,7 @@ export class PaymentOrchestratorService {
       reference: input.contextReference,
       intent: input.intent,
       splits: input.splits,
+      localContext: input.localContext,
     };
 
     if (input.rail === 'stripe') {
@@ -298,12 +308,12 @@ export class PaymentOrchestratorService {
     if (input.rail === 'paypal') {
       return this.provider.refundPaypalOrder(input.reference, input.amount);
     }
-
-    // Wallet refunds are domain decisions (release a hold or credit the wallet).
-    // There is no MCOM Pay "refund a wallet charge" endpoint; callers use the
-    // wallet service directly.
-    throw new ServiceUnavailableException(
-      'Wallet payments are settled, not refunded through the payment rail.',
+    // MCOM Pay refunds wallet charges too: it reverses the ledger/splits and
+    // credits the payer's MCOM Wallet. Prefer the charge id as reference.
+    return this.provider.refundCharge(
+      input.reference,
+      input.amount,
+      input.reason,
     );
   }
 
@@ -317,7 +327,7 @@ export class PaymentOrchestratorService {
     amount?: number,
     reason?: string,
   ): Promise<any> {
-    return this.provider.refundStripePayment(reference, amount, reason);
+    return this.provider.refundCharge(reference, amount, reason);
   }
 
   /** Expose the existing price/amount helper so callers don't re-implement it. */
@@ -374,6 +384,8 @@ export class PaymentOrchestratorService {
       description: input.description ?? input.metadata?.description,
       intent: input.intent ?? input.metadata?.intent,
       splits: input.splits ?? input.metadata?.splits,
+      ...(input.returnUrl ? { returnUrl: input.returnUrl } : {}),
+      ...(input.cancelUrl ? { cancelUrl: input.cancelUrl } : {}),
       // Make the central identity explicit for the provider.
       mcomUserId:
         input.metadata?.mcomUserId ??

@@ -50,6 +50,8 @@ const initiatePayment = async (payload: {
   bookingId: string;
   paymentProvider: 'stripe' | 'paypal' | 'mcom_wallet';
   rewardIssuanceId?: string;
+  returnUrl?: string;
+  cancelUrl?: string;
 }) => {
   const { data } = await api.post('/bookings/initiate-payment', payload);
   return data;

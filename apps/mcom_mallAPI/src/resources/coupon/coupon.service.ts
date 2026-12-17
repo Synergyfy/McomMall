@@ -1333,10 +1333,7 @@ export class CouponService {
       },
     };
 
-    const centralUserId =
-      method === PaymentMethod.MCOM_WALLET
-        ? await this.getCentralUserId(userId)
-        : undefined;
+    const centralUserId = await this.getCentralUserId(userId);
     const initiated = await this.paymentOrchestrator.initiate({
       rail: method,
       amount,
@@ -1395,15 +1392,15 @@ export class CouponService {
     walletOptions?: {
       intent?: 'PURCHASE';
       splits?: import('../payments/services/mcom-pay.service').McomPaySplit[];
+      localContext?: Record<string, any>;
     },
   ): Promise<ConfirmPaymentResult> {
     if (!transactionId) {
       throw new BadRequestException('A payment reference is required.');
     }
-    const centralUserId =
-      method === PaymentMethod.MCOM_WALLET && userId
-        ? await this.getCentralUserId(userId)
-        : undefined;
+    const centralUserId = userId
+      ? await this.getCentralUserId(userId)
+      : undefined;
     const result = await this.paymentOrchestrator.confirm({
       rail: method,
       reference: transactionId,
@@ -1415,6 +1412,7 @@ export class CouponService {
       contextReference: reference,
       intent: walletOptions?.intent,
       splits: walletOptions?.splits,
+      localContext: walletOptions?.localContext,
       idempotencyKey: this.paymentProviderService.buildWalletKey(
         'coupon-capture',
         transactionId,
@@ -1462,7 +1460,15 @@ export class CouponService {
       amount,
       userId,
       `coupon-purchase-${product.id}-${userId}`,
-      { intent: 'PURCHASE', splits: expectedSplits },
+      {
+        intent: 'PURCHASE',
+        splits: expectedSplits,
+        localContext: {
+          purpose: 'COUPON',
+          userId,
+          purchaseDetails: { couponProductId: product.id, amount },
+        },
+      },
     );
     const paymentReference = verification.transactionId || dto.transactionId;
     const paidChargeId = verification.chargeId;
@@ -1491,6 +1497,31 @@ export class CouponService {
       const paymentRepo = manager.getRepository(OrderPayment);
       const orderRepo = manager.getRepository(Order);
       const couponRepo = manager.getRepository(Coupon);
+
+      // Serialise browser confirmation and the MCOM Pay webhook for the same
+      // user so one payment can only ever issue one coupon.
+      await manager.findOne(User, {
+        where: { id: userId },
+        lock: { mode: 'pessimistic_write' },
+      });
+      const reusedPayment = await paymentRepo.findOne({
+        where: [
+          { transactionId: paymentReference },
+          ...(paidChargeId ? [{ mcomChargeId: paidChargeId }] : []),
+        ],
+        relations: ['order'],
+      });
+      if (reusedPayment) {
+        const existingCoupon = (reusedPayment as any).order?.id
+          ? await couponRepo.findOne({
+              where: { order: { id: (reusedPayment as any).order.id } },
+            })
+          : null;
+        if (existingCoupon) return this.toCustomerCoupon(existingCoupon);
+        throw new BadRequestException(
+          'This payment has already been used for another purchase.',
+        );
+      }
 
       const payment = await paymentRepo.save(
         paymentRepo.create({
@@ -1566,11 +1597,34 @@ export class CouponService {
       return this.toCustomerCoupon(saved);
       });
     } catch (dbErr) {
+      // Concurrent webhook/browser completion may have already issued the
+      // coupon for this payment — return it instead of refunding.
+      try {
+        const existingPayment = await this.orderPaymentRepository.findOne({
+          where: [
+            { transactionId: paymentReference },
+            ...(paidChargeId ? [{ mcomChargeId: paidChargeId }] : []),
+          ],
+          relations: ['order'],
+        });
+        if (existingPayment) {
+          const existingCoupon = await this.couponRepository.findOne({
+            where: { order: { id: (existingPayment as any).order?.id } },
+          });
+          if (existingCoupon) return this.toCustomerCoupon(existingCoupon);
+        }
+      } catch {
+        // Fall through to the compensating refund.
+      }
+
       this.logger.error(
         `Database transaction failed for coupon purchase after payment was captured. Initiating compensating refund.`,
         dbErr,
       );
-      await this.refundCouponPaymentOnFailure(method, dto.transactionId, amount);
+      await this.refundCouponPaymentOnFailure(
+        paidChargeId || verification.transactionId || dto.transactionId,
+        amount,
+      );
       throw new InternalServerErrorException(
         'An error occurred while creating your coupon. If your account was charged, a refund has been initiated.',
       );
@@ -1579,7 +1633,12 @@ export class CouponService {
 
   async initiateCouponReload(
     code: string,
-    dto: { amount: number; paymentMethod: string },
+    dto: {
+      amount: number;
+      paymentMethod: string;
+      returnUrl?: string;
+      cancelUrl?: string;
+    },
     userId: string,
   ) {
     this.assertLegacyCouponProductsDisabled();
@@ -1612,6 +1671,8 @@ export class CouponService {
         centralUserId: product.user.centralUserId,
         externalId: `user:${product.user.id}`,
       }),
+      returnUrl: dto.returnUrl,
+      cancelUrl: dto.cancelUrl,
       localContext: {
         purpose: 'COUPON_RELOAD',
         userId,
@@ -1621,10 +1682,7 @@ export class CouponService {
       },
     };
 
-    const centralUserId =
-      method === PaymentMethod.MCOM_WALLET
-        ? await this.getCentralUserId(userId)
-        : undefined;
+    const centralUserId = await this.getCentralUserId(userId);
     const initiated = await this.paymentOrchestrator.initiate({
       rail: method,
       amount,
@@ -1715,7 +1773,16 @@ export class CouponService {
       amount,
       userId,
       `coupon-reload-${coupon.id}-${userId}`,
-      { intent: 'PURCHASE', splits: expectedSplits },
+      {
+        intent: 'PURCHASE',
+        splits: expectedSplits,
+        localContext: {
+          purpose: 'COUPON_RELOAD',
+          userId,
+          code,
+          amount,
+        },
+      },
     );
     const paymentReference = verification.transactionId || dto.transactionId;
     const paidChargeId = verification.chargeId;
@@ -1736,6 +1803,20 @@ export class CouponService {
       const paymentRepo = manager.getRepository(OrderPayment);
       const orderRepo = manager.getRepository(Order);
       const couponRepo = manager.getRepository(Coupon);
+
+      // Serialise browser confirmation and the MCOM Pay webhook for the same
+      // user so one reload payment is only ever applied once.
+      await manager.findOne(User, {
+        where: { id: userId },
+        lock: { mode: 'pessimistic_write' },
+      });
+      const reusedPayment = await paymentRepo.findOne({
+        where: [
+          { transactionId: paymentReference },
+          ...(paidChargeId ? [{ mcomChargeId: paidChargeId }] : []),
+        ],
+      });
+      if (reusedPayment) return this.toCustomerCoupon(coupon);
 
       const payment = await paymentRepo.save(
         paymentRepo.create({
@@ -1787,11 +1868,27 @@ export class CouponService {
       return this.toCustomerCoupon(saved);
       });
     } catch (dbErr) {
+      // Concurrent completion already applied this reload payment.
+      try {
+        const existingPayment = await this.orderPaymentRepository.findOne({
+          where: [
+            { transactionId: paymentReference },
+            ...(paidChargeId ? [{ mcomChargeId: paidChargeId }] : []),
+          ],
+        });
+        if (existingPayment) return this.toCustomerCoupon(coupon);
+      } catch {
+        // Fall through to the compensating refund.
+      }
+
       this.logger.error(
         `Database transaction failed for coupon reload after payment was captured. Initiating compensating refund.`,
         dbErr,
       );
-      await this.refundCouponPaymentOnFailure(method, dto.transactionId, amount);
+      await this.refundCouponPaymentOnFailure(
+        paidChargeId || verification.transactionId || dto.transactionId,
+        amount,
+      );
       throw new InternalServerErrorException(
         'An error occurred while reloading your coupon. If your account was charged, a refund has been initiated.',
       );
@@ -1799,27 +1896,18 @@ export class CouponService {
   }
 
   private async refundCouponPaymentOnFailure(
-    method: PaymentMethod,
-    transactionId: string,
+    reference: string,
     amount: number,
   ): Promise<void> {
     try {
-      if (method === PaymentMethod.MCOM_WALLET) {
-        await this.paymentProviderService.releaseWalletHold(
-          transactionId,
-          'Coupon purchase failed',
-        );
-      } else {
-        await this.paymentOrchestrator.refund({
-          rail: method,
-          reference: transactionId,
-          amount,
-          reason: 'MCOM Mall coupon purchase failed',
-        });
-      }
+      await this.paymentOrchestrator.refundCharge(
+        reference,
+        amount,
+        'MCOM Mall coupon purchase failed',
+      );
     } catch (refundErr) {
       this.logger.error(
-        `Compensating refund also failed for coupon transaction ${transactionId}: ${refundErr.message}`,
+        `Compensating refund also failed for coupon transaction ${reference}: ${refundErr.message}`,
       );
     }
   }

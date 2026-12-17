@@ -21,6 +21,7 @@ import { McomWalletService } from './services/mcom-wallet.service';
 import { McomPayService } from './services/mcom-pay.service';
 import { WalletTopUpProxyService } from './services/wallet-topup-proxy.service';
 import { WalletTopUpPaymentListener } from './listeners/wallet-topup-payment.listener';
+import { PaygPaymentListener } from './listeners/payg-payment.listener';
 import { CentralIntegrationService } from './services/central-integration.service';
 import { MembershipModule } from '../membership/membership.module';
 import { PlansModule } from '../plans/plans.module';
@@ -57,6 +58,7 @@ import { PlansModule } from '../plans/plans.module';
     CentralIntegrationService,
     WalletTopUpProxyService,
     WalletTopUpPaymentListener,
+    PaygPaymentListener,
   ],
   exports: [
     PaymentsService,

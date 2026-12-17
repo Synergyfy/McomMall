@@ -222,6 +222,20 @@ export class InitiateContributionDto {
   @ApiProperty({ enum: PaymentGateway, example: PaymentGateway.STRIPE })
   @IsEnum(PaymentGateway)
   paymentGateway: PaymentGateway;
+
+  @ApiPropertyOptional({
+    description: 'Where PayPal should return the payer after approval.',
+  })
+  @IsString()
+  @IsOptional()
+  returnUrl?: string;
+
+  @ApiPropertyOptional({
+    description: 'Where PayPal should return the payer after cancelling.',
+  })
+  @IsString()
+  @IsOptional()
+  cancelUrl?: string;
 }
 
 export class CashbackInjectionDto {

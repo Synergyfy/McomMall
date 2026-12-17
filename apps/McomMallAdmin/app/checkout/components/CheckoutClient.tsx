@@ -27,6 +27,10 @@ import { PaymentMethod } from '@/service/bookings/types';
 import { SuccessDialog } from '@/components/ui/SuccessDialog';
 import { useRouter } from 'next/navigation';
 import api from '@/service/api';
+import {
+  buildPayPalReturnUrls,
+  storePendingPayPalPurchase,
+} from '@/lib/paypal-return';
 
 export default function CheckoutClient() {
   const searchParams = useSearchParams();
@@ -112,16 +116,28 @@ export default function CheckoutClient() {
         },
       );
     } else if (paymentMethod === PaymentMethod.PAYPAL) {
+      const { returnUrl, cancelUrl } = buildPayPalReturnUrls();
       createPayPalOrder.mutate(
         {
           amount: totalPrice,
           purpose: PaymentPurpose.PAYG_TOPUP,
           idempotencyKey,
+          returnUrl,
+          cancelUrl,
         },
         {
           onSuccess: (data: any) => {
             setCheckoutOrderID(data?.orderId ?? data?.id);
             setPaypalApprovalUrl(data?.approvalUrl ?? null);
+            storePendingPayPalPurchase('checkout', {
+              amount: totalPrice,
+              idempotencyKey,
+              couponCode: couponCode || undefined,
+              offerId: selectedOffer || undefined,
+              fromCart,
+              productId: productId || undefined,
+              quantity,
+            });
           },
         },
       );
