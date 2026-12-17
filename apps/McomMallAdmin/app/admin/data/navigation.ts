@@ -22,6 +22,7 @@ import {
     Megaphone,
     MousePointerClick,
     Globe,
+    SlidersHorizontal,
 } from 'lucide-react';
 
 export type NavGroupId =
@@ -54,6 +55,7 @@ export interface NavGroup {
 export const navItems: NavItem[] = [
     { title: 'Dashboard', href: '/admin', icon: LayoutDashboard, description: 'Overview and key metrics', group: 'overview' },
     { title: 'Analytics', href: '/admin/analytics', icon: BarChart3, description: 'Deep dive into platform data', group: 'overview' },
+    { title: 'Dashboard Access', href: '/admin/dashboard-access', icon: SlidersHorizontal, description: 'Turn dashboard pages and sections on or off for customers and businesses', group: 'overview' },
 
     { title: 'Catalog Approvals', href: '/admin/moderation', icon: ShieldCheck, description: 'Approve gift cards, vouchers and coupons before they go live', group: 'commerce' },
     { title: 'Products', href: '/admin/products', icon: Package, description: 'Manage marketplace products', group: 'commerce' },

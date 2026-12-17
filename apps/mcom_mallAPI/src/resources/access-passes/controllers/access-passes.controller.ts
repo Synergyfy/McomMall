@@ -15,6 +15,7 @@ import { InitiateAccessPassPurchaseDto } from '../dto/initiate-access-pass-purch
 import { ConfirmAccessPassPurchaseDto } from '../dto/confirm-access-pass-purchase.dto';
 import { CentralAccessPassSyncService } from '../central/central-access-pass-sync.service';
 
+import { DashboardPage } from '../../dashboard-access/decorators/dashboard-page.decorator';
 @ApiTags('Access Passes')
 @Controller('access-passes')
 export class AccessPassesController {
@@ -53,6 +54,7 @@ export class AccessPassesController {
     return CAPABILITY_SCHEMA;
   }
 
+  @DashboardPage('account.access-passes')
   @Get('me')
   @ApiOperation({
     summary: 'Current access-pass entitlement for the signed-in user',
@@ -82,6 +84,7 @@ export class AccessPassesController {
     return this.entitlementService.getMe(userId);
   }
 
+  @DashboardPage('account.access-passes')
   @Get('codes/mine')
   @ApiOperation({
     summary: 'Unredeemed access-pass codes assigned to the signed-in user',
@@ -129,6 +132,7 @@ export class AccessPassesController {
     return this.purchaseService.confirm(dto, user?.id ?? user?.userId);
   }
 
+  @DashboardPage('account.access-passes')
   @Post('redeem')
   @ApiOperation({
     summary: 'Redeem an access-pass code',

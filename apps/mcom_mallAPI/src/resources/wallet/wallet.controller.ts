@@ -16,7 +16,9 @@ import { VerifyFundingDto } from './dto/verify-funding.dto';
 import { RequestWithdrawalDto } from './dto/request-withdrawal.dto';
 import { Withdrawal } from './entities/withdrawal.entity';
 
+import { DashboardPage } from '../dashboard-access/decorators/dashboard-page.decorator';
 @ApiTags('Wallet')
+@DashboardPage('account.wallet')
 @Controller('wallet')
 @UseGuards(JwtAuthGuard)
 @ApiBearerAuth()

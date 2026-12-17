@@ -9,6 +9,7 @@
     "lint": "next lint"
   },
   "dependencies": {
+    "@mcommall/dashboard-access": "workspace:*",
     "@mcommall/payments": "workspace:*",
     "@hookform/resolvers": "^5.2.2",
     "@paypal/react-paypal-js": "^8.8.3",

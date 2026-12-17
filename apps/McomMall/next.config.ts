@@ -7,6 +7,17 @@ const withSerwist = withSerwistInit({
   disable: process.env.NODE_ENV === 'development',
 });
 
+const previewFrameAncestors = [
+  "'self'",
+  'http://localhost:3002',
+  'http://127.0.0.1:3002',
+  'https://mall-admin.centralhubsolution.com',
+  ...(process.env.PREVIEW_ADDITIONAL_FRAME_ANCESTORS || '')
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean),
+].join(' ');
+
 const nextConfig: NextConfig = {
   /* config options here */
   // Next 16 uses Turbopack by default. Serwist injects a webpack config, so we
@@ -71,6 +82,20 @@ const nextConfig: NextConfig = {
         pathname: '/**',
       },
     ],
+  },
+  async headers() {
+    return [
+      {
+        source: '/dashboard-preview',
+        headers: [
+          { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
+          {
+            key: 'Content-Security-Policy',
+            value: `frame-ancestors ${previewFrameAncestors}`,
+          },
+        ],
+      },
+    ];
   },
   async redirects() {
     return [

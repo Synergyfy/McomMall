@@ -43,10 +43,16 @@ export class GlobalExceptionFilter implements ExceptionFilter {
       );
     }
 
+    const details =
+      exception instanceof HttpException
+        ? (exception.getResponse() as any).details
+        : undefined;
+
     response.status(status).json({
       success: false,
       message,
       code,
+      ...(details !== undefined ? { details } : {}),
       timestamp: new Date().toISOString(),
     });
   }

@@ -21,6 +21,7 @@ import { PriceModifierDto } from './dto/price-modifier.dto';
 import { InitiateBookingPaymentDto } from './dto/initiate-booking-payment.dto';
 import { VerifyBookingPaymentDto } from './dto/verify-booking-payment.dto';
 
+import { DashboardPage } from '../dashboard-access/decorators/dashboard-page.decorator';
 @Controller('bookings')
 export class BookingController {
   constructor(private readonly bookingService: BookingService) {}
@@ -45,12 +46,14 @@ export class BookingController {
   }
 
   @UseGuards(JwtAuthGuard)
+  @DashboardPage('service.bookings')
   @Get('business')
   findAllForBusiness(@Request() req, @Query('days') days: number) {
     return this.bookingService.findAllForBusiness(req.user.id, days);
   }
 
   @UseGuards(JwtAuthGuard)
+  @DashboardPage('main.my-bookings')
   @Get('customer')
   findAllForCustomer(@Request() req, @Query('days') days: number) {
     return this.bookingService.findAllForCustomer(req.user.id, days);
@@ -63,12 +66,14 @@ export class BookingController {
   }
 
   @UseGuards(JwtAuthGuard)
+  @DashboardPage('service.bookings')
   @Put(':id/approve')
   approve(@Param('id') id: string, @Request() req) {
     return this.bookingService.approve(id, req.user.id);
   }
 
   @UseGuards(JwtAuthGuard)
+  @DashboardPage('service.bookings')
   @Put(':id/decline')
   decline(@Param('id') id: string, @Request() req) {
     return this.bookingService.decline(id, req.user.id);
@@ -81,12 +86,14 @@ export class BookingController {
   }
 
   @UseGuards(JwtAuthGuard)
+  @DashboardPage('service.bookings')
   @Post('block-slot')
   blockSlot(@Body() blockSlotDto: BlockSlotDto, @Request() req) {
     return this.bookingService.blockSlot(blockSlotDto, req.user.id);
   }
 
   @UseGuards(JwtAuthGuard)
+  @DashboardPage('service.bookings')
   @Post('price-modifier')
   setPriceModifier(@Body() priceModifierDto: PriceModifierDto, @Request() req) {
     return this.bookingService.setPriceModifier(priceModifierDto, req.user.id);
@@ -117,6 +124,7 @@ export class BookingController {
   }
 
   @UseGuards(JwtAuthGuard)
+  @DashboardPage('service.bookings')
   @Put(':id/complete')
   complete(@Param('id') id: string, @Request() req) {
     return this.bookingService.completeBooking(id, req.user.id);

@@ -39,6 +39,7 @@ import { Service } from './entities/service.entity';
 import { SearchServiceDto } from './dto/search-service.dto';
 import { PaginationDto } from '../../common/dto/pagination.dto';
 
+import { DashboardPage } from '../dashboard-access/decorators/dashboard-page.decorator';
 @ApiTags('Services')
 @ApiBearerAuth()
 @Controller('services')
@@ -72,6 +73,7 @@ export class ServicesController {
     return this.servicesService.findAllPublic(searchDto);
   }
 
+  @DashboardPage('service.add')
   @UseGuards(JwtAuthGuard)
   @Post()
   @ApiOperation({ summary: 'Create a new service' })
@@ -156,6 +158,7 @@ export class ServicesController {
     );
   }
 
+  @DashboardPage('service.manage')
   @UseGuards(JwtAuthGuard)
   @Patch(':id')
   @ApiOperation({ summary: 'Update an existing service' })
@@ -173,6 +176,7 @@ export class ServicesController {
     return this.servicesService.update(id, updateServiceDto, req.user.id);
   }
 
+  @DashboardPage('service.manage')
   @UseGuards(JwtAuthGuard)
   @Delete(':id')
   @ApiOperation({ summary: 'Delete a service' })
@@ -185,6 +189,7 @@ export class ServicesController {
     return this.servicesService.remove(id, req.user.id);
   }
 
+  @DashboardPage('service.manage')
   @UseGuards(JwtAuthGuard)
   @Post(':id/bundled-services')
   @ApiOperation({ summary: 'Add a bundled service to an existing service' })
@@ -201,6 +206,7 @@ export class ServicesController {
     return this.servicesService.addBundledService(serviceId, dto, req.user.id);
   }
 
+  @DashboardPage('service.manage')
   @UseGuards(JwtAuthGuard)
   @Delete(':serviceId/bundled-services/:id')
   @ApiOperation({ summary: 'Remove a bundled service' })
@@ -222,6 +228,7 @@ export class ServicesController {
     );
   }
 
+  @DashboardPage('service.manage')
   @UseGuards(JwtAuthGuard)
   @Post(':id/addons')
   @ApiOperation({ summary: 'Add a configurable addon to an existing service' })
@@ -242,6 +249,7 @@ export class ServicesController {
     );
   }
 
+  @DashboardPage('service.manage')
   @UseGuards(JwtAuthGuard)
   @Delete(':serviceId/addons/:id')
   @ApiOperation({ summary: 'Remove a configurable addon' })
@@ -263,6 +271,7 @@ export class ServicesController {
     );
   }
 
+  @DashboardPage('service.manage')
   @UseGuards(JwtAuthGuard)
   @Post('spare-capacity')
   @ApiOperation({ summary: 'Publish spare capacity slots for a service' })

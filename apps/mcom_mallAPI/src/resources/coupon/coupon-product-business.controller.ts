@@ -25,8 +25,10 @@ import { Roles } from '../../common/decorators/roles.decorator';
 import { UserRole } from '../../common/role.enum';
 import { AuthenticatedRequest } from '../../common/types';
 
+import { DashboardPage } from '../dashboard-access/decorators/dashboard-page.decorator';
 @ApiTags('CouponProductBusiness')
 @ApiBearerAuth()
+@DashboardPage('marketing.coupons')
 @Controller('business/coupon-products')
 @UseGuards(JwtAuthGuard, RolesGuard)
 @Roles(UserRole.OWNER)

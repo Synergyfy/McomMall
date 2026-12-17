@@ -28,6 +28,7 @@ import { useGetMyServices } from '@/service/services/hook';
 import { useGetReviewsForBusinessOwner } from '@/service/reviews/hook';
 import { Review } from '@/service/reviews/types';
 import { CENTRAL_BUSINESS_ONBOARDING_URL } from '@/lib/mcom-solutions';
+import { useDashboardAccess } from '@/components/dashboard-access/DashboardAccessProvider';
 
 const formatDate = (value?: string | null) => {
   if (!value) return 'Not available';
@@ -119,6 +120,7 @@ const getReviewAuthor = (review: Review) => {
 };
 
 const BusinessOverview = ({ listing }: { listing: UserListing }) => {
+  const { canAccessPage } = useDashboardAccess();
   const { data: products = [] } = useGetMyProducts();
   const { data: services = [] } = useGetMyServices();
   const { data: reviewsData, isLoading: isLoadingReviews } =
@@ -151,20 +153,24 @@ const BusinessOverview = ({ listing }: { listing: UserListing }) => {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Link
-            href="/dashboard/store/products/add-product"
-            className="inline-flex items-center justify-center gap-2 rounded-xl bg-orange-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-orange-700"
-          >
-            <Plus className="h-4 w-4" />
-            Add Product
-          </Link>
-          <Link
-            href="/dashboard/services/add-service"
-            className="inline-flex items-center justify-center gap-2 rounded-xl border border-orange-200 bg-orange-50 px-4 py-2.5 text-sm font-semibold text-orange-700 shadow-sm transition-colors hover:bg-orange-100"
-          >
-            <Plus className="h-4 w-4" />
-            Add Service
-          </Link>
+          {canAccessPage('product.add') ? (
+            <Link
+              href="/dashboard/store/products/add-product"
+              className="inline-flex items-center justify-center gap-2 rounded-xl bg-orange-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-orange-700"
+            >
+              <Plus className="h-4 w-4" />
+              Add Product
+            </Link>
+          ) : null}
+          {canAccessPage('service.add') ? (
+            <Link
+              href="/dashboard/services/add-service"
+              className="inline-flex items-center justify-center gap-2 rounded-xl border border-orange-200 bg-orange-50 px-4 py-2.5 text-sm font-semibold text-orange-700 shadow-sm transition-colors hover:bg-orange-100"
+            >
+              <Plus className="h-4 w-4" />
+              Add Service
+            </Link>
+          ) : null}
           <Link
             href={`/listings/${listing.id}?source=in-house`}
             className="inline-flex items-center justify-center gap-2 rounded-xl border border-gray-200 bg-white px-4 py-2.5 text-sm font-semibold text-gray-700 shadow-sm transition-colors hover:bg-gray-50"

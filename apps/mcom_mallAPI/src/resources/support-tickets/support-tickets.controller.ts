@@ -14,9 +14,11 @@ import { CreateSupportMessageDto } from './dto/create-support-message.dto';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 
+import { DashboardPage } from '../dashboard-access/decorators/dashboard-page.decorator';
 @ApiTags('support-tickets')
 @ApiBearerAuth()
 @UseGuards(JwtAuthGuard)
+@DashboardPage('main.support-tickets')
 @Controller('support-tickets')
 export class SupportTicketsController {
   constructor(private readonly supportTicketsService: SupportTicketsService) {}

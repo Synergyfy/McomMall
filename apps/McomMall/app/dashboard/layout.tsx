@@ -34,6 +34,8 @@ import GeographicDashboard from '@/components/dashboard/GeographicDashboard';
 import { CustomerPointsProvider } from '@/context/CustomerPointsContext';
 import { CapabilityProvider } from '@/components/capability/CapabilityProvider';
 import CustomerBottomNav from './component/customer/CustomerBottomNav';
+import { DashboardAccessProvider } from '@/components/dashboard-access/DashboardAccessProvider';
+import { DashboardAccessGate } from '@/components/dashboard-access/DashboardAccessGate';
 
 function ProximityHeaderBadge() {
   const geoContext = useGeoContext();
@@ -126,6 +128,7 @@ export default function DashboardLayout({
     <GeoProvider>
       <CapabilityProvider>
         <CustomerPointsProvider>
+        <DashboardAccessProvider>
         <AuthRedirect />
         <section className="dashboard-theme fixed inset-0 flex w-full h-full overflow-hidden bg-[#F6F6F6]">
         {/* --- DESKTOP SIDEBAR (Left) --- */}
@@ -249,7 +252,7 @@ export default function DashboardLayout({
           <div className={`overflow-y-auto flex-1 min-w-0 min-h-0 w-full max-w-full overflow-x-hidden ${userRole === 'customer' ? 'p-4 pb-20 md:p-6 md:pb-6' : 'sm:p-5 p-2 pb-20 sm:pb-5'}`}>
             <ProtectedRoute>
               <GeographicDashboard>
-                {children}
+                <DashboardAccessGate>{children}</DashboardAccessGate>
               </GeographicDashboard>
             </ProtectedRoute>
           </div>
@@ -264,6 +267,7 @@ export default function DashboardLayout({
           )}
         </main>
       </section>
+        </DashboardAccessProvider>
       </CustomerPointsProvider>
       </CapabilityProvider>
     </GeoProvider>

@@ -97,10 +97,14 @@ import { PromotionOfferModule } from './resources/promotion-offer/promotion-offe
 import { PromotionalCampaignModule } from './resources/promotional-campaign/promotional-campaign.module';
 import { TakeadsModule } from './resources/takeads/takeads.module';
 import { TakedealsModule } from './resources/takedeals/takedeals.module';
+import { DashboardAccessModule } from './resources/dashboard-access/dashboard-access.module';
+import { DashboardAccessGuard } from './resources/dashboard-access/guards/dashboard-access.guard';
+import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 
 @Module({
   imports: [
     ScheduleModule.forRoot(),
+    DashboardAccessModule,
     FlashSalesModule,
     QuizModule,
     CustomerModule,
@@ -214,9 +218,19 @@ import { TakedealsModule } from './resources/takedeals/takedeals.module';
       provide: APP_INTERCEPTOR,
       useClass: LoggingInterceptor,
     },
+    // Order matters: authenticate first, then enforce entitlement and dynamic
+    // dashboard navigation access against the populated request.user.
+    {
+      provide: APP_GUARD,
+      useClass: JwtAuthGuard,
+    },
     {
       provide: APP_GUARD,
       useClass: SubscriptionGuard,
+    },
+    {
+      provide: APP_GUARD,
+      useClass: DashboardAccessGuard,
     },
   ],
 })

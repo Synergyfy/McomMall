@@ -34,6 +34,7 @@ import { PaginationQueryDto } from '../../common/dto/pagination-query.dto';
 import { Order } from './entities/order.entity';
 import { PageDto } from '../../common/dto/page.dto';
 
+import { DashboardPage } from '../dashboard-access/decorators/dashboard-page.decorator';
 @ApiTags('Orders')
 @ApiBearerAuth()
 @Controller('order')
@@ -117,6 +118,7 @@ export class OrderController {
     return this.orderService.checkout(userId, createCheckoutDto);
   }
 
+  @DashboardPage('product.orders')
   @Get()
   @ApiOperation({
     summary: 'Get order history (Paginated)',
@@ -140,6 +142,7 @@ export class OrderController {
     return this.orderService.getOrdersForCustomer(user.id, pagination);
   }
 
+  @DashboardPage('product.orders')
   @Get('stats')
   @Roles(UserRole.OWNER)
   @ApiOperation({
@@ -151,6 +154,7 @@ export class OrderController {
     return this.orderService.getSalesStatsForOwner(userId);
   }
 
+  @DashboardPage('product.orders')
   @Patch(':id/tracking')
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(UserRole.OWNER, UserRole.ADMIN)
