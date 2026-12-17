@@ -60,6 +60,15 @@ export class WalletTopUpProxyService {
     credited?: number;
     centralWalletTransactionId?: string;
   }> {
+    const user = await this.userRepository.findOne({
+      where: { id: mallUserId },
+    });
+    const centralUserId = user?.centralUserId?.trim();
+    if (!centralUserId) {
+      throw new BadRequestException(
+        'A linked MCOM Central Hub account is required to confirm this top-up. Please re-authenticate via SSO.',
+      );
+    }
     const charge = await this.paymentProviderService.getMcomCharge(
       topUpRequestId,
     );
@@ -69,33 +78,30 @@ export class WalletTopUpProxyService {
     const amount = this.paymentProviderService.fromMinorUnits(
       charge.amountMinor,
     );
+    const rail =
+      charge.method === 'paypal'
+        ? 'paypal'
+        : charge.method === 'wallet'
+          ? 'mcom_wallet'
+          : 'stripe';
 
     const result = await this.paymentOrchestrator.confirm({
       // Prefer the charge id: MCOM Pay resolves it back to the provider
       // intent itself, so a stale client id cannot redirect the credit.
-      rail: 'stripe',
+      rail,
       reference: topUpRequestId || paymentIntentId,
       amount,
       currency: charge.currency,
-      payer: { mallUserId },
+      payer: { mallUserId, centralUserId },
     });
     if (!result.ok) {
       throw new BadRequestException(
-        `Card top-up could not be verified: ${result.reason}`,
-      );
-    }
-
-    const user = await this.userRepository.findOne({
-      where: { id: mallUserId },
-    });
-    if (!user?.centralUserId) {
-      throw new BadRequestException(
-        'MCOM Wallet is not linked for this account. Please re-authenticate via SSO.',
+        `Wallet top-up could not be verified: ${result.reason}`,
       );
     }
 
     const credited = await this.mcomWalletService.credit({
-      userId: user.centralUserId,
+      userId: centralUserId,
       amount,
       category: 'TRANSFER_IN',
       description: 'MCOM Mall wallet top-up',
@@ -123,7 +129,12 @@ export class WalletTopUpProxyService {
       // event, so treat the conflict as already-recorded instead of failing
       // the webhook (which Central would retry forever).
       const message = String(err?.message ?? err);
-      if (!message.includes('CHARGE_ALREADY_USED')) throw err;
+      if (
+        !message.includes('CHARGE_ALREADY_USED') &&
+        !message.includes('PAYMENT_ALREADY_RECORDED')
+      ) {
+        throw err;
+      }
     }
 
     this.logger.log(

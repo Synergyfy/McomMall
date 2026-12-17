@@ -8,6 +8,9 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
+import { User } from '../../users/entities/user.entity';
 import { PaymentsService } from '../services/payments.service';
 import { PaymentProviderService } from '../services/payment-provider.service';
 import { McomWalletService } from '../services/mcom-wallet.service';
@@ -26,6 +29,8 @@ export class PaymentsController {
     private readonly paymentProviderService: PaymentProviderService,
     private readonly mcomWalletService: McomWalletService,
     private readonly walletTopUpProxyService: WalletTopUpProxyService,
+    @InjectRepository(User)
+    private readonly userRepository: Repository<User>,
   ) {}
 
   @Post('stripe/create-intent')
@@ -102,7 +107,14 @@ export class PaymentsController {
   @Get('wallet/balance')
   @UseGuards(JwtAuthGuard)
   async getWalletBalance(@Req() req) {
-    const centralUserId = req.user?.centralUserId;
+    let centralUserId = req.user?.centralUserId?.trim();
+    if (!centralUserId && req.user?.id) {
+      const user = await this.userRepository.findOne({
+        where: { id: req.user.id },
+        select: ['id', 'centralUserId'],
+      });
+      centralUserId = user?.centralUserId?.trim();
+    }
     if (!centralUserId) {
       return {
         success: false,

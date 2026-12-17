@@ -76,6 +76,10 @@ import { UserVoucherResponseDto } from '@/service/money-engine/types';
 
 import { StripeCheckoutForm } from '@/components/StripeCheckoutForm';
 import { PayPalCheckoutButton } from '@/components/PayPalCheckoutButton';
+import {
+    buildPayPalReturnUrls,
+    storePendingPayPalPurchase,
+} from '@/lib/paypal-return';
 import { CouponTicketFull } from '@/components/ui/CouponTicketCard';
 
 // --- TYPES ---
@@ -374,11 +378,14 @@ export default function CouponsVouchersPage() {
                 typeof crypto !== 'undefined' && 'randomUUID' in crypto
                     ? crypto.randomUUID()
                     : `voucher-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+            const { returnUrl, cancelUrl } = buildPayPalReturnUrls();
             const initiated = await initiateMoneyVoucherPurchase.mutateAsync({
                 rewardDefinitionId: selectedVoucher,
                 paymentAmount: Number(topUpAmount),
                 paymentGateway: paymentMethod,
                 idempotencyKey,
+                returnUrl,
+                cancelUrl,
             });
 
             if (paymentMethod === 'MCOM_WALLET') {
@@ -412,6 +419,10 @@ export default function CouponsVouchersPage() {
                 setPaypalOrderId(initiated.orderId);
                 setPaypalApprovalUrl((initiated as any).approvalUrl ?? null);
                 setPurchaseStep('payment');
+                storePendingPayPalPurchase('money-voucher', {
+                    rewardDefinitionId: selectedVoucher,
+                    amount: Number(topUpAmount),
+                });
             }
         } catch (error: unknown) {
             const err = error as ApiError;

@@ -88,6 +88,8 @@ export const useCreateStripeIntent = () => {
     planVariantId?: string;
     idempotencyKey?: string;
     purpose?: string;
+    returnUrl?: string;
+    cancelUrl?: string;
   }) => {
     try {
       const response = await api.post('/payments/stripe/create-intent', payload);
@@ -116,6 +118,8 @@ export const useCreatePayPalOrder = () => {
     planVariantId?: string;
     idempotencyKey?: string;
     purpose?: string;
+    returnUrl?: string;
+    cancelUrl?: string;
   }) => {
     try {
       const response = await api.post('/payments/paypal/create-order', payload);

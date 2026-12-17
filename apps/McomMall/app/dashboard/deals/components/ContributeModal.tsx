@@ -11,6 +11,10 @@ import {
 } from '@/service/money-engine/hook';
 import { StripeCheckoutForm } from '@/components/StripeCheckoutForm';
 import { PayPalCheckoutButton } from '@/components/PayPalCheckoutButton';
+import {
+    buildPayPalReturnUrls,
+    storePendingPayPalPurchase,
+} from '@/lib/paypal-return';
 import { Button } from '@/components/ui/button';
 import {
     Dialog,
@@ -95,10 +99,13 @@ export function ContributeModal({ deal, open, onOpenChange }: ContributeModalPro
     const handleInitiate = async (event: React.FormEvent) => {
         event.preventDefault();
         try {
+            const { returnUrl, cancelUrl } = buildPayPalReturnUrls();
             const initiated = await initiateMutation.mutateAsync({
                 code: deal.code as string,
                 amount: Number(amount),
                 paymentGateway: method,
+                returnUrl,
+                cancelUrl,
             });
 
             if (method === 'MCOM_WALLET') {
@@ -120,6 +127,10 @@ export function ContributeModal({ deal, open, onOpenChange }: ContributeModalPro
                 }
                 setPaypalOrderId(initiated.orderId);
                 setPaypalApprovalUrl((initiated as any).approvalUrl ?? null);
+                storePendingPayPalPurchase('money-contribution', {
+                    code: deal.code as string,
+                    amount: Number(amount),
+                });
             }
             setStep('payment');
         } catch (error) {

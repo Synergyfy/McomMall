@@ -634,6 +634,23 @@ export class MoneyEngineService {
   }
 
   // --- Logic 1: The "Split" Injection (Creation) ---
+  private async resolveCentralUserId(user: User): Promise<string> {
+    let centralUserId = user.centralUserId?.trim();
+    if (!centralUserId) {
+      const fresh = await this.dataSource.manager.findOne(User, {
+        where: { id: user.id },
+        select: ['id', 'centralUserId'],
+      });
+      centralUserId = fresh?.centralUserId?.trim();
+    }
+    if (!centralUserId) {
+      throw new BadRequestException(
+        'A linked MCOM Central Hub account is required to make a payment. Please re-authenticate via SSO.',
+      );
+    }
+    return centralUserId;
+  }
+
   async initiatePurchase(
     user: User,
     dto: {
@@ -641,6 +658,8 @@ export class MoneyEngineService {
       paymentAmount: number;
       paymentGateway: PaymentGateway;
       idempotencyKey?: string;
+      returnUrl?: string;
+      cancelUrl?: string;
     },
   ): Promise<{
     clientSecret?: string;
@@ -698,6 +717,8 @@ export class MoneyEngineService {
         `money-voucher-${dto.rewardDefinitionId}-${user.id}-${Date.now()}`,
       description: 'MCOM Mall reward voucher purchase',
       intent: 'PURCHASE',
+      returnUrl: dto.returnUrl,
+      cancelUrl: dto.cancelUrl,
       localContext: {
         purpose: 'MONEY_VOUCHER',
         userId: user.id,
@@ -706,17 +727,13 @@ export class MoneyEngineService {
       },
     };
 
+    const centralUserId = await this.resolveCentralUserId(user);
     if (dto.paymentGateway === PaymentGateway.MCOM_WALLET) {
-      if (!user.centralUserId) {
-        throw new BadRequestException(
-          'MCOM Wallet is not linked for this account. Please re-authenticate via SSO.',
-        );
-      }
       const initiated = await this.paymentOrchestrator.initiate({
         rail: 'mcom_wallet',
         amount,
         currency: 'GBP',
-        payer: { mallUserId: user.id, centralUserId: user.centralUserId },
+        payer: { mallUserId: user.id, centralUserId },
         metadata,
         reference: metadata.reference,
         idempotencyKey: metadata.idempotencyKey,
@@ -750,7 +767,7 @@ export class MoneyEngineService {
       rail: this.toRail(dto.paymentGateway),
       amount,
       currency: 'GBP',
-      payer: { mallUserId: user.id, centralUserId: user.centralUserId },
+      payer: { mallUserId: user.id, centralUserId },
       metadata,
       reference: metadata.reference,
       idempotencyKey: metadata.idempotencyKey,
@@ -812,12 +829,10 @@ export class MoneyEngineService {
   ): Promise<UserVoucher> {
     // 1. Verify Payment with Provider
     const currency = 'gbp'; // Default currency for now
-    const buyer =
-      dto.paymentGateway === PaymentGateway.MCOM_WALLET
-        ? await this.dataSource
-            .getRepository(User)
-            .findOne({ where: { id: userId } })
-        : null;
+    const buyer = await this.dataSource.manager.findOne(User, {
+      where: { id: userId },
+      select: ['id', 'centralUserId'],
+    });
     const verification = await this.paymentOrchestrator.confirm({
       rail: this.toRail(dto.paymentGateway),
       reference: dto.transactionId,
@@ -829,6 +844,12 @@ export class MoneyEngineService {
           ? dto.transactionId
           : undefined,
       contextReference: `money-voucher-${dto.rewardDefinitionId}-${userId}`,
+      localContext: {
+        purpose: 'MONEY_VOUCHER',
+        userId,
+        rewardDefinitionId: dto.rewardDefinitionId,
+        amount: dto.paymentAmount,
+      },
       idempotencyKey:
         dto.paymentGateway === PaymentGateway.MCOM_WALLET
           ? this.paymentProviderService.buildWalletKey(
@@ -865,6 +886,13 @@ export class MoneyEngineService {
     let saved: UserVoucher;
     try {
       saved = await this.dataSource.transaction(async (manager) => {
+        // Serialise browser confirmation and the MCOM Pay webhook for this user
+        // so one payment can only mint one voucher.
+        await manager.findOne(User, {
+          where: { id: userId },
+          lock: { mode: 'pessimistic_write' },
+        });
+
         // Correct idempotency: the same provider transaction always returns the
         // same wallet, never "the user's latest wallet".
         const existingVoucher = await manager.findOne(UserVoucher, {
@@ -1018,11 +1046,22 @@ export class MoneyEngineService {
         return savedVoucher;
       });
     } catch (error) {
+      // A concurrent webhook/browser completion may already have minted the
+      // voucher for this payment — return it instead of refunding.
+      try {
+        const existingVoucher = await this.dataSource.manager.findOne(
+          UserVoucher,
+          { where: { issuanceId } },
+        );
+        if (existingVoucher) return existingVoucher;
+      } catch {
+        // Fall through to the compensating refund.
+      }
       // The provider payment was verified above, so a failure here must not
       // leave the shopper charged without a wallet.
       await this.refundPayment(
         dto.paymentGateway,
-        dto.transactionId,
+        paidChargeId || paymentReference || dto.transactionId,
         Number(dto.paymentAmount),
       );
       throw error;
@@ -1064,6 +1103,7 @@ export class MoneyEngineService {
     userId?: string,
     reference?: string,
     mcomUserId?: string,
+    localContext?: Record<string, any>,
   ): Promise<{ ok: boolean; details?: any; reason?: string }> {
     const result = await this.paymentOrchestrator.confirm({
       rail: this.toRail(gateway),
@@ -1074,6 +1114,7 @@ export class MoneyEngineService {
       holdId:
         gateway === PaymentGateway.MCOM_WALLET ? transactionId : undefined,
       contextReference: reference,
+      localContext,
       idempotencyKey:
         gateway === PaymentGateway.MCOM_WALLET
           ? this.paymentProviderService.buildWalletKey(
@@ -1113,6 +1154,12 @@ export class MoneyEngineService {
       contributor.id,
       `money-voucher-contribution-${code}-${contributor.id}`,
       contributor.centralUserId,
+      {
+        purpose: 'MONEY_VOUCHER_CONTRIBUTION',
+        userId: contributor.id,
+        code,
+        amount,
+      },
     );
     const details: any = verification.details ?? {};
     const paymentReference =
@@ -1129,13 +1176,6 @@ export class MoneyEngineService {
     let credited: UserVoucher;
     try {
       credited = await this.dataSource.transaction(async (manager) => {
-      const existing = await manager.findOne(PaymentHistory, {
-        where: [
-          { transactionId: paidHistoryReference },
-          ...(paidChargeId ? [{ mcomChargeId: paidChargeId }] : []),
-        ],
-      });
-
       const locked = await manager.findOne(UserVoucher, {
         where: { code },
         lock: { mode: 'pessimistic_write' },
@@ -1151,7 +1191,14 @@ export class MoneyEngineService {
           relations: ['definition', 'definition.validShops', 'owner'],
         })) ?? locked;
 
-      // Idempotent replay: the payment was already credited.
+      // Idempotent replay: check under the voucher lock so concurrent webhook
+      // and browser confirms cannot both credit the same payment.
+      const existing = await manager.findOne(PaymentHistory, {
+        where: [
+          { transactionId: paidHistoryReference },
+          ...(paidChargeId ? [{ mcomChargeId: paidChargeId }] : []),
+        ],
+      });
       if (existing) return voucher;
 
       if (voucher.state !== VoucherState.ACTIVE) {
@@ -1257,9 +1304,30 @@ export class MoneyEngineService {
       return voucher;
       });
     } catch (error) {
+      // Concurrent completion already credited this contribution payment.
+      try {
+        const existingPayment = await this.dataSource.manager.findOne(
+          PaymentHistory,
+          {
+            where: [
+              { transactionId: paidHistoryReference },
+              ...(paidChargeId ? [{ mcomChargeId: paidChargeId }] : []),
+            ],
+          },
+        );
+        if (existingPayment) {
+          const existingVoucher = await this.dataSource.manager.findOne(
+            UserVoucher,
+            { where: { code } },
+          );
+          if (existingVoucher) return existingVoucher;
+        }
+      } catch {
+        // Fall through to the compensating refund.
+      }
       await this.refundContribution(
         dto.paymentGateway,
-        dto.transactionId,
+        paidChargeId || paymentReference || dto.transactionId,
         amount,
       );
       throw error;
@@ -1401,6 +1469,8 @@ export class MoneyEngineService {
       idempotencyKey: `money-contribution-${code}-${user.id}-${Date.now()}`,
       description: 'MCOM Mall voucher contribution',
       intent: 'PURCHASE',
+      returnUrl: dto.returnUrl,
+      cancelUrl: dto.cancelUrl,
       localContext: {
         purpose: 'MONEY_VOUCHER_CONTRIBUTION',
         userId: user.id,
@@ -1409,17 +1479,13 @@ export class MoneyEngineService {
       },
     };
 
+    const centralUserId = await this.resolveCentralUserId(user);
     if (dto.paymentGateway === PaymentGateway.MCOM_WALLET) {
-      if (!user.centralUserId) {
-        throw new BadRequestException(
-          'MCOM Wallet is not linked for this account. Please re-authenticate via SSO.',
-        );
-      }
       const initiated = await this.paymentOrchestrator.initiate({
         rail: 'mcom_wallet',
         amount,
         currency: 'GBP',
-        payer: { mallUserId: user.id, centralUserId: user.centralUserId },
+        payer: { mallUserId: user.id, centralUserId },
         metadata,
         reference: metadata.reference,
         idempotencyKey: metadata.idempotencyKey,
@@ -1453,7 +1519,7 @@ export class MoneyEngineService {
       rail: this.toRail(dto.paymentGateway),
       amount,
       currency: 'GBP',
-      payer: { mallUserId: user.id, centralUserId: user.centralUserId },
+      payer: { mallUserId: user.id, centralUserId },
       metadata,
       reference: metadata.reference,
       idempotencyKey: metadata.idempotencyKey,

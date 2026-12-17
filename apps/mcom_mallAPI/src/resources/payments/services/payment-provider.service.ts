@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   HttpException,
   Injectable,
   Logger,
@@ -179,16 +180,15 @@ export class PaymentProviderService {
   }
 
   /**
-   * Resolve the buyer's Central Hub identity when we have one.
+   * Resolve the buyer's Central Hub Solution (CHS) identity.
    *
-   * The Partner Guide (B4.1a) makes `mcomUserId` required for wallet payments
-   * but optional for card/PayPal, where the ledger records a guest buyer. We
-   * always send it when the mall account is SSO-linked so support can trace the
-   * payment; a legacy account can still pay by card as a guest.
+   * The identity rule applies to every method — card, PayPal and wallet. MCOM
+   * rejects guest payments, so a mall account without an SSO-linked CHS id can
+   * never create a payment.
    */
   private async resolvePayerMcomUserId(
     metadata?: Record<string, any>,
-  ): Promise<string | undefined> {
+  ): Promise<string> {
     const explicit = String(
       metadata?.mcomUserId ?? metadata?.centralUserId ?? '',
     ).trim();
@@ -206,7 +206,30 @@ export class PaymentProviderService {
       if (centralUserId) return centralUserId;
     }
 
-    return undefined;
+    throw new BadRequestException({
+      error: 'MCOM_ACCOUNT_NOT_LINKED',
+      message:
+        'A linked MCOM Central Hub account is required to make a payment. Please sign in via MCOM SSO and try again.',
+    });
+  }
+
+  /** Resolve the payer CHS id for a confirmation when only the mall id is known. */
+  private async withResolvedPayer<T extends VerifyChargeContext | undefined>(
+    context: T,
+  ): Promise<T> {
+    const existing = context?.mcomUserId?.trim();
+    if (existing) return { ...context, mcomUserId: existing } as T;
+    const mallUserId = context?.mallUserId?.trim();
+    if (!mallUserId) return context;
+    try {
+      const mcomUserId = await this.resolvePayerMcomUserId({
+        mallUserId,
+        userId: mallUserId,
+      });
+      return { ...context, mcomUserId } as T;
+    } catch {
+      return context;
+    }
   }
 
   async createStripePaymentIntent(
@@ -333,9 +356,11 @@ export class PaymentProviderService {
   ): Promise<{ chargeId: string; status: string; amount: number }> {
     this.assertMcomPayEnabled();
     if (!mcomUserId) {
-      throw new ServiceUnavailableException(
-        'MCOM Wallet is not linked for this account. Please re-authenticate via SSO.',
-      );
+      throw new BadRequestException({
+        error: 'MCOM_ACCOUNT_NOT_LINKED',
+        message:
+          'A linked MCOM Central Hub account is required to pay with the MCOM Wallet. Please sign in via MCOM SSO and try again.',
+      });
     }
 
     const reference = this.paymentReference(metadata, 'wallet', amount);
@@ -411,6 +436,7 @@ export class PaymentProviderService {
       reference?: string;
       intent?: McomPayIntent;
       splits?: McomPaySplit[];
+      localContext?: Record<string, any>;
     },
     idempotencyKey?: string,
   ): Promise<{ ok: boolean; details?: any; reason?: string }> {
@@ -418,90 +444,66 @@ export class PaymentProviderService {
       return { ok: false, reason: 'A wallet payment reference is required' };
     }
 
-    const chargeReference = context.holdId || reference;
+    const resolved = await this.withResolvedPayer(context);
+    if (!resolved?.mcomUserId) {
+      return {
+        ok: false,
+        reason:
+          'A linked MCOM Central Hub account is required to confirm this payment. Please re-authenticate via SSO.',
+      };
+    }
+    const chargeReference = resolved.holdId || reference;
     const chargeResult = await this.verifyWalletCharge(
       chargeReference,
       expectedAmount,
       currency,
-      context,
+      resolved,
     );
     if (chargeResult.ok) return chargeResult;
 
     // The reference is an MCOM Wallet hold. Wallet spends must be recorded in
-    // the MCOM Pay ledger (the app fee applies), so release the pre-auth and
-    // create a settled wallet charge at confirmation time. The charge key is
-    // derived from the hold, making retries replay the same charge.
-    if (context.mcomUserId) {
-      try {
-        await this.mcomWallet.releaseHold({
-          holdId: chargeReference,
-          reason: 'Converted to MCOM Pay wallet charge',
-        });
-      } catch {
-        // Already released/expired is fine; the charge attempt decides.
-      }
-      try {
-        const charge = await this.createWalletCharge(
-          expectedAmount,
-          currency.toUpperCase(),
-          {
-            reference: context.reference || `wallet-${chargeReference}`,
-            userId: context.mallUserId,
-            idempotencyKey:
-              idempotencyKey ||
-              this.mcomWallet.buildKey('wallet-pay', chargeReference),
-            description: 'MCOM Pay wallet payment',
-            intent: context.intent,
-            splits: context.splits,
-          },
-          context.mcomUserId,
-        );
-        return this.verifyWalletCharge(
-          charge.chargeId,
-          expectedAmount,
-          currency,
-          { ...context, reference: undefined },
-        );
-      } catch (err: any) {
-        return {
-          ok: false,
-          reason:
-            err?.message ||
-            chargeResult.reason ||
-            'Could not create the wallet payment',
-        };
-      }
-    }
-
-    // Legacy fallback: capture the hold through the MCOM Wallet API when no
-    // central user id is available.
+    // the MCOM Pay ledger (the app fee and splits apply), so release the
+    // pre-auth and create a settled wallet charge at confirmation time. The
+    // charge key is derived from the hold, making retries replay the same
+    // charge.
     try {
-      const captured = await this.mcomWallet.captureHold({
+      await this.mcomWallet.releaseHold({
         holdId: chargeReference,
-        amount: expectedAmount,
-        reference: context.reference,
-        idempotencyKey:
-          idempotencyKey ||
-          this.mcomWallet.buildKey('capture', chargeReference),
+        reason: 'Converted to MCOM Pay wallet charge',
       });
-      return {
-        ok: true,
-        details: {
-          ...captured,
-          id: `wallet:${captured.transactionId}`,
-          method: 'wallet',
-          amountMinor: this.mcomPay.toMinorUnits(expectedAmount),
-          currency: currency.toUpperCase(),
-          status: 'paid',
+    } catch {
+      // Already released/expired is fine; the charge attempt decides.
+    }
+    try {
+      const charge = await this.createWalletCharge(
+        expectedAmount,
+        currency.toUpperCase(),
+        {
+          reference: resolved.reference || `wallet-${chargeReference}`,
+          userId: resolved.mallUserId,
+          idempotencyKey:
+            idempotencyKey ||
+            this.mcomWallet.buildKey('wallet-pay', chargeReference),
+          description: 'MCOM Pay wallet payment',
+          intent: resolved.intent,
+          splits: resolved.splits,
+          localContext: resolved.localContext,
         },
-      };
+        resolved.mcomUserId,
+      );
+      return this.verifyWalletCharge(
+        charge.chargeId,
+        expectedAmount,
+        currency,
+        { ...resolved, reference: undefined },
+      );
     } catch (err: any) {
       return {
         ok: false,
         reason:
           err?.message ||
           chargeResult.reason ||
-          'Could not verify the wallet payment',
+          'Could not create the wallet payment',
       };
     }
   }
@@ -575,13 +577,21 @@ export class PaymentProviderService {
     if (!chargeId) {
       throw new Error(`No MCOM Pay charge found for PayPal order ${orderId}`);
     }
+    const resolved = await this.withResolvedPayer(context);
+    if (!resolved?.mcomUserId) {
+      throw new BadRequestException({
+        error: 'MCOM_ACCOUNT_NOT_LINKED',
+        message:
+          'A linked MCOM Central Hub account is required to confirm this payment. Please re-authenticate via SSO.',
+      });
+    }
     const result = await this.mcomPay.confirmCharge(
       chargeId,
       { orderId },
-      context?.mcomUserId,
+      resolved.mcomUserId,
     );
-    if (context?.mallUserId && result.charge.externalCustomerId) {
-      if (String(result.charge.externalCustomerId) !== context.mallUserId) {
+    if (resolved.mallUserId && result.charge.externalCustomerId) {
+      if (String(result.charge.externalCustomerId) !== resolved.mallUserId) {
         throw new ServiceUnavailableException(
           'This payment belongs to a different customer.',
         );
@@ -643,12 +653,13 @@ export class PaymentProviderService {
     method: 'stripe' | 'paypal' | 'wallet',
     context?: VerifyChargeContext,
   ): Promise<{ ok: boolean; details?: any; reason?: string }> {
+    const resolved = await this.withResolvedPayer(context);
     return this.mcomPay.verifySettledCharge(
       chargeId,
       expectedAmount,
       currency,
       method,
-      { ...context, method },
+      { ...resolved, method },
     );
   }
 
@@ -728,16 +739,21 @@ export class PaymentProviderService {
     });
   }
 
-  async refundStripePayment(
-    paymentIntentId: string,
+  /**
+   * Refund any settled MCOM Pay charge (card, PayPal or wallet) by charge id
+   * or provider handle. MCOM reverses the ledger and payee splits atomically;
+   * wallet refunds credit the payer's MCOM Wallet.
+   */
+  async refundCharge(
+    reference: string,
     amount?: number,
     reason = 'MCOM Mall refund',
   ): Promise<any> {
     this.assertMcomPayEnabled();
-    const chargeId = await this.mcomPay.resolveChargeId(paymentIntentId);
+    const chargeId = await this.mcomPay.resolveChargeId(reference);
     if (!chargeId) {
       throw new ServiceUnavailableException(
-        `No MCOM Pay charge found for refund reference ${paymentIntentId}`,
+        `No MCOM Pay charge found for refund reference ${reference}`,
       );
     }
     return this.mcomPay.refundCharge(
@@ -745,6 +761,14 @@ export class PaymentProviderService {
       amount ? this.mcomPay.toMinorUnits(amount) : undefined,
       reason,
     );
+  }
+
+  async refundStripePayment(
+    paymentIntentId: string,
+    amount?: number,
+    reason = 'MCOM Mall refund',
+  ): Promise<any> {
+    return this.refundCharge(paymentIntentId, amount, reason);
   }
 
   async createPaypalPayout(
@@ -813,17 +837,6 @@ export class PaymentProviderService {
     amount?: number,
     _currency = 'GBP',
   ): Promise<any> {
-    this.assertMcomPayEnabled();
-    const chargeId = await this.mcomPay.resolveChargeId(captureId);
-    if (!chargeId) {
-      throw new ServiceUnavailableException(
-        `No MCOM Pay charge found for refund reference ${captureId}`,
-      );
-    }
-    return this.mcomPay.refundCharge(
-      chargeId,
-      amount ? this.mcomPay.toMinorUnits(amount) : undefined,
-      'MCOM Mall refund',
-    );
+    return this.refundCharge(captureId, amount, 'MCOM Mall refund');
   }
 }

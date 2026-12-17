@@ -22,6 +22,10 @@ import { PaymentMethod } from '@/service/bookings/types';
 import { motion, AnimatePresence } from 'framer-motion';
 import { BookingSuccessModal } from './BookingSuccessModal';
 import { usePaymentFlow } from '@mcommall/payments';
+import {
+  buildPayPalReturnUrls,
+  storePendingPayPalPurchase,
+} from '@/lib/paypal-return';
 
 interface BookingPaymentResponse {
   clientSecret?: string;
@@ -68,14 +72,23 @@ export default function BookingPaymentModal({
   const flow = usePaymentFlow<BookingPaymentResponse, unknown>({
     initiate: async () => {
       const provider = toProvider(paymentMethod);
+      const { returnUrl, cancelUrl } = buildPayPalReturnUrls();
       const response = await initiatePaymentMutation.mutateAsync({
         bookingId,
         paymentProvider: provider,
         rewardIssuanceId,
+        returnUrl,
+        cancelUrl,
       });
       setAmount(response.amount);
       setTotalAmount(response.totalAmount ?? response.amount);
       setRewardDiscount(response.rewardDiscount ?? 0);
+      if (provider === 'paypal' && response.orderId) {
+        storePendingPayPalPurchase('booking', {
+          bookingId,
+          amount: response.amount,
+        });
+      }
       return response;
     },
     confirm: async (transactionId, handle) => {

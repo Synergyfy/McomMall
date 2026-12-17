@@ -717,20 +717,45 @@ export class WalletService {
     if (initiateDto.amount > 500) {
       throw new BadRequestException('Maximum funding amount is 500 GBP');
     }
+    if (
+      initiateDto.paymentProvider !== PaymentMethod.STRIPE &&
+      initiateDto.paymentProvider !== PaymentMethod.PAYPAL
+    ) {
+      throw new BadRequestException(
+        'Wallet top-ups support card or PayPal only.',
+      );
+    }
+    const fundUser = await this.userRepository.findOne({
+      where: { id: userId },
+      select: ['id', 'centralUserId'],
+    });
+    const centralUserId = fundUser?.centralUserId?.trim();
+    if (!centralUserId) {
+      throw new BadRequestException(
+        'A linked MCOM Central Hub account is required to top up the MCOM Wallet. Please re-authenticate via SSO.',
+      );
+    }
     const currency = 'GBP';
+    const idempotencyKey =
+      initiateDto.idempotencyKey?.trim() ||
+      `wallet-topup-${userId}-${randomUUID()}`;
 
     const initiated = await this.paymentOrchestrator.initiate({
       rail: initiateDto.paymentProvider,
       amount: initiateDto.amount,
       currency,
-      payer: { mallUserId: userId },
+      payer: { mallUserId: userId, centralUserId },
       metadata: {
+        returnUrl: initiateDto.returnUrl,
+        cancelUrl: initiateDto.cancelUrl,
         localContext: { purpose: 'WALLET_TOPUP', userId },
       },
       reference: `wallet-topup-${userId}`,
-      idempotencyKey: `wallet-topup-${userId}-${randomUUID()}`,
+      idempotencyKey,
       description: 'MCOM Wallet top-up',
       intent: 'TOP_UP',
+      returnUrl: initiateDto.returnUrl,
+      cancelUrl: initiateDto.cancelUrl,
     });
 
     if (initiated.rail === 'stripe') {
@@ -761,12 +786,22 @@ export class WalletService {
     }
     const currency = 'GBP';
 
+    const topUpUser = await this.userRepository.findOne({
+      where: { id: userId },
+    });
+    const centralUserId = topUpUser?.centralUserId?.trim();
+    if (!centralUserId) {
+      throw new BadRequestException(
+        'A linked MCOM Central Hub account is required to top up the MCOM Wallet. Please re-authenticate via SSO.',
+      );
+    }
+
     const verification = await this.paymentOrchestrator.confirm({
       rail: paymentProvider,
       reference: transactionId,
       amount,
       currency,
-      payer: { mallUserId: userId },
+      payer: { mallUserId: userId, centralUserId },
     });
 
     if (!verification.ok) {
@@ -782,11 +817,8 @@ export class WalletService {
 
     // Credit the centralized MCOM Wallet. The idempotency key is derived from
     // the provider transaction so retries can never double-credit.
-    const topUpUser = await this.userRepository.findOne({
-      where: { id: userId },
-    });
     let centralWalletTxnId: string | null = null;
-    if (topUpUser?.centralUserId && this.mcomWalletService.isEnabled()) {
+    if (this.mcomWalletService.isEnabled()) {
       try {
         const credited = await this.mcomWalletService.credit({
           userId: topUpUser.centralUserId,
@@ -863,8 +895,8 @@ export class WalletService {
           mcomChargeId:
             mcomChargeId || `wallet:${centralWalletTxnId || transactionId}`,
           purpose: 'WALLET_TOPUP',
-          entityType: 'order',
-          entityId: savedOrder.id,
+          entityType: 'wallet_topup',
+          entityId: mcomChargeId || transactionId,
           userId,
           amountMinor: String(Math.round(Number(amount) * 100)),
           currency: 'GBP',

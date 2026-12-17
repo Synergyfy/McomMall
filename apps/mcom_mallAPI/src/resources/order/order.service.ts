@@ -407,18 +407,26 @@ export class OrderService {
       .filter((id): id is string => !!id);
 
     return this.entityManager.transaction(async (manager) => {
-      // Serialise concurrent refunds. The MCOM refund is idempotent; this lock
-      // ensures the local earnings reversal also runs exactly once.
+      // Serialise concurrent refunds. Lock only the order row: locking a
+      // relation join uses FOR UPDATE on the nullable outer-join side, which
+      // Postgres rejects.
       const lockedOrder = await manager.findOne(Order, {
         where: { id: order.id },
-        relations: ['payment'],
         lock: { mode: 'pessimistic_write' },
+      });
+      const lockedPayment = await manager.findOne(OrderPayment, {
+        where: { id: order.payment.id },
       });
       if (
         lockedOrder?.status === OrderStatus.CANCELLED &&
-        lockedOrder.payment?.status === 'refunded'
+        lockedPayment?.status === 'refunded'
       ) {
-        return lockedOrder;
+        return (
+          (await manager.findOne(Order, {
+            where: { id: order.id },
+            relations: ['items', 'items.product', 'payment'],
+          })) ?? order
+        );
       }
 
       await manager.update(

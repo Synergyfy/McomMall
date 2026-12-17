@@ -43,6 +43,8 @@ export const initiateVoucherPurchase = async (data: {
     paymentAmount: number;
     paymentGateway: 'STRIPE' | 'PAYPAL' | 'MCOM_WALLET';
     idempotencyKey?: string;
+    returnUrl?: string;
+    cancelUrl?: string;
 }): Promise<{
     clientSecret?: string;
     orderId?: string;

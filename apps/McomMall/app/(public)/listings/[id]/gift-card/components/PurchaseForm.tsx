@@ -37,6 +37,10 @@ import {
 import { StripeCheckoutForm } from "@/components/StripeCheckoutForm";
 import { PayPalCheckoutButton } from "@/components/PayPalCheckoutButton";
 import PaymentSuccessDialog from "@/components/PaymentSuccessDialog";
+import {
+  buildPayPalReturnUrls,
+  storePendingPayPalPurchase,
+} from "@/lib/paypal-return";
 import { toast } from "sonner";
 
 const baseFormSchema = z.object({
@@ -100,14 +104,23 @@ const PurchaseForm = ({ template }: PurchaseFormProps) => {
   });
 
   const onSubmit = (values: PurchaseFormValues) => {
+    const { returnUrl, cancelUrl } = buildPayPalReturnUrls();
     const details: InitiatePurchaseDto = {
       ...values,
       templateId: template.id,
+      returnUrl,
+      cancelUrl,
     };
     setPurchaseDetails(details);
     initiatePurchase(details, {
       onSuccess: (data) => {
         setPurchaseResponse(data);
+        if (data.provider === "paypal") {
+          storePendingPayPalPurchase("gift-card", {
+            ...details,
+            paymentProvider: "paypal",
+          });
+        }
         if (data.provider === "mcom_wallet" && data.transactionId) {
           verifyPurchase(
             {

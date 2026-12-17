@@ -69,11 +69,10 @@ export interface CreateMcomPayChargeInput {
   reference: string;
   description?: string;
   /**
-   * Central Hub user id of the buyer.
+   * Central Hub Solution (CHS) user id of the buyer.
    *
-   * Required for `method: "wallet"` (the wallet belongs to a CHS user).
-   * Optional for card/PayPal: without it MCOM records a guest buyer, which is
-   * allowed by the Partner Guide (Part B4.1a).
+   * Required for every method (stripe, paypal and wallet). MCOM rejects guest
+   * payments with 400, so this must always be the CHS id issued by SSO.
    */
   mcomUserId?: string;
   externalCustomerId?: string;
@@ -184,6 +183,15 @@ function isUniqueViolation(err: any): boolean {
     err?.driverError?.code === '23505' ||
     /duplicate key/i.test(String(err?.message || ''))
   );
+}
+
+/** Convert a decimal major-unit string ("5.0000") to integer minor units ("500"). */
+function decimalMajorToMinorString(value: unknown): string | null {
+  const raw = String(value ?? '').trim();
+  if (!/^\d+(\.\d+)?$/.test(raw)) return null;
+  const [whole, fraction = ''] = raw.split('.');
+  const cents = (fraction + '00').slice(0, 2);
+  return (BigInt(whole) * 100n + BigInt(cents)).toString();
 }
 
 /**
@@ -364,7 +372,13 @@ export class McomPayService {
       const code = errBody?.error || 'ERROR';
       const message = errBody?.message || `MCOM Pay request failed (${res.status})`;
 
-      if (TRANSIENT_STATUSES.includes(res.status) && attempt < maxRetries) {
+      // Retry rate limits, server errors and wallet-lock contention. Other
+      // 409s are idempotency/payer conflicts and must surface immediately.
+      const retryable =
+        res.status === 429 ||
+        res.status >= 500 ||
+        (res.status === 409 && /locked/i.test(message));
+      if (retryable && attempt < maxRetries) {
         this.logger.warn(
           `MCOM Pay ${method} ${path} transient ${res.status} (attempt ${attempt}/${maxRetries}); retrying.`,
         );
@@ -372,7 +386,7 @@ export class McomPayService {
         continue;
       }
 
-      if (code === 'INSUFFICIENT_BALANCE' || res.status === 422) {
+      if (code === 'INSUFFICIENT_BALANCE') {
         throw new McomPayError('INSUFFICIENT_BALANCE', message, 422);
       }
       throw new McomPayError(code, message, res.status);
@@ -396,11 +410,15 @@ export class McomPayService {
       );
     }
 
-    // Wallet spends need a CHS payer; card/PayPal may be a guest buyer.
-    if (input.method === 'wallet' && !input.mcomUserId?.trim()) {
-      throw new BadRequestException(
-        'A verified MCOM Central Hub account is required to pay with the MCOM Wallet.',
-      );
+    // Every MCOM Pay charge must be attributed to a real CHS user. There are
+    // no guest payments — not for card, PayPal or wallet.
+    const mcomUserId = input.mcomUserId?.trim();
+    if (!mcomUserId) {
+      throw new BadRequestException({
+        error: 'MCOM_USER_ID_REQUIRED',
+        message:
+          'mcomUserId is required. Guest payments are not accepted — the buyer must be identified by a Central Hub Solution user id from SSO.',
+      });
     }
 
     const splitCheck = validateSplitContract(amountMinor, input.splits);
@@ -423,7 +441,7 @@ export class McomPayService {
       method: input.method,
       reference: input.reference,
       description: input.description,
-      mcomUserId: input.mcomUserId?.trim() || undefined,
+      mcomUserId,
       externalCustomerId: input.externalCustomerId,
       metadata: input.metadata,
       intent: input.intent,
@@ -455,13 +473,19 @@ export class McomPayService {
   ): Promise<{ charge: McomPayChargeDto; replayed?: boolean }> {
     this.assertEnabled();
     // Central requires the asserted payer (`mcomUserId`) on confirm so a
-    // provider intent can only be completed by the account it was created
-    // for. Omitting it makes the DTO fail validation, which surfaces as an
-    // opaque "Validation failed" error.
+    // provider intent can only be completed by the same CHS account it was
+    // created for. Never send a confirmation without it.
+    const confirmedPayer = mcomUserId?.trim();
+    if (!confirmedPayer) {
+      throw new BadRequestException({
+        error: 'MCOM_USER_ID_REQUIRED',
+        message: 'mcomUserId is required to confirm a charge.',
+      });
+    }
     const raw = await this.request<any>(
       'POST',
       `/charges/${encodeURIComponent(chargeId)}/confirm`,
-      { ...handle, ...(mcomUserId ? { mcomUserId } : {}) },
+      { ...handle, mcomUserId: confirmedPayer },
     );
     const charge = raw?.charge ?? raw;
     await this.recordCharge(charge);
@@ -624,6 +648,17 @@ export class McomPayService {
       };
     }
 
+    // Every payment is tied to a Central Hub Solution user. A charge can never
+    // be redeemed without asserting the same CHS payer that created it.
+    if (!context.mcomUserId) {
+      return {
+        ok: false,
+        details: charge,
+        reason:
+          'A linked MCOM Central Hub account is required to confirm this payment. Please re-authenticate via SSO.',
+      };
+    }
+
     if (charge.status !== 'paid') {
       if (method === 'wallet') {
         return {
@@ -637,14 +672,6 @@ export class McomPayService {
         method === 'stripe'
           ? { paymentIntentId: providerHandle ?? undefined }
           : { orderId: providerHandle ?? undefined };
-      if (!context.mcomUserId) {
-        return {
-          ok: false,
-          details: charge,
-          reason:
-            'A linked MCOM Central Hub account is required to confirm this payment. Please re-authenticate via SSO.',
-        };
-      }
       try {
         const confirmed = await this.confirmCharge(
           chargeId,
@@ -707,15 +734,18 @@ export class McomPayService {
         reason: 'Charge belongs to a different customer',
       };
     }
-    if (
-      context.mcomUserId &&
-      charge.mcomUserId &&
-      String(charge.mcomUserId) !== String(context.mcomUserId)
-    ) {
+    if (!charge.mcomUserId) {
       return {
         ok: false,
         details: charge,
-        reason: 'Charge belongs to a different MCOM wallet',
+        reason: 'Charge has no Central Hub payer identity',
+      };
+    }
+    if (String(charge.mcomUserId) !== String(context.mcomUserId)) {
+      return {
+        ok: false,
+        details: charge,
+        reason: 'Charge belongs to a different MCOM user',
       };
     }
     if (context.reference && charge.reference) {
@@ -976,9 +1006,10 @@ export class McomPayService {
           HttpStatus.PAYMENT_REQUIRED,
         );
       }
-      const status = TRANSIENT_STATUSES.includes(err.httpStatus)
-        ? HttpStatus.BAD_GATEWAY
-        : err.httpStatus;
+      const status =
+        err.httpStatus >= 400 && err.httpStatus < 500
+          ? err.httpStatus
+          : HttpStatus.BAD_GATEWAY;
       return new HttpException(
         { error: err.code, message: err.message },
         status,
@@ -1040,9 +1071,14 @@ export class McomPayService {
         mcomUserId: charge.mcomUserId ?? null,
         externalCustomerId: charge.externalCustomerId ?? null,
         provider: charge.provider ?? null,
+        // Central returns `walletDebitAmount` as a major-unit decimal string
+        // (e.g. "5.0000"). The local mirror column is a bigint in minor units
+        // like every other ledger amount, so store the exact charge pence.
         walletDebitAmount:
           charge.walletDebitAmount != null
-            ? String(charge.walletDebitAmount)
+            ? charge.amountMinor != null
+              ? String(charge.amountMinor)
+              : decimalMajorToMinorString(charge.walletDebitAmount)
             : null,
         paidAt: charge.paidAt
           ? new Date(charge.paidAt)

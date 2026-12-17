@@ -104,6 +104,8 @@ export const useInitiateMoneyVoucherPurchase = () => {
             paymentAmount: number;
             paymentGateway: 'STRIPE' | 'PAYPAL' | 'MCOM_WALLET';
             idempotencyKey?: string;
+            returnUrl?: string;
+            cancelUrl?: string;
         }) => initiateVoucherPurchase(data),
     });
 };

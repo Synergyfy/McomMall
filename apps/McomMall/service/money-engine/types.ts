@@ -123,6 +123,8 @@ export interface SpendDto {
 export interface InitiateContributionDto {
     amount: number;
     paymentGateway: 'STRIPE' | 'PAYPAL' | 'MCOM_WALLET';
+    returnUrl?: string;
+    cancelUrl?: string;
 }
 
 export interface ContributeToVoucherDto {

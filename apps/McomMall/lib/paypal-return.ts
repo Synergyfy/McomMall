@@ -1,4 +1,16 @@
-export type PayPalPurchasePurpose = 'gift-card' | 'voucher' | 'coupon';
+export type PayPalPurchasePurpose =
+  | 'gift-card'
+  | 'voucher'
+  | 'coupon'
+  | 'booking'
+  | 'gift-card-reload'
+  | 'voucher-reload'
+  | 'coupon-reload'
+  | 'money-voucher'
+  | 'money-contribution'
+  | 'campaign'
+  | 'wallet-topup'
+  | 'payg';
 
 export interface PendingPayPalPurchase {
   purpose: PayPalPurchasePurpose;

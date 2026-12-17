@@ -39,6 +39,8 @@ export interface VerifyCouponPurchaseDto {
 export interface InitiateReloadDto {
   amount: number;
   paymentMethod: 'stripe' | 'paypal' | 'mcom_wallet';
+  returnUrl?: string;
+  cancelUrl?: string;
 }
 
 export interface VerifyReloadDto {

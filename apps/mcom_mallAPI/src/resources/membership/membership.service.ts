@@ -554,23 +554,24 @@ export class MembershipService {
       price = this.getMembershipPrice(initiateDto.tier);
     }
 
+    let centralUserId = user.centralUserId;
+    if (!centralUserId) {
+      const dbUser = await this.userRepository.findOne({
+        where: { id: user.id },
+      });
+      centralUserId = dbUser?.centralUserId;
+    }
+    if (!centralUserId) {
+      throw new BadRequestException(
+        'A linked MCOM Central Hub account is required to make a payment. Please re-authenticate via SSO.',
+      );
+    }
+
     if (initiateDto.paymentProvider === PaymentMethod.MCOM_WALLET) {
       // MCOM Pay wallet charges settle immediately (no hold/capture round trip).
       if (!this.mcomWalletService.isEnabled()) {
         throw new BadRequestException(
           'MCOM Wallet payments are currently disabled.',
-        );
-      }
-      let centralUserId = user.centralUserId;
-      if (!centralUserId) {
-        const dbUser = await this.userRepository.findOne({
-          where: { id: user.id },
-        });
-        centralUserId = dbUser?.centralUserId;
-      }
-      if (!centralUserId) {
-        throw new BadRequestException(
-          'MCOM Wallet is not linked for this account. Please re-authenticate via SSO.',
         );
       }
       const scope =
@@ -638,7 +639,7 @@ export class MembershipService {
         rail: PaymentMethod.STRIPE,
         amount: Number(price),
         currency: 'GBP',
-        payer: { mallUserId: user.id, centralUserId: user.centralUserId },
+        payer: { mallUserId: user.id, centralUserId },
         metadata: { localContext },
         reference: `membership-${scope}-${user.id}`,
         idempotencyKey:
@@ -653,19 +654,23 @@ export class MembershipService {
         provider: PaymentMethod.STRIPE,
       };
     } else if (initiateDto.paymentProvider === PaymentMethod.PAYPAL) {
+      const frontendBase = (
+        process.env.MALL_FRONTEND_URL ||
+        process.env.FRONTEND_URL ||
+        ''
+      ).replace(/\/$/, '');
+      const returnUrl =
+        initiateDto.returnUrl || `${frontendBase}/pricing?paypal=return`;
+      const cancelUrl = initiateDto.cancelUrl || `${frontendBase}/pricing`;
       const initiated = await this.paymentOrchestrator.initiate({
         rail: PaymentMethod.PAYPAL,
         amount: Number(price),
         currency: 'GBP',
-        payer: { mallUserId: user.id, centralUserId: user.centralUserId },
+        payer: { mallUserId: user.id, centralUserId },
         metadata: {
           localContext,
-          returnUrl:
-            initiateDto.returnUrl ||
-            `${(process.env.MALL_FRONTEND_URL || process.env.FRONTEND_URL || '').replace(/\/$/, '')}/pricing?paypal=return`,
-          cancelUrl:
-            initiateDto.cancelUrl ||
-            `${(process.env.MALL_FRONTEND_URL || process.env.FRONTEND_URL || '').replace(/\/$/, '')}/pricing`,
+          returnUrl,
+          cancelUrl,
         },
         reference: `membership-${scope}-${user.id}`,
         idempotencyKey:
@@ -673,6 +678,8 @@ export class MembershipService {
           `membership-${scope}-${user.id}-${Number(price).toFixed(2)}`,
         description: 'MCOM Mall membership',
         intent: 'SUBSCRIPTION',
+        returnUrl,
+        cancelUrl,
       });
       return {
         orderId: initiated.rail === 'paypal' ? initiated.orderId : undefined,
@@ -783,6 +790,11 @@ export class MembershipService {
         holdId,
         contextReference: `membership-${targetVariantId || tierEnum || 'membership'}-${user.id}`,
         intent: 'SUBSCRIPTION',
+        localContext: {
+          purpose: 'MEMBERSHIP',
+          userId: user.id,
+          purchaseDetails,
+        },
         idempotencyKey: this.mcomWalletService.buildKey(
           'sub-capture',
           walletReference,
@@ -812,6 +824,11 @@ export class MembershipService {
         currency: 'GBP',
         payer: { mallUserId: user.id, centralUserId },
         intent: 'SUBSCRIPTION',
+        localContext: {
+          purpose: 'MEMBERSHIP',
+          userId: user.id,
+          purchaseDetails,
+        },
       });
       if (!verification.ok) {
         throw new BadRequestException(
@@ -833,6 +850,11 @@ export class MembershipService {
         currency: 'GBP',
         payer: { mallUserId: user.id, centralUserId },
         intent: 'SUBSCRIPTION',
+        localContext: {
+          purpose: 'MEMBERSHIP',
+          userId: user.id,
+          purchaseDetails,
+        },
       });
       if (!verification.ok) {
         throw new BadRequestException(

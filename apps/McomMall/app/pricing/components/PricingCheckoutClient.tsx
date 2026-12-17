@@ -26,6 +26,10 @@ import MembershipCardPanel from './MembershipCardPanel';
 import { SuccessDialog } from '@/components/ui/SuccessDialog';
 import { PaymentMethod } from '@/service/bookings/types';
 import { Button } from '@/components/ui/button';
+import {
+  buildPayPalReturnUrls,
+  storePendingPayPalPurchase,
+} from '@/lib/paypal-return';
 
 interface PricingCheckoutClientProps {
   planName: string;
@@ -140,6 +144,9 @@ export default function PricingCheckoutClient({
         if (isPayg) {
           payload.purpose = PaymentPurpose.PAYG_TOPUP;
           payload.amount = totalPrice;
+          const { returnUrl, cancelUrl } = buildPayPalReturnUrls();
+          payload.returnUrl = returnUrl;
+          payload.cancelUrl = cancelUrl;
         } else if (planVariantId || (tierId && planType)) {
           payload.purpose = PaymentPurpose.MEMBERSHIP;
           if (planVariantId) {
@@ -151,7 +158,18 @@ export default function PricingCheckoutClient({
         } else {
           return;
         }
-        createPayPalOrder(payload);
+        createPayPalOrder(payload)
+          .then(() => {
+            if (isPayg) {
+              storePendingPayPalPurchase('payg', {
+                amount: totalPrice,
+                planType: PlanType.PAYG,
+                paygOption: getPaygOption(planName),
+                isTrial,
+              });
+            }
+          })
+          .catch(() => undefined);
       }
     }
   }, [
@@ -577,6 +595,7 @@ export default function PricingCheckoutClient({
                 }
                 clientSecret={stripeIntent?.clientSecret}
                 orderID={payPalOrder?.id}
+                paypalApprovalUrl={payPalOrder?.approvalUrl}
                 setPaymentMethod={setPaymentMethod}
                 allowWallet={false}
               />

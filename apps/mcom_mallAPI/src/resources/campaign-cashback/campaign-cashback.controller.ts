@@ -147,9 +147,19 @@ export class CampaignCashbackController {
   initiateContribution(
     @Param('id') id: string,
     @CurrentUser() user: User,
-    @Body() body: { paymentMethod: ContributionPaymentProvider },
+    @Body()
+    body: {
+      paymentMethod: ContributionPaymentProvider;
+      returnUrl?: string;
+      cancelUrl?: string;
+    },
   ) {
-    return this.service.initiateContribution(id, user, body.paymentMethod);
+    return this.service.initiateContribution(
+      id,
+      user,
+      body.paymentMethod,
+      { returnUrl: body.returnUrl, cancelUrl: body.cancelUrl },
+    );
   }
 
   @Post(':id/contribute')

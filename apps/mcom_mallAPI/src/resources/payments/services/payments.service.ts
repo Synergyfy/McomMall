@@ -93,6 +93,10 @@ export class PaymentsService {
     rail: 'stripe' | 'paypal',
   ) {
     const purpose = dto.purpose || PaymentPurpose.MEMBERSHIP;
+    const user = await this.userRepository.findOne({
+      where: { id: userId },
+    });
+    if (!user) throw new NotFoundException('User not found.');
 
     if (purpose === PaymentPurpose.MEMBERSHIP) {
       const variantId = dto.planVariantId || dto.tierId;
@@ -101,10 +105,6 @@ export class PaymentsService {
           'A planVariantId or tierId is required for membership payments.',
         );
       }
-      const user = await this.userRepository.findOne({
-        where: { id: userId },
-      });
-      if (!user) throw new NotFoundException('User not found.');
       return this.membershipService.initiateMembershipPayment(
         {
           paymentProvider:
@@ -113,6 +113,8 @@ export class PaymentsService {
           tierId: dto.tierId,
           planType: dto.planType as any,
           idempotencyKey: dto.idempotencyKey,
+          returnUrl: dto.returnUrl,
+          cancelUrl: dto.cancelUrl,
         },
         user,
       );
@@ -129,18 +131,41 @@ export class PaymentsService {
     ) {
       throw new BadRequestException('Amount must be between 0 and 50000');
     }
+    const centralUserId = user.centralUserId?.trim();
+    if (!centralUserId) {
+      throw new BadRequestException(
+        'A linked MCOM Central Hub account is required to make a payment. Please re-authenticate via SSO.',
+      );
+    }
 
     const idempotencyKey =
       dto.idempotencyKey || `payment-intent-${userId}-${randomUUID()}`;
+    // Reference prefix `payment-<userId>` is what `/payments/record` verifies
+    // against (contextReference) when completing the payment.
+    const reference = `payment-${userId}${
+      dto.idempotencyKey ? `-${dto.idempotencyKey}` : ''
+    }`;
     const initiated = await this.paymentOrchestrator.initiate({
       rail,
       amount: Number(amount),
       currency: 'gbp',
-      payer: { mallUserId: userId },
-      metadata: { purpose },
-      reference: dto.idempotencyKey || `mall-payment-${userId}`,
+      payer: { mallUserId: userId, centralUserId },
+      metadata: {
+        purpose,
+        returnUrl: dto.returnUrl,
+        cancelUrl: dto.cancelUrl,
+        localContext: {
+          purpose: 'PAYG_TOPUP',
+          userId,
+          amount: Number(amount),
+          rail,
+        },
+      },
+      reference,
       idempotencyKey,
       intent: 'PURCHASE',
+      returnUrl: dto.returnUrl,
+      cancelUrl: dto.cancelUrl,
     });
 
     if (initiated.rail === 'stripe') {
@@ -404,7 +429,7 @@ export class PaymentsService {
       event: payload?.event,
     });
 
-    const allocation = await this.mcomPayService.getAllocation(chargeId);
+    let allocation = await this.mcomPayService.getAllocation(chargeId);
     if (!allocation) {
       // A paid booking charge whose browser never reached verify-payment.
       const reference = String(data.reference ?? '');
@@ -421,10 +446,28 @@ export class PaymentsService {
       }
 
       // Gift cards, vouchers, coupons, memberships, top-ups and money vouchers
-      // freeze their purchase context on the charge at initiation.
-      const purchaseContext =
+      // freeze their purchase context on the charge at initiation. Wallet
+      // charges settle during create, so Central can deliver the webhook a
+      // few milliseconds before the local charge mirror is persisted — poll
+      // briefly instead of dropping a paid purchase.
+      let purchaseContext =
         await this.mcomPayService.getLocalChargeContext(chargeId);
-      if (purchaseContext?.purpose) {
+      for (
+        let attempt = 0;
+        !allocation && !purchaseContext && attempt < 10;
+        attempt++
+      ) {
+        if (attempt > 0) {
+          await new Promise((resolve) => setTimeout(resolve, 150));
+        }
+        allocation = await this.mcomPayService.getAllocation(chargeId);
+        if (!allocation) {
+          purchaseContext =
+            await this.mcomPayService.getLocalChargeContext(chargeId);
+        }
+      }
+
+      if (!allocation && purchaseContext?.purpose) {
         await this.eventEmitter.emitAsync(MCOM_PAY_PURCHASE_PAID, {
           purpose: purchaseContext.purpose,
           context: purchaseContext,
@@ -436,42 +479,44 @@ export class PaymentsService {
         return;
       }
 
-      // No business record was linked yet. For quote-bound checkout intents
-      // written before payment, complete the order now. This is what makes a
-      // paid charge survive a closed tab.
-      let intent = await this.paymentIntentRepository.findOne({
-        where: [
-          { chargeId },
-          ...(data.reference ? [{ reference: String(data.reference) }] : []),
-        ],
-      });
-      if (!intent && data.reference) {
-        // Charge references append `-<method>-<amount>` to the intent
-        // reference. Recover the intent id if the local charge row is missing.
-        const match = String(data.reference).match(
-          /^mall-order-([0-9a-f-]{36})/i,
-        );
-        if (match) {
-          intent = await this.paymentIntentRepository.findOne({
-            where: { id: match[1] },
-          });
-        }
-      }
-      if (intent && intent.status !== 'completed') {
-        this.logger.log(
-          `Completing checkout intent ${intent.id} from MCOM Pay webhook (${chargeId}).`,
-        );
-        await this.eventEmitter.emitAsync(MCOM_PAY_INTENT_PAID, {
-          intentId: intent.id,
-          chargeId,
+      if (!allocation) {
+        // No business record was linked yet. For quote-bound checkout intents
+        // written before payment, complete the order now. This is what makes a
+        // paid charge survive a closed tab.
+        let intent = await this.paymentIntentRepository.findOne({
+          where: [
+            { chargeId },
+            ...(data.reference ? [{ reference: String(data.reference) }] : []),
+          ],
         });
+        if (!intent && data.reference) {
+          // Charge references append `-<method>-<amount>` to the intent
+          // reference. Recover the intent id if the local charge row is missing.
+          const match = String(data.reference).match(
+            /^mall-order-([0-9a-f-]{36})/i,
+          );
+          if (match) {
+            intent = await this.paymentIntentRepository.findOne({
+              where: { id: match[1] },
+            });
+          }
+        }
+        if (intent && intent.status !== 'completed') {
+          this.logger.log(
+            `Completing checkout intent ${intent.id} from MCOM Pay webhook (${chargeId}).`,
+          );
+          await this.eventEmitter.emitAsync(MCOM_PAY_INTENT_PAID, {
+            intentId: intent.id,
+            chargeId,
+          });
+          return;
+        }
+
+        this.logger.warn(
+          `MCOM Pay charge ${chargeId} has no local allocation (event ${payload?.event}).`,
+        );
         return;
       }
-
-      this.logger.warn(
-        `MCOM Pay charge ${chargeId} has no local allocation (event ${payload?.event}).`,
-      );
-      return;
     }
 
     const status = String(data.status || (payload?.event === 'payment.succeeded' ? 'paid' : 'refunded'));
@@ -507,6 +552,49 @@ export class PaymentsService {
         { status },
       );
     }
+  }
+
+  /**
+   * Webhook backstop for one-off PAYG payments when the browser closed before
+   * `/payments/record`. Idempotent by MCOM charge id.
+   */
+  async completePaygFromWebhook(input: {
+    context: Record<string, any>;
+    method: string;
+    chargeId: string;
+    providerRef?: string | null;
+  }): Promise<void> {
+    const userId = String(input.context?.userId ?? '');
+    if (!userId) return;
+    const existing = await this.paymentHistoryRepository.findOne({
+      where: [
+        { mcomChargeId: input.chargeId },
+        { transactionId: input.chargeId },
+        ...(input.providerRef
+          ? [{ transactionId: String(input.providerRef) }]
+          : []),
+      ],
+    });
+    if (existing) return;
+    const method = String(input.method || '').toLowerCase();
+    const paymentGateway =
+      method === 'paypal'
+        ? PaymentGateway.PAYPAL
+        : method === 'wallet' || method === 'mcom_wallet'
+          ? PaymentGateway.MCOM_WALLET
+          : PaymentGateway.STRIPE;
+    await this.recordPayment(
+      {
+        amount: Number(input.context?.amount ?? 0),
+        currency: 'gbp',
+        planType: PlanType.PAYG,
+        purpose: PaymentPurpose.PAYG_TOPUP,
+        isTrial: false,
+        paymentGateway,
+        transactionId: input.chargeId,
+      } as RecordPaymentDto,
+      userId,
+    );
   }
 
   async getSubscriptionStatus(userId: string): Promise<SubscriptionStatusDto> {

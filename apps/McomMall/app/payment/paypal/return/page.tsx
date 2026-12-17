@@ -14,11 +14,142 @@ import { getPaymentErrorInfo } from '@/lib/payment-errors';
 
 type Status = 'loading' | 'success' | 'error' | 'cancelled';
 
-const PURPOSE_ENDPOINTS = {
-  'gift-card': '/gift-cards/purchase/verify',
-  voucher: '/vouchers/verify-purchase',
-  coupon: '/coupons/verify-purchase',
-} as const;
+interface ReturnRequest {
+  endpoint: string;
+  body: Record<string, unknown>;
+}
+
+function buildReturnRequest(
+  purpose: PayPalPurchasePurpose,
+  details: Record<string, any>,
+  token: string,
+): ReturnRequest {
+  switch (purpose) {
+    case 'gift-card':
+      return {
+        endpoint: '/gift-cards/purchase/verify',
+        body: {
+          paymentProvider: 'paypal',
+          transactionId: token,
+          purchaseDetails: {
+            ...details,
+            paymentProvider: 'paypal',
+          },
+        },
+      };
+    case 'voucher':
+      return {
+        endpoint: '/vouchers/verify-purchase',
+        body: {
+          paymentProvider: 'paypal',
+          transactionId: token,
+          purchaseDetails: {
+            ...details,
+            paymentProvider: 'paypal',
+          },
+        },
+      };
+    case 'coupon':
+      return {
+        endpoint: '/coupons/verify-purchase',
+        body: {
+          paymentProvider: 'paypal',
+          transactionId: token,
+          purchaseDetails: details,
+        },
+      };
+    case 'booking':
+      return {
+        endpoint: '/bookings/verify-payment',
+        body: {
+          bookingId: details.bookingId,
+          amount: details.amount,
+          paymentProvider: 'paypal',
+          transactionId: token,
+        },
+      };
+    case 'gift-card-reload':
+      return {
+        endpoint: `/gift-cards/${encodeURIComponent(String(details.code))}/verify-reload`,
+        body: {
+          paymentProvider: 'paypal',
+          transactionId: token,
+          reloadDetails: { amount: details.amount },
+        },
+      };
+    case 'voucher-reload':
+      return {
+        endpoint: `/vouchers/${encodeURIComponent(String(details.code))}/verify-reload`,
+        body: {
+          paymentProvider: 'paypal',
+          transactionId: token,
+          reloadDetails: { amount: details.amount },
+        },
+      };
+    case 'coupon-reload':
+      return {
+        endpoint: `/coupons/${encodeURIComponent(String(details.code))}/verify-reload`,
+        body: {
+          amount: details.amount,
+          paymentProvider: 'paypal',
+          transactionId: token,
+        },
+      };
+    case 'money-voucher':
+      return {
+        endpoint: '/money-engine/purchase',
+        body: {
+          rewardDefinitionId: details.rewardDefinitionId,
+          paymentAmount: details.amount,
+          transactionId: token,
+          paymentGateway: 'PAYPAL',
+        },
+      };
+    case 'money-contribution':
+      return {
+        endpoint: `/money-engine/vouchers/${encodeURIComponent(String(details.code))}/contribute`,
+        body: {
+          amount: details.amount,
+          paymentGateway: 'PAYPAL',
+          transactionId: token,
+        },
+      };
+    case 'campaign':
+      return {
+        endpoint: `/campaign-cashback/${encodeURIComponent(String(details.campaignId))}/contribute`,
+        body: {
+          amount: details.amount,
+          paymentMethod: 'paypal',
+          transactionId: token,
+        },
+      };
+    case 'payg':
+      return {
+        endpoint: '/payments/record',
+        body: {
+          amount: details.amount,
+          planType: details.planType || 'PAYG',
+          purpose: 'PAYG_TOPUP',
+          paygOption: details.paygOption,
+          isTrial: Boolean(details.isTrial),
+          paymentGateway: 'PAYPAL',
+          transactionId: token,
+          currency: 'gbp',
+        },
+      };
+    case 'wallet-topup':
+      return {
+        endpoint: '/wallet/fund/verify',
+        body: {
+          transactionId: token,
+          amount: details.amount,
+          paymentProvider: 'paypal',
+        },
+      };
+    default:
+      throw new Error('Unsupported PayPal purchase type.');
+  }
+}
 
 function PayPalReturnContent() {
   const searchParams = useSearchParams();
@@ -98,26 +229,23 @@ function PayPalReturnContent() {
       return;
     }
 
-    const endpoint = PURPOSE_ENDPOINTS[pending.purpose];
-    if (!endpoint) {
+    let request: ReturnRequest;
+    try {
+      request = buildReturnRequest(
+        pending.purpose,
+        pending.purchaseDetails,
+        token,
+      );
+    } catch {
       setStatus('error');
       setMessage('Unsupported PayPal purchase type.');
       return;
     }
     setPurpose(pending.purpose);
 
-    const body = {
-      paymentProvider: 'paypal',
-      transactionId: token,
-      purchaseDetails: {
-        ...pending.purchaseDetails,
-        paymentProvider: 'paypal',
-      },
-    };
-
     let active = true;
     api
-      .post(endpoint, body)
+      .post(request.endpoint, request.body)
       .then((response) => {
         if (!active) return;
         const data = response.data as { code?: string };
@@ -240,9 +368,22 @@ function PayPalReturnContent() {
 }
 
 function purchaseHistoryPath(purpose: PayPalPurchasePurpose | null) {
-  if (purpose === 'gift-card') return '/dashboard/history/gift-card';
-  if (purpose === 'voucher') return '/dashboard/history/my-vouchers';
-  return '/dashboard/history/my-coupons';
+  if (purpose === 'gift-card' || purpose === 'gift-card-reload') {
+    return '/dashboard/history/gift-card';
+  }
+  if (purpose === 'voucher' || purpose === 'voucher-reload') {
+    return '/dashboard/history/my-vouchers';
+  }
+  if (purpose === 'coupon' || purpose === 'coupon-reload') {
+    return '/dashboard/history/my-coupons';
+  }
+  if (purpose === 'booking') return '/dashboard/customer-bookings';
+  if (purpose === 'money-voucher' || purpose === 'money-contribution') {
+    return '/dashboard/coupons-vouchers';
+  }
+  if (purpose === 'campaign') return '/dashboard/cashback';
+  if (purpose === 'payg') return '/pricing';
+  return '/dashboard/wallet';
 }
 
 export default function PayPalReturnPage() {

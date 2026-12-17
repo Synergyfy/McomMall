@@ -68,12 +68,28 @@ export default function MembershipCardPanel({
     const handlePayPal = async () => {
       setInitError(null);
       try {
+        const returnParams = new URLSearchParams({
+          paypal: 'return',
+          planName,
+          planPrice,
+        });
+        if (planVariantId) returnParams.set('planVariantId', planVariantId);
+        if (tierId) returnParams.set('tierId', tierId);
+        if (planType) returnParams.set('planType', String(planType));
+        const origin =
+          typeof window !== 'undefined' ? window.location.origin : '';
+        const returnUrl = `${origin}/pricing?${returnParams.toString()}`;
+        const cancelParams = new URLSearchParams(returnParams);
+        cancelParams.set('paypal', 'cancelled');
+        const cancelUrl = `${origin}/pricing?${cancelParams.toString()}`;
         const res = await initiatePayment({
           paymentProvider: 'paypal',
           planVariantId,
           tierId,
           planType,
           idempotencyKey: attemptKey.current,
+          returnUrl,
+          cancelUrl,
         });
         if (!res.orderId) {
           throw new Error('PayPal did not return an order.');

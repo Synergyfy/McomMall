@@ -29,6 +29,10 @@ import { Checkbox } from './ui/checkbox';
 import { SuccessAnimationDialog } from './SuccessAnimationDialog';
 import { StripeCheckoutForm } from './StripeCheckoutForm';
 import { PayPalCheckoutButton } from './PayPalCheckoutButton';
+import {
+  buildPayPalReturnUrls,
+  storePendingPayPalPurchase,
+} from '@/lib/paypal-return';
 import { PayPalScriptProvider } from '@paypal/react-paypal-js';
 import { ClientProviders } from './client-provider';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -102,11 +106,14 @@ export function BookingModal({
   const createBooking = useCreateBooking({
     onSuccess: (data) => {
       if (paymentProvider) {
+        const { returnUrl, cancelUrl } = buildPayPalReturnUrls();
         setBookingId(data.id);
         initiatePayment.mutate({
           bookingId: data.id,
           paymentProvider,
           rewardIssuanceId,
+          returnUrl,
+          cancelUrl,
         });
       }
     },
@@ -121,6 +128,12 @@ export function BookingModal({
         setPaypalApprovalUrl(
           (initiatePayment.data as any).approvalUrl ?? null,
         );
+        if (bookingId) {
+          storePendingPayPalPurchase('booking', {
+            bookingId,
+            amount: initiatePayment.data.amount,
+          });
+        }
       } else if (initiatePayment.data.provider === 'mcom_wallet') {
         const transactionId = initiatePayment.data.transactionId;
         const paidAmount = initiatePayment.data.amount ?? 0;
@@ -217,10 +230,13 @@ export function BookingModal({
     setRewardIssuanceId(next);
     setClientSecret(null);
     setOrderId(null);
+    const { returnUrl, cancelUrl } = buildPayPalReturnUrls();
     initiatePayment.mutate({
       bookingId,
       paymentProvider,
       rewardIssuanceId: next,
+      returnUrl,
+      cancelUrl,
     });
   };
 

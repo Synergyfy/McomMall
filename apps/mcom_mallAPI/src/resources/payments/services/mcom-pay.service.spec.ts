@@ -113,19 +113,34 @@ describe('McomPayService charge verification & allocation', () => {
       102.7,
       'GBP',
       'stripe',
-      { mallUserId: 'someone-else' },
+      { mallUserId: 'someone-else', mcomUserId: 'central-1' },
     );
     expect(result.ok).toBe(false);
     expect(result.reason).toMatch(/different customer/i);
   });
 
+  it('rejects a charge that belongs to another Central Hub user', async () => {
+    const { service } = build();
+    const result = await service.verifySettledCharge(
+      charge.id,
+      102.7,
+      'GBP',
+      'stripe',
+      { mallUserId: 'user-1', mcomUserId: 'central-2' },
+    );
+    expect(result.ok).toBe(false);
+    expect(result.reason).toMatch(/different MCOM user/i);
+  });
+
   it('rejects amount and method mismatches', async () => {
     const { service } = build();
+    const payer = { mallUserId: 'user-1', mcomUserId: 'central-1' };
     const amount = await service.verifySettledCharge(
       charge.id,
       1,
       'GBP',
       'stripe',
+      payer,
     );
     expect(amount.ok).toBe(false);
     expect(amount.reason).toMatch(/Amount mismatch/i);
@@ -135,6 +150,7 @@ describe('McomPayService charge verification & allocation', () => {
       102.7,
       'GBP',
       'wallet',
+      payer,
     );
     expect(method.ok).toBe(false);
     expect(method.reason).toMatch(/method mismatch/i);

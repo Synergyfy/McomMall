@@ -448,12 +448,7 @@ export class VoucherService {
       },
     };
 
-    const centralUserId =
-      initiateDto.paymentProvider === PaymentMethod.MCOM_WALLET
-        ? userId
-          ? await this.requireCentralUserId(userId)
-          : undefined
-        : undefined;
+    const centralUserId = await this.requireCentralUserId(userId);
     const initiated = await this.paymentOrchestrator.initiate({
       rail: initiateDto.paymentProvider,
       amount: initiateDto.amount,
@@ -528,10 +523,7 @@ export class VoucherService {
     }
 
     const currency = 'GBP'; // Or get from config/product
-    const centralUserId =
-      paymentProvider === PaymentMethod.MCOM_WALLET
-        ? await this.requireCentralUserId(userId)
-        : undefined;
+    const centralUserId = await this.requireCentralUserId(userId);
     const seller = {
       userId: product.user.id,
       centralUserId: product.user.centralUserId,
@@ -555,6 +547,11 @@ export class VoucherService {
       contextReference: `voucher-purchase-${product.id}-${userId}`,
       intent: 'PURCHASE',
       splits: expectedSplits,
+      localContext: {
+        purpose: 'VOUCHER',
+        userId,
+        purchaseDetails: { ...purchaseDetails, paymentProvider },
+      },
       idempotencyKey: this.paymentProviderService.buildWalletKey(
         'voucher-capture',
         transactionId,
@@ -596,6 +593,13 @@ export class VoucherService {
         const paymentRepo = manager.getRepository(OrderPayment);
         const voucherRepo = manager.getRepository(Voucher);
         const _transactionRepo = manager.getRepository(VoucherTransaction);
+
+        // Serialise browser confirmation and the MCOM Pay webhook for the same
+        // user so one payment can only ever issue one voucher.
+        await manager.findOne(User, {
+          where: { id: userId },
+          lock: { mode: 'pessimistic_write' },
+        });
 
         // Idempotency check: only return a voucher tied to this exact payment.
         const existingPayment = await paymentRepo.findOne({
@@ -748,24 +752,40 @@ export class VoucherService {
         };
       });
     } catch (dbErr) {
+      // Concurrent webhook/browser completion may have already issued the
+      // voucher for this payment — return it instead of refunding.
+      try {
+        const existingPayment = await this.dataSource
+          .getRepository(OrderPayment)
+          .findOne({
+            where: [
+              { transactionId: paymentReference },
+              ...(paidChargeId ? [{ mcomChargeId: paidChargeId }] : []),
+            ],
+            relations: ['order'],
+          });
+        if (existingPayment) {
+          const existingVoucher = await this.dataSource
+            .getRepository(Voucher)
+            .findOne({
+              where: { order: { id: (existingPayment as any).order?.id } },
+            });
+          if (existingVoucher) return existingVoucher;
+        }
+      } catch {
+        // Fall through to the compensating refund.
+      }
+
       this.logger.error(
         `Database transaction failed for voucher purchase after payment was captured. Initiating compensating refund.`,
         dbErr,
       );
       try {
-        if (paymentProvider === PaymentMethod.MCOM_WALLET) {
-          await this.paymentProviderService.releaseWalletHold(
-            transactionId,
-            'Voucher purchase failed',
-          );
-        } else {
-          await this.paymentOrchestrator.refund({
-            rail: paymentProvider,
-            reference: transactionId,
-            amount,
-            reason: 'MCOM Mall voucher purchase failed',
-          });
-        }
+        await this.paymentOrchestrator.refundCharge(
+          paidChargeId || verification.transactionId || transactionId,
+          amount,
+          'MCOM Mall voucher purchase failed',
+        );
       } catch (refundErr) {
         this.logger.error(
           `Compensating refund also failed for voucher transaction ${transactionId}: ${refundErr.message}`,
@@ -832,6 +852,8 @@ export class VoucherService {
           externalId: `user:${product.user.id}`,
         },
       ),
+      returnUrl: initiateDto.returnUrl,
+      cancelUrl: initiateDto.cancelUrl,
       localContext: {
         purpose: 'VOUCHER_RELOAD',
         userId,
@@ -841,10 +863,7 @@ export class VoucherService {
       },
     };
 
-    const centralUserId =
-      initiateDto.paymentProvider === PaymentMethod.MCOM_WALLET && userId
-        ? await this.requireCentralUserId(userId)
-        : undefined;
+    const centralUserId = await this.requireCentralUserId(userId!);
     const initiated = await this.paymentOrchestrator.initiate({
       rail: initiateDto.paymentProvider,
       amount: initiateDto.amount,
@@ -926,10 +945,7 @@ export class VoucherService {
 
     const currency = 'GBP';
     this.validatePurchaseAmount(amount, product);
-    const centralUserId =
-      paymentProvider === PaymentMethod.MCOM_WALLET
-        ? await this.requireCentralUserId(userId)
-        : undefined;
+    const centralUserId = await this.requireCentralUserId(userId);
     const reloadSeller = {
       userId: product.user.id,
       centralUserId: product.user.centralUserId,
@@ -953,6 +969,12 @@ export class VoucherService {
       contextReference: `voucher-reload-${voucher.id}-${userId}`,
       intent: 'PURCHASE',
       splits: expectedSplits,
+      localContext: {
+        purpose: 'VOUCHER_RELOAD',
+        userId,
+        code,
+        amount,
+      },
       idempotencyKey: this.paymentProviderService.buildWalletKey(
         'voucher-reload-capture',
         transactionId,

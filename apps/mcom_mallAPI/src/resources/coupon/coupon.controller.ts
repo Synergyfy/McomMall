@@ -185,7 +185,13 @@ export class CouponController {
   initiateReload(
     @Req() req: AuthenticatedRequest,
     @Param('code') code: string,
-    @Body() dto: { amount: number; paymentMethod: string },
+    @Body()
+    dto: {
+      amount: number;
+      paymentMethod: string;
+      returnUrl?: string;
+      cancelUrl?: string;
+    },
   ) {
     return this.couponService.initiateCouponReload(code, dto, req.user.id);
   }

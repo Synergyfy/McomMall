@@ -37,6 +37,8 @@ export interface CreateStripeIntentRequest {
   amount?: number;
   currency?: string;
   idempotencyKey?: string;
+  returnUrl?: string;
+  cancelUrl?: string;
 }
 
 // Payload for PayPal Order
@@ -48,6 +50,8 @@ export interface CreatePaypalOrderRequest {
   // Keeping amount for backward compatibility
   amount?: number;
   idempotencyKey?: string;
+  returnUrl?: string;
+  cancelUrl?: string;
 }
 
 export interface RecordPaymentRequest {

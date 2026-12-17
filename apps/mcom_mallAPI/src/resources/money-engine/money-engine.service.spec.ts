@@ -997,7 +997,7 @@ describe('MoneyEngineService.contributeToVoucher', () => {
     ).rejects.toBeInstanceOf(BadRequestException);
 
     expect(paymentOrchestrator.refundCharge).toHaveBeenCalledWith(
-      'pi_over',
+      'charge-1',
       20,
     );
   });

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { Loader } from 'lucide-react';
 import {
@@ -33,6 +33,33 @@ export default function PricingPageClient() {
   const [selected, setSelected] = useState<SelectedPlan | null>(null);
   const searchParams = useSearchParams();
   const listingId = searchParams.get('listing_id');
+  const paypalState = searchParams.get('paypal');
+  const urlPlanName = searchParams.get('planName');
+  const urlPlanPrice = searchParams.get('planPrice');
+  const urlPlanVariantId = searchParams.get('planVariantId');
+
+  useEffect(() => {
+    if (
+      !selected &&
+      (paypalState === 'return' || paypalState === 'cancelled') &&
+      urlPlanName &&
+      urlPlanPrice &&
+      urlPlanVariantId
+    ) {
+      setSelected({
+        name: urlPlanName,
+        price: urlPlanPrice,
+        planVariantId: urlPlanVariantId,
+        isTrial: false,
+      });
+    }
+  }, [
+    selected,
+    paypalState,
+    urlPlanName,
+    urlPlanPrice,
+    urlPlanVariantId,
+  ]);
 
   // Prices and sellable variants come from the same admin-managed plan catalog
   // used by the customer app. Nothing is hardcoded here.
