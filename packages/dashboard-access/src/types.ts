@@ -132,6 +132,8 @@ export interface VisiblePage {
   href: string;
   views: PageViewDef[];
   children: VisiblePage[];
+  /** Effective access for the current audience. Disabled pages stay in the nav and lead to the denied screen. */
+  allowed: boolean;
 }
 
 export interface VisibleSection {
@@ -139,6 +141,8 @@ export interface VisibleSection {
   label: string;
   icon: NavIcon;
   pages: VisiblePage[];
+  /** Effective section gate. Disabled sections stay in the nav with their pages marked disallowed. */
+  allowed: boolean;
 }
 
 export interface ImpactPageRef {

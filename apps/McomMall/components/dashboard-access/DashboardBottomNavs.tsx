@@ -18,7 +18,6 @@ import {
 
 interface BaseBottomNavProps {
   activePath: string;
-  canAccessPage: (pageKey: string) => boolean;
   onNavigate: (href: string) => void;
 }
 
@@ -37,12 +36,10 @@ function handleNav(
 
 export function BusinessBottomNavView({
   activePath,
-  canAccessPage,
   onNavigate,
   onMore,
 }: BusinessBottomNavViewProps) {
-  const showLocalMall = canAccessPage('business.localmall');
-  const itemClass = (active: boolean) =>
+  const itemClass = () =>
     `flex flex-col items-center justify-center flex-1 py-1 group`;
   return (
     <nav
@@ -52,7 +49,7 @@ export function BusinessBottomNavView({
       <a
         href="/dashboard"
         onClick={(event) => handleNav(event, '/dashboard', onNavigate)}
-        className={itemClass(activePath === '/dashboard')}
+        className={itemClass()}
       >
         <div
           className={`p-1.5 rounded-xl transition-all duration-200 ${
@@ -76,40 +73,38 @@ export function BusinessBottomNavView({
         </span>
       </a>
 
-      {showLocalMall ? (
-        <a
-          href="/dashboard/localmall"
-          onClick={(event) =>
-            handleNav(event, '/dashboard/localmall', onNavigate)
-          }
-          className={itemClass(activePath.includes('/dashboard/localmall'))}
+      <a
+        href="/dashboard/localmall"
+        onClick={(event) =>
+          handleNav(event, '/dashboard/localmall', onNavigate)
+        }
+        className={itemClass()}
+      >
+        <div
+          className={`p-1.5 rounded-xl transition-all duration-200 ${
+            activePath.includes('/dashboard/localmall')
+              ? 'bg-orange-100 text-orange-600'
+              : 'text-gray-400 group-hover:text-gray-600'
+          }`}
         >
-          <div
-            className={`p-1.5 rounded-xl transition-all duration-200 ${
+          <MapPin
+            className={`w-6 h-6 ${
               activePath.includes('/dashboard/localmall')
-                ? 'bg-orange-100 text-orange-600'
-                : 'text-gray-400 group-hover:text-gray-600'
+                ? 'fill-orange-600/10'
+                : ''
             }`}
-          >
-            <MapPin
-              className={`w-6 h-6 ${
-                activePath.includes('/dashboard/localmall')
-                  ? 'fill-orange-600/10'
-                  : ''
-              }`}
-            />
-          </div>
-          <span
-            className={`text-[10px] font-bold mt-0.5 ${
-              activePath.includes('/dashboard/localmall')
-                ? 'text-orange-600'
-                : 'text-gray-400'
-            }`}
-          >
-            LocalMall
-          </span>
-        </a>
-      ) : null}
+          />
+        </div>
+        <span
+          className={`text-[10px] font-bold mt-0.5 ${
+            activePath.includes('/dashboard/localmall')
+              ? 'text-orange-600'
+              : 'text-gray-400'
+          }`}
+        >
+          LocalMall
+        </span>
+      </a>
 
       <button
         type="button"
@@ -134,12 +129,9 @@ const customerTab = (active: boolean) =>
 
 export function CustomerBottomNavView({
   activePath,
-  canAccessPage,
   onNavigate,
 }: BaseBottomNavProps) {
   const [showMore, setShowMore] = useState(false);
-  const showDiscover = canAccessPage('main.discover');
-  const showRewards = canAccessPage('main.rewards');
   const moreItems: {
     key: string;
     href: string;
@@ -170,7 +162,7 @@ export function CustomerBottomNavView({
       icon: User,
       label: 'Profile',
     },
-  ].filter((item) => canAccessPage(item.key));
+  ];
 
   useEffect(() => {
     setShowMore(false);
@@ -200,15 +192,9 @@ export function CustomerBottomNavView({
     label: string;
   }[] = [
     { id: 'home', href: '/dashboard', icon: Home, label: 'Home' },
-    ...(showDiscover
-      ? [{ id: 'discover' as const, href: '/dashboard/discover', icon: Compass, label: 'Discover' }]
-      : []),
-    ...(showRewards
-      ? [{ id: 'rewards' as const, href: '/dashboard/rewards', icon: Star, label: 'Rewards' }]
-      : []),
-    ...(moreItems.length > 0
-      ? [{ id: 'more' as const, icon: Grid3X3, label: 'More' }]
-      : []),
+    { id: 'discover', href: '/dashboard/discover', icon: Compass, label: 'Discover' },
+    { id: 'rewards', href: '/dashboard/rewards', icon: Star, label: 'Rewards' },
+    { id: 'more', icon: Grid3X3, label: 'More' },
   ];
 
   return (

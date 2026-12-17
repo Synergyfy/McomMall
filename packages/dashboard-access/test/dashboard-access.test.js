@@ -96,22 +96,39 @@ test('section gate preserves child choices and parent gate blocks descendants', 
   assert.equal(da.isPageAllowed('business', restored, 'service.manage'), false);
 });
 
-test('visible navigation omits disabled sections/pages and hidden-in-nav pages', () => {
+test('navigation keeps disabled pages/sections visible with allowed=false and omits hiddenInNav pages', () => {
   const states = [disabled('business', 'section', 'service'), disabled('business', 'page', 'main.wishlist')];
   const nav = da.getVisibleNavigation('business', states);
-  assert.equal(nav.some((section) => section.key === 'service'), false);
+
+  // Disabled sections remain in navigation; their pages stay clickable and lead
+  // to the denied screen, so the tree still contains every non-hidden page.
+  const service = nav.find((section) => section.key === 'service');
+  assert.ok(service);
+  assert.equal(service.allowed, false);
+  assert.equal(service.pages.length, 3);
+  assert.equal(service.pages.every((page) => page.allowed === false), true);
+  const bookings = service.pages.find((page) => page.key === 'service.bookings');
+  assert.equal(bookings.allowed, false);
+  assert.equal(bookings.children.length, 1);
+  assert.equal(bookings.children[0].allowed, false);
+
   const main = nav.find((section) => section.key === 'main');
-  assert.equal(main.pages.some((page) => page.key === 'main.wishlist'), false);
-  assert.equal(main.pages.some((page) => page.key === 'main.dashboard'), true);
+  assert.equal(main.allowed, true);
+  const wishlist = main.pages.find((page) => page.key === 'main.wishlist');
+  assert.ok(wishlist);
+  assert.equal(wishlist.allowed, false);
+  assert.equal(main.pages.find((page) => page.key === 'main.dashboard').allowed, true);
+
   const marketing = nav.find((section) => section.key === 'marketing');
   assert.equal(marketing.pages.some((page) => page.key === 'marketing.ads'), false);
-  const bookings = nav.find((section) => section.key === 'service');
-  assert.equal(bookings, undefined);
 
   const noCalendar = da.getVisibleNavigation('business', [disabled('business', 'page', 'service.bookings.calendar')]);
-  const service = noCalendar.find((section) => section.key === 'service');
-  const booking = service.pages.find((page) => page.key === 'service.bookings');
-  assert.equal(booking.children.length, 0);
+  const serviceNav = noCalendar.find((section) => section.key === 'service');
+  assert.equal(serviceNav.allowed, true);
+  const booking = serviceNav.pages.find((page) => page.key === 'service.bookings');
+  assert.equal(booking.allowed, true);
+  assert.equal(booking.children.length, 1);
+  assert.equal(booking.children[0].allowed, false);
 });
 
 test('route matching normalizes paths, ignores query strings, and is not a prefix match', () => {
@@ -216,11 +233,18 @@ test('customer catalog contains only customer pages, including My Orders', () =>
   const customerPurchases = da.getVisibleNavigation('customer', states).find(
     (section) => section.key === 'purchases',
   );
-  assert.equal(customerPurchases.pages.some((page) => page.label === 'My Orders'), false);
+  const customerOrders = customerPurchases.pages.find(
+    (page) => page.key === 'product.orders',
+  );
+  assert.ok(customerOrders);
+  assert.equal(customerOrders.allowed, false);
   const businessProduct = da.getVisibleNavigation('business', states).find(
     (section) => section.key === 'product',
   );
-  assert.equal(businessProduct.pages.some((page) => page.key === 'product.orders'), true);
+  assert.equal(
+    businessProduct.pages.find((page) => page.key === 'product.orders').allowed,
+    true,
+  );
 });
 
 test('surfaceForRole maps only customer and owner', () => {

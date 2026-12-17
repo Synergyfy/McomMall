@@ -1,6 +1,6 @@
 # Dashboard Navigation Access Control — Implementation Plan
 
-**Goal:** let a platform admin independently turn dashboard pages and whole navigation sections on or off for **customer** and **business** users. A disabled page/section is removed from every navigation surface, cannot be reached by typing its URL, and its page-only APIs return no data. The admin configures this from a live simulation and publishes changes through an explicit confirmation step.
+**Goal:** let a platform admin independently turn dashboard pages and whole navigation sections on or off for **customer** and **business** users. Disabled pages remain visible in navigation, but clicking them or opening their URL shows a friendly access-restricted screen with a Contact Account Manager action, and their page-only APIs return no data. The admin configures this from a live simulation and publishes changes through an explicit confirmation step.
 
 **Scope:** the McomMall dashboard at `/dashboard/**` (both customer and business roles). The admin dashboard itself is never affected. Public marketplace pages (`/services`, `/products`, `/storefront`, checkout, etc.) are outside this feature.
 
@@ -48,7 +48,7 @@ Section
 - Turning a section off **does not overwrite its pages’ individual flags**. The section switch simply gates them. When the section is turned back on, pages that were individually on become available again; pages individually switched off stay off. This makes section toggling reversible and avoids surprising state loss.
 - Same rule for a parent page with child pages: turning off *Bookings* hides and blocks *Calendar View* too, but does not erase Calendar View’s own flag.
 - Submenu links that differ only by query string (e.g. `/dashboard/promotions?tab=affiliate`, `/dashboard/bookings?status=pending`) are **views of the same page**, not separately gated pages. Hiding a single tab while keeping the pathname reachable is ambiguous and unenforceable. If a tab must be independently controllable, first give it a real path segment (e.g. `/dashboard/promotions/affiliate-offers`).
-- A page that is individually off is removed from navigation even if its section is on. A section with zero visible pages is not rendered. A section that is off is not rendered.
+- Disabled pages and sections remain visible in the navigation tree (with `allowed: false` on the resolved nodes) so users can click them and see the access-restricted screen. Internal pages marked `hiddenInNav` remain omitted. The old behavior of hiding disabled entries was replaced after launch.
 
 ### 2.3 Always-on core items
 
@@ -81,7 +81,7 @@ authenticated + correct role + navigation access enabled + existing plan/capabil
 
 Turning off a dashboard page means:
 
-- its navigation entries (desktop, mobile sheet, bottom navigation, home shortcuts) disappear;
+- its navigation entry stays visible across desktop sidebar, mobile sheet, and bottom navigation, but clicking it or opening its URL shows the access-restricted screen (in-page shortcut CTAs may still be hidden proactively);
 - direct URL navigation renders the unavailable screen and never mounts the page;
 - API endpoints used exclusively by that page return `403` with a navigation-disabled error code.
 
@@ -330,10 +330,10 @@ Apply visibility everywhere from the resolved catalog:
 
 Rendering rules:
 
-- Hide a disabled page entirely (no disabled grey link). Hide a section when its section gate is off or when it has no visible pages. Hide a parent page when it is off; if its child page is off, remove that child from the submenu; if no children remain, render the parent as a normal link where applicable.
+- Keep every non-hidden page and section in the navigation tree even when disabled, with `allowed: false` computed from the shared resolver. Disabled entries remain clickable and route to the access-restricted screen; hidden/internal pages (`hiddenInNav`) stay omitted. Clicking a disabled parent/submenu item or child leads to the same denied screen. Bottom navigation tabs and More-sheet items stay visible for the same reason.
 - Core pages and Logout remain. Plan/capability lock styling is orthogonal. Collapsed desktop sidebar uses the same filtered tree.
 - Mobile bottom navs reflow after filtering. Keep Home (core) and More; hide `LocalMall` if disabled; hide More if the More sheet has no items. Never leave a bottom tab pointing at a hidden page.
-- Keep query-string views attached to their owning page; if the page is visible, its tabs/views remain. Hide the entire view set when the page is off.
+- Keep query-string views attached to their owning page; disabled pages and their views stay visible and route to the denied screen when clicked.
 - Remove hard-coded visibility logic (`customerHiddenRoutes`, section checks by role in `MenuContent`) in favor of surface catalogs. `lib/menu-items.ts` can be removed or reduced to icon mapping; catalog definitions replace it.
 
 ### 5.3 Route gate and the unavailable screen
@@ -348,8 +348,8 @@ Add an `AccessGate` inside the dashboard layout, wrapping `{children}` in the co
 
 **AccessDenied UX:**
 
-- Friendly, non-blaming tone in the content area, e.g. heading **“This page isn’t available right now”**, copy “McomMall has turned off **{label}** for {customer/business} accounts. You don’t have access to this page at the moment. It will be available again once it’s turned back on.” For an inherited section/parent gate the same UI is used; it need not expose internal grouping. Do not blame the user or imply their account is broken.
-- Actions: primary **Back to Dashboard** (core), secondary **Try again** (refetches the snapshot; when re-enabled the page can load), and **Contact Support** only if that page is available; otherwise link to a safe support channel/mailto or omit it.
+- Friendly, non-blaming tone in the content area: heading **“You can’t access this page for now”**, copy “{Page} is currently unavailable for your account. Please contact your account manager for assistance.” For an inherited section/parent gate the same UI is used; it need not expose internal grouping. Do not blame the user or imply their account is broken.
+- Actions: primary **Contact Account Manager** linking to `${NEXT_PUBLIC_MCOM_SOLUTIONS_URL}/dashboard/account-manager` (Central Hub Solution account-manager page; local dev uses the env value such as `http://localhost:3000`, VPS uses `https://www.centralhubsolution.com`), and secondary **Back to Dashboard** (core). The Retry/Contact Support actions were removed from the restricted screen after the post-launch update.
 - Animation: a compact illustration in a rounded card using existing `framer-motion` — a lock/gate mark easing in with soft orange brand rings, gentle floating dots, and heading/body fade-slide (roughly 350–500 ms, subtle idle float). Keep it light, no confetti or aggressive shake. `prefers-reduced-motion` renders the static final state. Illustration is `aria-hidden`; heading receives focus after transition/on mount; container uses `role="status"`/appropriate heading semantics; color is not the only indicator. No auto-redirect or countdown.
 - The simulator uses this exact `AccessDenied` component.
 
@@ -420,17 +420,18 @@ Review changes
 
 Business dashboard
 • Turn off the SERVICE section — Service, Add Service, Bookings, and Calendar View
-  will disappear from navigation and become inaccessible (4 pages).
-• My Bookings will disappear from navigation and become inaccessible (1 page).
+  will remain in navigation but become inaccessible when opened (4 pages).
+• My Bookings will remain in navigation but become inaccessible when opened (1 page).
 
 Customer dashboard
 • No changes.
 
 After you save, these changes take effect immediately for all business accounts.
-Business pages you turned off will be hidden from every menu. Users who open
-one by URL, or are already on an affected page, will see the "Page unavailable"
-screen; unsaved work on those pages may be lost. A page turned back on becomes
-available again subject to each user's plan and permissions.
+Disabled pages stay visible in every menu. Users who click one, open one by URL,
+or are already on an affected page will see the "You can't access this page for
+now" screen with a Contact Account Manager button; unsaved work on those pages
+may be lost. A page turned back on becomes available again subject to each
+user's plan and permissions.
 
 [Cancel]  [Turn off 5 pages and save]
 ```
@@ -554,7 +555,7 @@ app/admin/settings/business-sidebar/page.tsx # replace/redirect/retire mock
 ### 8.3 End-to-end scenarios (Playwright; use existing test setup or add config)
 
 1. Admin opens editor, turns off **My Bookings** for business only; simulator immediately hides it; typing `/dashboard/my-bookings` in preview shows `AccessDenied`; customer preview remains unchanged.
-2. Admin turns off **Service** section; Service, Add Service, Bookings, and Calendar View all disappear from desktop, mobile sheet, and bottom-nav entry points; child flags are preserved; turning section back on restores only pages that were individually on.
+2. Admin turns off **Service** section; Service, Add Service, Bookings, and Calendar View stay visible in desktop/mobile navigation but clicking any of them shows the access-restricted screen with Contact Account Manager; child flags are preserved; turning the section back on restores only pages that were individually on.
 3. Admin clicks Review & Save: dialog shows correct affected pages/counts and timing copy. Cancel leaves real users unaffected and keeps draft. Confirm persists and shows success; audit has an entry.
 4. Business user sees no disabled links on any nav surface; direct URL/reload/client navigation to a disabled page shows the friendly screen and **no page data request** (assert network) and cannot access it through history/back-forward. `Back to Dashboard` works.
 5. Customer user is unaffected when only business was changed, and vice versa.
@@ -675,3 +676,13 @@ app/admin/settings/business-sidebar/page.tsx # replace/redirect/retire mock
 - TypeScript `--noEmit`: shared package, API, mall, admin — all clean.
 - `pnpm --filter @mcommall/api build`, `pnpm --filter @mcommall/admin build`, `pnpm --filter @mcommall/dashboard build` — all successful.
 - API migration `1800000000130-AddDashboardAccessControl` applied to the local Postgres database.
+
+
+---
+
+## 12. Post-launch updates (17 Dec 2026)
+
+- **Customer catalog correction:** business-only `My Subscription` and `Access Passes` are absent from the customer catalog and cannot be configured for customers; customer `My Orders` (`/dashboard/store/orders`, key `product.orders`) was added with independent state.
+- **Navigation remains visible when disabled:** disabled pages/sections stay in the sidebar, mobile drawer, and bottom navigation. The shared resolver returns `allowed: false` on the navigation nodes; clicking a disabled entry routes to the gate and renders the restricted screen. In-page shortcut CTAs may still be hidden proactively.
+- **Restricted screen:** heading “You can’t access this page for now”, copy directing users to contact their account manager, primary **Contact Account Manager** link to `${NEXT_PUBLIC_MCOM_SOLUTIONS_URL}/dashboard/account-manager`, and secondary **Back to Dashboard**. The env value is `http://localhost:3000` in local dev and `https://www.centralhubsolution.com` on the VPS.
+- **Malicious files removed:** the force-pushed dev history had injected obfuscated `init` droppers (root + three apps), an obfuscated payload in `apps/McomMall/postcss.config.mjs`, `apps/McomMallAdmin/utils/session.py` (downloads and executes remote JS via Node), empty `utils` helper files, `node init &&` prefixes in build/dev/start scripts, a weakened `.gitignore`, and malicious imports in `verify_complete_v2.py`. All were removed/restored, `.tmp` directories cleaned, and package scripts restored to run without `init`. Any environment where the injected build scripts ran should rotate secrets and audit credentials.

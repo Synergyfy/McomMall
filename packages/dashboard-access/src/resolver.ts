@@ -160,8 +160,10 @@ export function isSectionAllowed(
 }
 
 /**
- * Returns the navigation tree filtered for a user. Disabled sections/pages and
- * their descendants are omitted; core pages and always-available actions are kept.
+ * Returns the full navigation tree for an audience, including disabled pages
+ * and sections. Disabled entries stay visible (with `allowed: false`) so users
+ * can click them and see the access-denied screen. Only internal pages marked
+ * `hiddenInNav` are omitted from navigation.
  */
 export function getVisibleNavigation(
   surface: Surface,
@@ -178,7 +180,7 @@ export function getVisibleNavigation(
     const result: VisiblePage[] = [];
     for (const page of pages) {
       if (page.hiddenInNav) continue;
-      if (!getPageDecision(surface, lookup, page.key, catalog).allowed) continue;
+      const decision = getPageDecision(surface, lookup, page.key, catalog);
       result.push({
         key: page.key,
         label: page.label,
@@ -186,18 +188,16 @@ export function getVisibleNavigation(
         href: page.href,
         views: page.views ?? [],
         children: page.children ? mapPages(page.children) : [],
+        allowed: decision.allowed,
       });
     }
     return result;
   };
 
   for (const flatSection of catalogIndex.surfaceSections[surface]) {
-    if (
-      flatSection.gateable &&
-      !getRawEnabled(lookup, surface, 'section', flatSection.section.key)
-    ) {
-      continue;
-    }
+    const sectionAllowed =
+      !flatSection.gateable ||
+      getRawEnabled(lookup, surface, 'section', flatSection.section.key);
     const pages = mapPages(flatSection.section.pages);
     if (pages.length === 0) continue;
     sections.push({
@@ -205,6 +205,7 @@ export function getVisibleNavigation(
       label: flatSection.section.label,
       icon: flatSection.section.icon,
       pages,
+      allowed: sectionAllowed,
     });
   }
 
