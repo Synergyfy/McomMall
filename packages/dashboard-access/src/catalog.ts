@@ -43,15 +43,24 @@ const purchasePages = (): PageDef[] => [
   },
 ];
 
-const accountPages = (): PageDef[] => [
-  {
-    key: 'account.profile',
-    label: 'My Profile',
-    icon: 'user',
-    href: '/dashboard/my-profile',
-    routes: ['/dashboard/my-profile'],
-    core: true,
-  },
+/**
+ * Customer-facing "My Orders" view shares the orders route with the business
+ * Orders page, but each surface owns its own independent access state.
+ */
+const customerOrdersPage = (): PageDef => ({
+  key: 'product.orders',
+  label: 'My Orders',
+  icon: 'shopping-bag',
+  href: '/dashboard/store/orders',
+  routes: ['/dashboard/store/orders'],
+});
+
+/**
+ * Business plans, subscriptions and access passes are owner-only products.
+ * They must never appear in the customer catalog or be configurable for
+ * customers; customers only get self-service account pages.
+ */
+const businessOnlyAccountPages: PageDef[] = [
   {
     key: 'account.subscription',
     label: 'My Subscription',
@@ -71,6 +80,18 @@ const accountPages = (): PageDef[] => [
     href: '/dashboard/access-passes',
     routes: ['/dashboard/access-passes', '/dashboard/access-passes/redeem'],
   },
+];
+
+const accountPages = (includeBusinessOnly: boolean): PageDef[] => [
+  {
+    key: 'account.profile',
+    label: 'My Profile',
+    icon: 'user',
+    href: '/dashboard/my-profile',
+    routes: ['/dashboard/my-profile'],
+    core: true,
+  },
+  ...(includeBusinessOnly ? businessOnlyAccountPages : []),
   {
     key: 'account.wallet',
     label: 'Wallet',
@@ -493,7 +514,7 @@ const businessSections: SectionDef[] = [
     key: 'account',
     label: 'Account',
     icon: 'user',
-    pages: accountPages(),
+    pages: accountPages(true),
   },
 ];
 
@@ -585,13 +606,13 @@ const customerSections: SectionDef[] = [
     key: 'purchases',
     label: 'My Purchases',
     icon: 'history',
-    pages: purchasePages(),
+    pages: [customerOrdersPage(), ...purchasePages()],
   },
   {
     key: 'account',
     label: 'Account',
     icon: 'user',
-    pages: accountPages(),
+    pages: accountPages(false),
   },
 ];
 

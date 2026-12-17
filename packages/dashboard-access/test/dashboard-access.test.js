@@ -167,6 +167,62 @@ test('diffStates finds actual flag changes', () => {
   assert.deepEqual(changes[0], disabled('business', 'page', 'main.wishlist'));
 });
 
+test('customer catalog excludes business-only subscription and access-pass pages', () => {
+  const businessOnlyRoutes = [
+    '/dashboard/subscription',
+    '/dashboard/my-subscription',
+    '/dashboard/billing/success',
+    '/dashboard/membership-audits/membership',
+    '/dashboard/access-passes',
+    '/dashboard/access-passes/redeem',
+  ];
+  for (const route of businessOnlyRoutes) {
+    assert.equal(da.resolveRoute('customer', route), null, `customer should not own ${route}`);
+    assert.ok(da.resolveRoute('business', route), `business should own ${route}`);
+  }
+  assert.equal(da.resolveRoute('business', '/dashboard/subscription')?.pageKey, 'account.subscription');
+  assert.equal(da.resolveRoute('business', '/dashboard/access-passes')?.pageKey, 'account.access-passes');
+
+  // Admin change sets cannot target these business-only pages for customers.
+  const issues = da.validateAccessChanges([
+    disabled('customer', 'page', 'account.subscription'),
+    disabled('customer', 'page', 'account.access-passes'),
+  ]);
+  assert.deepEqual(
+    issues.map((issue) => issue.code),
+    ['SURFACE_MISMATCH', 'SURFACE_MISMATCH'],
+  );
+});
+
+test('customer catalog contains only customer pages, including My Orders', () => {
+  const nav = da.getVisibleNavigation('customer', []);
+  const shape = Object.fromEntries(
+    nav.map((section) => [section.label, section.pages.map((page) => page.label)]),
+  );
+  assert.deepEqual(shape, {
+    Main: ['Dashboard', 'Discover', 'Rewards', 'My Bookings', 'My Wishlist', 'Support Tickets'],
+    Explore: ['LocalMall', 'C-V / V-C', 'Interests'],
+    'My Purchases': ['My Orders', 'Reward History', 'Gift Card', 'My Vouchers', 'My Coupons'],
+    Account: ['My Profile', 'Wallet', 'Cashback'],
+  });
+
+  assert.equal(da.resolveRoute('customer', '/dashboard/store/orders')?.pageKey, 'product.orders');
+  assert.equal(da.resolveRoute('business', '/dashboard/store/orders')?.pageKey, 'product.orders');
+
+  // My Orders is configurable for customers independently of business Orders.
+  const states = [disabled('customer', 'page', 'product.orders')];
+  assert.equal(da.isPageAllowed('customer', states, 'product.orders'), false);
+  assert.equal(da.isPageAllowed('business', states, 'product.orders'), true);
+  const customerPurchases = da.getVisibleNavigation('customer', states).find(
+    (section) => section.key === 'purchases',
+  );
+  assert.equal(customerPurchases.pages.some((page) => page.label === 'My Orders'), false);
+  const businessProduct = da.getVisibleNavigation('business', states).find(
+    (section) => section.key === 'product',
+  );
+  assert.equal(businessProduct.pages.some((page) => page.key === 'product.orders'), true);
+});
+
 test('surfaceForRole maps only customer and owner', () => {
   assert.equal(da.surfaceForRole('owner'), 'business');
   assert.equal(da.surfaceForRole('CUSTOMER'), 'customer');
