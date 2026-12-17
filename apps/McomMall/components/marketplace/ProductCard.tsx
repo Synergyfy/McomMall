@@ -1,12 +1,21 @@
 'use client';
 
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { Heart, ShoppingCart, Star, Eye } from 'lucide-react';
+import { useSelector } from 'react-redux';
+import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
 import { PromotionalItem } from '@/lib/listing-data';
 import { useMarketplaceContext } from '@/context/MarketplaceContext';
+import {
+  useAddToWishlist,
+  useGetWishlist,
+  useRemoveFromWishlist,
+} from '@/service/wishlist/hook';
+import { RootState } from '@/service/store/store';
 
 interface ProductCardProps {
   product: PromotionalItem;
@@ -14,7 +23,23 @@ interface ProductCardProps {
 }
 
 export default function ProductCard({ product, viewMode = 'grid' }: ProductCardProps) {
+  const router = useRouter();
   const { setSelectedItem } = useMarketplaceContext();
+  const { accessToken } = useSelector((state: RootState) => state.auth);
+  const { data: wishlist } = useGetWishlist();
+  const { mutateAsync: addToWishlist, isPending: isAddingToWishlist } =
+    useAddToWishlist();
+  const { mutateAsync: removeFromWishlist, isPending: isRemovingFromWishlist } =
+    useRemoveFromWishlist();
+  const isWishlistPending = isAddingToWishlist || isRemovingFromWishlist;
+
+  const productId = product.id != null ? String(product.id) : '';
+  const isInWishlist = Boolean(
+    wishlist?.items?.some((item) => {
+      const itemId = item.product?.id ?? item.service?.id;
+      return itemId != null && String(itemId) === productId;
+    }),
+  );
 
   const isVoucherLike = ['vouchers', 'gift-cards', 'coupons'].includes(product.category.toLowerCase()) || 
                        (product.link && (product.link.includes('/vouchers/') || product.link.includes('/gift-cards/') || product.link.includes('/coupons/')));
@@ -34,6 +59,39 @@ export default function ProductCard({ product, viewMode = 'grid' }: ProductCardP
   const handleProductClick = () => {
     setSelectedItem(product);
   };
+
+  const handleWishlistToggle = async (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!productId) return;
+    if (!accessToken) {
+      toast.error('Please sign in to add items to your wishlist.');
+      return;
+    }
+
+    try {
+      if (isInWishlist) {
+        await removeFromWishlist(productId);
+        toast.success('Removed from your wishlist.');
+      } else {
+        await addToWishlist({ productId });
+        toast.success(`${product.title} added to your wishlist.`);
+      }
+    } catch (error: any) {
+      toast.error(error?.message || 'Failed to update wishlist.');
+    }
+  };
+
+  const handleViewProduct = (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setSelectedItem(product);
+    router.push(productLink);
+  };
+
+  const wishlistButtonLabel = isInWishlist
+    ? `Remove ${product.title} from wishlist`
+    : `Add ${product.title} to wishlist`;
 
   if (viewMode === 'list') {
     return (
@@ -66,8 +124,21 @@ export default function ProductCard({ product, viewMode = 'grid' }: ProductCardP
           {/* List view content... (kept same) */}
           <div className="flex justify-between items-start mb-2">
             <span className="text-sm text-gray-500 font-medium">{product.category}</span>
-            <Button variant="ghost" size="icon" className="h-8 w-8 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded-full">
-              <Heart className="h-5 w-5" />
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label={wishlistButtonLabel}
+              aria-pressed={isInWishlist}
+              title={isInWishlist ? 'Remove from wishlist' : 'Add to wishlist'}
+              disabled={isWishlistPending}
+              onClick={handleWishlistToggle}
+              className={cn(
+                "h-8 w-8 hover:text-red-500 hover:bg-red-50 rounded-full",
+                isInWishlist ? "text-red-500" : "text-gray-400",
+              )}
+            >
+              <Heart className={cn("h-5 w-5", isInWishlist && "fill-red-500 text-red-500")} />
             </Button>
           </div>
           <Link href={productLink} onClick={handleProductClick} className="group-hover:text-primary transition-colors">
@@ -102,7 +173,15 @@ export default function ProductCard({ product, viewMode = 'grid' }: ProductCardP
                 {isVoucherLike ? 'Buy Now' : 'Add to Cart'}
               </Button>
             </Link>
-            <Button variant="outline" size="icon" className="border-gray-200 hover:border-primary hover:text-primary">
+            <Button
+              type="button"
+              variant="outline"
+              size="icon"
+              aria-label={`View ${product.title}`}
+              title="View product"
+              onClick={handleViewProduct}
+              className="border-gray-200 hover:border-primary hover:text-primary"
+            >
               <Eye className="w-4 h-4" />
             </Button>
           </div>
@@ -156,11 +235,34 @@ export default function ProductCard({ product, viewMode = 'grid' }: ProductCardP
         </div>
 
         {/* Hover Actions */}
-        <div className="absolute top-3 right-3 flex flex-col gap-2 translate-x-10 opacity-0 group-hover:translate-x-0 group-hover:opacity-100 transition-all duration-300 z-10">
-          <Button variant="secondary" size="icon" className="h-9 w-9 bg-white hover:bg-red-50 text-gray-600 hover:text-red-500 shadow-md rounded-full transition-colors">
-            <Heart className="h-4 w-4" />
+        <div className="absolute top-3 right-3 flex flex-col gap-2 translate-x-10 opacity-0 group-hover:translate-x-0 group-hover:opacity-100 focus-within:translate-x-0 focus-within:opacity-100 transition-all duration-300 z-10">
+          <Button
+            type="button"
+            variant="secondary"
+            size="icon"
+            aria-label={wishlistButtonLabel}
+            aria-pressed={isInWishlist}
+            title={isInWishlist ? 'Remove from wishlist' : 'Add to wishlist'}
+            disabled={isWishlistPending}
+            onClick={handleWishlistToggle}
+            className={cn(
+              "h-9 w-9 bg-white hover:bg-red-50 shadow-md rounded-full transition-colors",
+              isInWishlist
+                ? "text-red-500 hover:text-red-500"
+                : "text-gray-600 hover:text-red-500",
+            )}
+          >
+            <Heart className={cn("h-4 w-4", isInWishlist && "fill-red-500 text-red-500")} />
           </Button>
-          <Button variant="secondary" size="icon" className="h-9 w-9 bg-white hover:bg-blue-50 text-gray-600 hover:text-blue-500 shadow-md rounded-full transition-colors">
+          <Button
+            type="button"
+            variant="secondary"
+            size="icon"
+            aria-label={`View ${product.title}`}
+            title="View product"
+            onClick={handleViewProduct}
+            className="h-9 w-9 bg-white hover:bg-blue-50 text-gray-600 hover:text-blue-500 shadow-md rounded-full transition-colors"
+          >
             <Eye className="h-4 w-4" />
           </Button>
         </div>
