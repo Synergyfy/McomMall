@@ -11,6 +11,7 @@ import {
 } from '@/service/membership/hooks';
 import { useGetPlans } from '@/service/plans/hooks';
 import PricingCheckoutClient from '@/app/pricing/components/PricingCheckoutClient';
+import { useDashboardAccess } from '@/components/dashboard-access/DashboardAccessProvider';
 import {
   PLAN_FEATURE_FLAGS,
   Plan,
@@ -65,6 +66,7 @@ function findVariant(
 }
 
 export default function MembershipPlansDashboard() {
+  const { canAccessPage } = useDashboardAccess();
   const { userRole } = useSelector((state: RootState) => state.auth);
   const [isMounted, setIsMounted] = useState(false);
   useEffect(() => setIsMounted(true), []);
@@ -373,13 +375,15 @@ export default function MembershipPlansDashboard() {
               />
             </button>
 
-            <Link
-              href="/dashboard/support-tickets"
-              className="group inline-flex items-center gap-2 rounded-full border border-gray-200 bg-white px-3.5 py-2 text-xs font-semibold text-gray-700 transition hover:border-[#ff6900]/40 hover:bg-orange-50/50 hover:text-[#ff6900]"
-            >
-              <HelpCircle className="h-3.5 w-3.5 text-[#ff6900]" />
-              Contact Support
-            </Link>
+            {canAccessPage('main.support-tickets') ? (
+              <Link
+                href="/dashboard/support-tickets"
+                className="group inline-flex items-center gap-2 rounded-full border border-gray-200 bg-white px-3.5 py-2 text-xs font-semibold text-gray-700 transition hover:border-[#ff6900]/40 hover:bg-orange-50/50 hover:text-[#ff6900]"
+              >
+                <HelpCircle className="h-3.5 w-3.5 text-[#ff6900]" />
+                Contact Support
+              </Link>
+            ) : null}
           </div>
         </div>
       </div>

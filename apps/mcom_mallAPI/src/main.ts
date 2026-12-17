@@ -5,7 +5,6 @@ import {
   Logger,
   ValidationPipe,
 } from '@nestjs/common';
-import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
 import { GlobalExceptionFilter } from './common/filters/global-exception.filter';
 import { CamelCaseInterceptor } from './interceptors/camel-case.interceptor';
@@ -59,8 +58,9 @@ async function configureApp(app: any) {
 
   app.setGlobalPrefix('api/v1');
 
+  // JwtAuthGuard is registered as the first APP_GUARD in AppModule so it runs
+  // before SubscriptionGuard and DashboardAccessGuard.
   const reflector = app.get(Reflector);
-  app.useGlobalGuards(new JwtAuthGuard(reflector));
 
   app.useGlobalPipes(new ValidationPipe({ transform: true }));
   app.useGlobalFilters(new GlobalExceptionFilter());

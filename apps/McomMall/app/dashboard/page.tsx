@@ -47,6 +47,7 @@ import { useCustomerPoints } from '@/context/CustomerPointsContext';
 import { useRouter } from 'next/navigation';
 import { AlertCircle, PackagePlus, CalendarPlus, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { useDashboardAccess } from '@/components/dashboard-access/DashboardAccessProvider';
 
 // --- TYPE DEFINITIONS ---
 
@@ -87,6 +88,7 @@ const ListingPackages: FC<{ pkg: ListingPackage }> = ({ pkg }) => (
 
 const DashboardPage: FC = () => {
   const router = useRouter();
+  const { canAccessPage } = useDashboardAccess();
   const { userName, userRole } = useSelector((state: RootState) => state.auth);
   const { points, addPoints } = useCustomerPoints();
   const { data: stats, isLoading: isLoadingStats } = useGetStats<OwnerStatsDto | CustomerStatsDto>();
@@ -158,7 +160,7 @@ const DashboardPage: FC = () => {
       {/* Setup Reminders */}
       {(skippedProducts || skippedServices) && (
         <div className="mb-8 flex flex-col gap-4">
-          {skippedProducts && (
+          {skippedProducts && canAccessPage('product.add') && (
             <div className="bg-gradient-to-r from-orange-50 to-red-50 border border-orange-200 rounded-2xl p-4 sm:p-6 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4 relative overflow-hidden">
               <div className="absolute top-0 right-0 p-4 opacity-10 pointer-events-none">
                 <PackagePlus size={100} />
@@ -181,7 +183,7 @@ const DashboardPage: FC = () => {
             </div>
           )}
 
-          {skippedServices && (
+          {skippedServices && canAccessPage('service.add') && (
             <div className="bg-gradient-to-r from-blue-50 to-indigo-50 border border-blue-200 rounded-2xl p-4 sm:p-6 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4 relative overflow-hidden">
               <div className="absolute top-0 right-0 p-4 opacity-10 pointer-events-none">
                 <CalendarPlus size={100} />

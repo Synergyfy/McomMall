@@ -100,6 +100,12 @@ export const SESSION_EVENTS = {
   EXPIRED: SESSION_EXPIRED_EVENT,
 } as const;
 
+export const DASHBOARD_ACCESS_DENIED_EVENT = 'mcom:dashboard-access-denied';
+
+export const DASHBOARD_ACCESS_EVENTS = {
+  DENIED: DASHBOARD_ACCESS_DENIED_EVENT,
+} as const;
+
 function isRejectedRefresh(error: unknown): boolean {
   const status = (error as { response?: { status?: number } })?.response?.status;
   // Only the refresh endpoint explicitly rejecting the token means the session
@@ -224,6 +230,20 @@ api.interceptors.response.use(
         if (typeof window !== 'undefined') {
           window.location.href = '/pricing';
         }
+      }
+      if (
+        error.response.data?.code === 'DASHBOARD_PAGE_DISABLED' &&
+        typeof window !== 'undefined'
+      ) {
+        // Let the dashboard access gate unmount the page and switch to the
+        // unavailable screen; never treat this as an auth/session failure.
+        window.dispatchEvent(
+          new CustomEvent(DASHBOARD_ACCESS_DENIED_EVENT, {
+            detail: {
+              pageKey: error.response.data?.details?.pageKey,
+            },
+          })
+        );
       }
     }
 

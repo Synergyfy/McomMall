@@ -12,8 +12,10 @@ import { WishlistService } from './wishlist.service';
 import { CreateWishlistDto } from './dto/create-wishlist.dto';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { Request } from 'express';
+import { DashboardPage } from '../dashboard-access/decorators/dashboard-page.decorator';
 
 @UseGuards(JwtAuthGuard)
+@DashboardPage('main.wishlist')
 @Controller('wishlist')
 export class WishlistController {
   constructor(private readonly wishlistService: WishlistService) {}

@@ -1,62 +1,25 @@
 'use client';
 
 import { FC } from 'react';
-import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
+import { useDashboardAccess } from '@/components/dashboard-access/DashboardAccessProvider';
+import { BusinessBottomNavView } from '@/components/dashboard-access/DashboardBottomNavs';
 
-import { LayoutDashboard, MapPin, Menu } from 'lucide-react';
-
-// ─── Regular dashboard nav items ──────────────────────────────────────────────
-interface BottomNavItemProps {
-  href: string;
-  icon: any;
-  label: string;
-  isActive: boolean;
-}
-
-const BottomNavItem: FC<BottomNavItemProps> = ({ href, icon: Icon, label, isActive }) => (
-  <Link href={href} className="flex flex-col items-center justify-center flex-1 py-1 group">
-    <div className={`p-1.5 rounded-xl transition-all duration-200 ${isActive ? 'bg-orange-100 text-orange-600' : 'text-gray-400 group-hover:text-gray-600'}`}>
-      <Icon className={`w-6 h-6 ${isActive ? 'fill-orange-600/10' : ''}`} />
-    </div>
-    <span className={`text-[10px] font-bold mt-0.5 ${isActive ? 'text-orange-600' : 'text-gray-400'}`}>
-      {label}
-    </span>
-  </Link>
-);
-
-// ─── Component ────────────────────────────────────────────────────────────────
 interface BottomNavProps {
   onMenuClick: () => void;
 }
 
 export const BottomNav: FC<BottomNavProps> = ({ onMenuClick }) => {
   const pathname = usePathname();
+  const router = useRouter();
+  const { canAccessPage } = useDashboardAccess();
 
-  // ── Regular dashboard bottom nav ──
   return (
-    <nav className="md:hidden fixed bottom-0 left-0 right-0 h-16 bg-white/80 backdrop-blur-md border-t border-gray-100 flex items-center justify-around px-2 z-50 pb-safe">
-      <BottomNavItem
-        href="/dashboard"
-        icon={LayoutDashboard}
-        label="Home"
-        isActive={pathname === '/dashboard'}
-      />
-      <BottomNavItem
-        href="/dashboard/localmall"
-        icon={MapPin}
-        label="LocalMall"
-        isActive={pathname.includes('/dashboard/localmall')}
-      />
-      <button
-        onClick={onMenuClick}
-        className="flex flex-col items-center justify-center flex-1 py-1 group"
-      >
-        <div className="p-1.5 rounded-xl text-gray-400 group-hover:text-gray-600 transition-all duration-200">
-          <Menu className="w-6 h-6" />
-        </div>
-        <span className="text-[10px] font-bold mt-0.5 text-gray-400">More</span>
-      </button>
-    </nav>
+    <BusinessBottomNavView
+      activePath={pathname}
+      canAccessPage={canAccessPage}
+      onNavigate={(href) => router.push(href)}
+      onMore={onMenuClick}
+    />
   );
 };

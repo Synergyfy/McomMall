@@ -4,6 +4,8 @@ import {
   ExecutionContext,
   UnauthorizedException,
 } from '@nestjs/common';
+// Registered as the first APP_GUARD so request.user is populated before other
+// global guards (subscription and dashboard navigation access) evaluate it.
 import { Reflector } from '@nestjs/core';
 import { IS_PUBLIC_KEY } from '../decorators/public.decorator';
 import { AuthGuard } from '@nestjs/passport';

@@ -38,9 +38,11 @@ import { GiftCardChartDataDto } from './dto/gift-card-chart-data.dto';
 import { SummaryStatisticsDto } from './dto/summary-statistics.dto';
 import { GiftCardTransactionHistoryDto } from './dto/gift-card-transaction-history.dto';
 
+import { DashboardPage } from '../dashboard-access/decorators/dashboard-page.decorator';
 @ApiTags('Gift Cards (Merchant)')
 @ApiBearerAuth()
 @UseGuards(JwtAuthGuard)
+@DashboardPage('marketing.gift-card')
 @Controller('merchant/gift-cards')
 export class GiftCardMerchantController {
   constructor(private readonly giftCardService: GiftCardService) {}

@@ -32,6 +32,11 @@ export default function SettingsPage() {
                     <h1 className="text-2xl font-bold text-slate-900">System Settings</h1>
                     <p className="text-slate-500">Live configuration persisted through the settings API</p>
                 </div>
+                <Link href="/admin/dashboard-access">
+                    <Button variant="outline" className="gap-2">
+                        Dashboard Access
+                    </Button>
+                </Link>
             </div>
 
             <Tabs defaultValue="integrations" className="w-full">

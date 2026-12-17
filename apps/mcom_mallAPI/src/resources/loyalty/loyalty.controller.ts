@@ -37,10 +37,12 @@ import { AllocatePointsDto } from './dto/allocate-points.dto';
 import { AllocatePointsBulkDto } from './dto/allocate-points-bulk.dto';
 import { PointTransactionType } from '../transaction/entities/point-transaction.entity';
 
+import { DashboardPage } from '../dashboard-access/decorators/dashboard-page.decorator';
 @ApiTags('Loyalty')
 @ApiBearerAuth()
 @UseGuards(JwtAuthGuard, RolesGuard)
 @Roles(UserRole.OWNER, UserRole.ADMIN)
+@DashboardPage('marketing.loyalty')
 @Controller('loyalty')
 export class LoyaltyController {
   constructor(private readonly loyaltyService: LoyaltyService) {}

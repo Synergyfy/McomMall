@@ -36,6 +36,7 @@ import {
   ApiBearerAuth,
 } from '@nestjs/swagger';
 
+import { DashboardPage } from '../dashboard-access/decorators/dashboard-page.decorator';
 @ApiTags('Product')
 @ApiBearerAuth()
 @Controller('product')
@@ -45,6 +46,7 @@ export class ProductController {
     private readonly listingsService: ListingsService,
   ) {}
 
+  @DashboardPage('product.add')
   @Post()
   @UseGuards(JwtAuthGuard)
   @ApiOperation({ summary: 'Create a new product' })
@@ -93,6 +95,7 @@ export class ProductController {
     return this.productService.create(createProductDto, business);
   }
 
+  @DashboardPage('product.catalog')
   @Get('/mine')
   @UseGuards(JwtAuthGuard)
   findAllByUser(@Req() req: Request) {
@@ -141,6 +144,7 @@ export class ProductController {
     return product;
   }
 
+  @DashboardPage('product.catalog')
   @Patch(':id')
   @UseGuards(JwtAuthGuard)
   update(
@@ -152,6 +156,7 @@ export class ProductController {
     return this.productService.update(id, updateProductDto, userId);
   }
 
+  @DashboardPage('product.catalog')
   @Delete(':id')
   @UseGuards(JwtAuthGuard)
   remove(@Param('id') id: string, @Req() req: Request) {

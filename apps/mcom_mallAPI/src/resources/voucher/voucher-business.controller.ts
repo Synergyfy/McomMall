@@ -28,8 +28,10 @@ import { UserRole } from '../../common/role.enum';
 import { VoucherProduct } from './entities/voucher-product.entity';
 import { Voucher } from './entities/voucher.entity';
 
+import { DashboardPage } from '../dashboard-access/decorators/dashboard-page.decorator';
 @ApiTags('Voucher Business')
 @ApiBearerAuth()
+@DashboardPage('marketing.vouchers')
 @Controller('business/vouchers')
 @UseGuards(JwtAuthGuard, RolesGuard)
 @Roles(UserRole.OWNER)
