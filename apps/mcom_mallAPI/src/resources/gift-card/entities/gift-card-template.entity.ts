@@ -85,6 +85,22 @@ export class GiftCardTemplate extends AbstractBaseEntity {
   allowReloading: boolean;
 
   @Expose()
+  @Column({ default: false })
+  allowGifting: boolean;
+
+  @Expose()
+  @Column({ default: false })
+  allowSharing: boolean;
+
+  @Expose()
+  @Column({ type: 'bigint', nullable: true, transformer: moneyTransformer })
+  maxReloadAmount?: number | null;
+
+  @Expose()
+  @Column({ type: 'int', nullable: true })
+  maxSharers?: number | null;
+
+  @Expose()
   @Column({ type: 'bigint', nullable: true, transformer: moneyTransformer })
   bonusThreshold: number;
 

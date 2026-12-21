@@ -30,8 +30,7 @@ import Link from 'next/link';
 
 import {
   useGetVoucherProducts,
-  useDeleteVoucherProduct,
-  useEditVoucherProduct,
+  useSetVoucherProductActive,
   useGetSoldVouchers
 } from '@/service/hooks/useVoucherService';
 import { VoucherProduct } from '@/service/vouchers/types';
@@ -39,6 +38,7 @@ import { useCapability } from '@/components/capability/CapabilityProvider';
 import { UsageMeter } from '@/components/capability/UsageMeter';
 import { CapabilityLockedNotice } from '@/components/capability/CapabilityLockedNotice';
 import { QuotaLockedBadge } from '@/components/capability/QuotaLockedBadge';
+import { TemplateStatusDialog } from '@/components/templates/TemplateStatusDialog';
 
 type TabType = 'active' | 'drafts' | 'expired' | 'redeemed' | 'scheduled';
 
@@ -48,16 +48,23 @@ export default function VoucherDashboard() {
   const [activeTab, setActiveTab] = useState<TabType>('active');
   const { voucherProducts, isLoading: isProductsLoading, mutate: refetchProducts } = useGetVoucherProducts();
   const { soldVouchers, isLoading: isSoldLoading } = useGetSoldVouchers();
-  const deleteVoucherProduct = useDeleteVoucherProduct();
-  const editVoucherProduct = useEditVoucherProduct();
+  const setVoucherProductActive = useSetVoucherProductActive();
+  const [selectedProduct, setSelectedProduct] = useState<VoucherProduct | null>(null);
 
   const displayedProducts = useMemo(() => {
     const list = voucherProducts ?? [];
     return list.filter(p => {
       // Expose fallback for items created prior to adding voucherType columns
       const pStatus = p.status || (p.isEnabled ? 'active' : 'draft');
-      if (activeTab === 'active') return pStatus === 'active';
-      if (activeTab === 'drafts') return pStatus === 'draft';
+      if (activeTab === 'active') return pStatus === 'active' && p.isEnabled !== false;
+      if (activeTab === 'drafts') {
+        return (
+          pStatus === 'draft' ||
+          pStatus === 'inactive' ||
+          pStatus === 'archived' ||
+          p.isEnabled === false
+        );
+      }
       if (activeTab === 'expired') return pStatus === 'expired' || (p.expiryDate && new Date(p.expiryDate) < new Date());
       if (activeTab === 'scheduled') return pStatus === 'scheduled';
       if (activeTab === 'redeemed') return false; // Handled separately if showing claimed logs
@@ -75,32 +82,31 @@ export default function VoucherDashboard() {
     ).length;
   }, [voucherProducts]);
 
-  // Handle Pause/Resume Toggle
-  const handleToggleStatus = async (product: VoucherProduct) => {
-    const currentStatus = product.status || (product.isEnabled ? 'active' : 'draft');
-    const newStatus = currentStatus === 'active' ? 'draft' : 'active';
-    const newEnabled = newStatus === 'active';
-    
-    try {
-      await editVoucherProduct({
-        id: product.id,
-        updatedProduct: { status: newStatus, isEnabled: newEnabled }
-      });
-      toast.success(`Campaign status updated to ${newStatus}`);
-      refetchProducts();
-    } catch (error) {
-      toast.error('Failed to update campaign status.');
-    }
+  // Deactivate / reactivate a voucher template with a confirmation modal
+  const handleShowToggleStatus = (product: VoucherProduct) => {
+    setSelectedProduct(product);
   };
 
-  // Delete Campaign
-  const handleDelete = async (id: string) => {
+  const handleConfirmToggleStatus = async () => {
+    if (!selectedProduct) return;
+    const nextEnabled = selectedProduct.isEnabled === false;
     try {
-      await deleteVoucherProduct(id);
-      toast.success('Voucher campaign deleted successfully!');
+      await setVoucherProductActive.mutateAsync({
+        id: selectedProduct.id,
+        isEnabled: nextEnabled,
+      });
+      toast.success(
+        nextEnabled
+          ? 'Voucher template reactivated and available in the marketplace again.'
+          : 'Voucher template deactivated. Existing vouchers still work.',
+      );
+      setSelectedProduct(null);
       refetchProducts();
-    } catch (error) {
-      toast.error('Failed to delete voucher campaign.');
+    } catch (error: any) {
+      toast.error(
+        error?.message ||
+          `Failed to ${nextEnabled ? 'reactivate' : 'deactivate'} voucher template.`,
+      );
     }
   };
 
@@ -190,7 +196,7 @@ export default function VoucherDashboard() {
       <div className="flex items-center gap-2 overflow-x-auto pb-2 border-b border-slate-200/50">
         {([
           { id: 'active', label: 'Active' },
-          { id: 'drafts', label: 'Drafts' },
+          { id: 'drafts', label: 'Inactive / Drafts' },
           { id: 'expired', label: 'Expired' },
           { id: 'scheduled', label: 'Scheduled' }
         ] as { id: TabType; label: string }[]).map(tab => (
@@ -232,10 +238,22 @@ export default function VoucherDashboard() {
                     className={`bg-white border border-[#e2e8f0] rounded-2xl p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 hover:shadow-md hover:border-primary-container/20 group transition-all ${p.quotaLocked ? 'opacity-50 grayscale' : ''}`}
                   >
                     <div className="flex items-center gap-4">
-                      <div className={`w-14 h-14 rounded-2xl flex items-center justify-center shrink-0 border ${
-                        isGift ? 'bg-amber-50 border-amber-200 text-amber-600' : 'bg-orange-50 border-orange-200 text-primary'
+                      <div className={`w-14 h-14 rounded-2xl flex items-center justify-center shrink-0 border overflow-hidden ${
+                        p.backgroundImage
+                          ? 'border-slate-200 bg-slate-100'
+                          : isGift ? 'bg-amber-50 border-amber-200 text-amber-600' : 'bg-orange-50 border-orange-200 text-primary'
                       }`}>
-                        {isGift ? <Gift size={24} /> : <Percent size={24} />}
+                        {p.backgroundImage ? (
+                          <img
+                            src={p.backgroundImage}
+                            alt=""
+                            className="h-full w-full object-cover"
+                          />
+                        ) : isGift ? (
+                          <Gift size={24} />
+                        ) : (
+                          <Percent size={24} />
+                        )}
                       </div>
                       <div>
                         <div className="flex items-center gap-2 flex-wrap">
@@ -264,7 +282,7 @@ export default function VoucherDashboard() {
                                   ? 'Rejected'
                                   : p.isEnabled
                                     ? 'Live'
-                                    : 'Draft'}
+                                    : 'Inactive'}
                           </span>
                         </div>
                         <p className="text-xs text-[#5a4136] mt-1 line-clamp-2">{p.description || 'No description provided.'}</p>
@@ -290,10 +308,16 @@ export default function VoucherDashboard() {
                         Edit
                       </button>
                       <button
-                        onClick={() => handleToggleStatus(p)}
-                        className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-[#5a4136] font-bold text-xs active:scale-95 transition-all"
+                        onClick={() => handleShowToggleStatus(p)}
+                        className={`px-4 py-2 rounded-xl font-bold text-xs active:scale-95 transition-all ${
+                          p.isEnabled !== false && (p.status || (p.isEnabled ? 'active' : 'draft')) === 'active'
+                            ? 'bg-red-50 text-red-700 hover:bg-red-100'
+                            : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                        }`}
                       >
-                        {p.status === 'active' || p.isEnabled ? 'Pause' : 'Resume'}
+                        {p.isEnabled !== false && (p.status || (p.isEnabled ? 'active' : 'draft')) === 'active'
+                          ? 'Deactivate'
+                          : 'Reactivate'}
                       </button>
                       <button
                         onClick={() => router.push(`/dashboard/vouchers/${p.id}/analytics`)}
@@ -301,13 +325,6 @@ export default function VoucherDashboard() {
                         title="Attribution Analytics"
                       >
                         <BarChart2 size={16} />
-                      </button>
-                      <button
-                        onClick={() => handleDelete(p.id)}
-                        className="p-2.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-xl active:scale-95 transition-all"
-                        title="Delete Campaign"
-                      >
-                        <Trash2 size={16} />
                       </button>
                     </div>
                   </div>
@@ -346,6 +363,22 @@ export default function VoucherDashboard() {
           Create Voucher
         </span>
       </button>
+      <TemplateStatusDialog
+        open={Boolean(selectedProduct)}
+        onOpenChange={(open) => {
+          if (!open && !setVoucherProductActive.isPending) setSelectedProduct(null);
+        }}
+        templateKind="voucher"
+        templateName={selectedProduct?.name}
+        action={
+          selectedProduct?.isEnabled !== false &&
+          (selectedProduct?.status || 'active') === 'active'
+            ? 'deactivate'
+            : 'reactivate'
+        }
+        isPending={setVoucherProductActive.isPending}
+        onProceed={handleConfirmToggleStatus}
+      />
       </>
       )}
     </div>

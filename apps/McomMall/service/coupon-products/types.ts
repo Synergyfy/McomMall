@@ -8,6 +8,7 @@ export interface CouponProduct {
   minCustomAmount: number | null;
   maxCustomAmount: number | null;
   allowReloading: boolean;
+  maxReloadAmount?: number | null;
   bonusThreshold: number | null;
   bonusAmount: number | null;
   isEnabled: boolean;
@@ -30,6 +31,7 @@ export interface CreateCouponProductDto {
   minCustomAmount?: number;
   maxCustomAmount?: number;
   allowReloading?: boolean;
+  maxReloadAmount?: number;
   bonusThreshold?: number;
   bonusAmount?: number;
   expiryDays?: number;

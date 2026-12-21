@@ -15,6 +15,7 @@ import { Business } from '../../listings/entities/listing.entity';
 import { GiftCardTemplate } from './gift-card-template.entity';
 import { User } from '../../users/entities/user.entity';
 import { GiftCardAsset } from './gift-card-asset.entity';
+import { GiftCardShare } from './gift-card-share.entity';
 
 export enum GiftCardDeliveryStatus {
   PENDING = 'PENDING',
@@ -131,6 +132,9 @@ export class GiftCard extends AbstractBaseEntity {
     cascade: true,
   })
   transactions: GiftCardTransaction[];
+
+  @OneToMany(() => GiftCardShare, (share) => share.giftCard)
+  shares: GiftCardShare[];
 
   @DeleteDateColumn()
   deletedAt?: Date;

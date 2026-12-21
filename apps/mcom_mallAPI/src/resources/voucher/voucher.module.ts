@@ -6,6 +6,8 @@ import { VoucherAdminController } from './voucher-admin.controller';
 import { Voucher } from './entities/voucher.entity';
 import { VoucherProduct } from './entities/voucher-product.entity';
 import { VoucherTransaction } from './entities/voucher-transaction.entity';
+import { VoucherShare } from './entities/voucher-share.entity';
+import { EmailModule } from '../email/email.module';
 import { Business } from '../listings/entities/listing.entity';
 import { User } from '../users/entities/user.entity';
 import { Order } from '../order/entities/order.entity';
@@ -26,11 +28,13 @@ import { CapabilityModule } from '../capability/capability.module';
       Voucher,
       VoucherProduct,
       VoucherTransaction,
+      VoucherShare,
       Business,
       User,
       Order,
       OrderPayment,
     ]),
+    EmailModule,
     forwardRef(() => WalletModule),
     PaymentsModule,
     forwardRef(() => CapabilityModule),

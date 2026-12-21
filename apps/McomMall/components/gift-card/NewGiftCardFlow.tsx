@@ -5,11 +5,13 @@ import ReactDOMServer from "react-dom/server";
 import { GiftCardTemplate } from "@/service/gift-card/types";
 import NewGiftCardPreview from "./NewGiftCardPreview";
 import Accordion from "./Accordion";
-import { UploadCloud } from "lucide-react";
+import { Gift, UploadCloud, User } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { resolveCardImage } from "@/lib/card-image";
 import GiftCardEmail from "./GiftCardEmail";
 import { useGetGiftCardAssets } from "@/service/hooks/useGiftCardService";
 import { AssetCategory, InitiatePurchaseDto } from "@/service/gift-cards/types";
+import { useGetUserProfile } from "@/service/user/hook";
 import PaymentModal from "./PaymentModal";
 import SuccessAnimation from "./SuccessAnimation";
 import { useImageCrop } from "@/components/media/ImageCropProvider";
@@ -18,7 +20,15 @@ interface Errors {
   recipientName?: string;
   recipientEmail?: string;
   customAmount?: string;
+  deliveryDate?: string;
 }
+
+const formatDateInput = (date: Date) => {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+};
 
 interface NewGiftCardFlowProps {
   template: GiftCardTemplate;
@@ -26,6 +36,7 @@ interface NewGiftCardFlowProps {
 
 const NewGiftCardFlow = ({ template }: NewGiftCardFlowProps) => {
   const { cropImage } = useImageCrop();
+  const { data: profile } = useGetUserProfile();
   const { assets, isLoading } = useGetGiftCardAssets(template.id);
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const [isPaymentModalOpen, setPaymentModalOpen] = useState(false);
@@ -34,7 +45,7 @@ const NewGiftCardFlow = ({ template }: NewGiftCardFlowProps) => {
   const [customAmountInput, setCustomAmountInput] = useState('');
 
   const [formData, setFormData] = useState({
-    recipientType: "someoneElse" as "myself" | "someoneElse",
+    recipientType: "myself" as "myself" | "someoneElse",
     amount: template.fixedAmounts?.[0] ?? template.minCustomAmount ?? 25,
     recipientName: "",
     senderName: "",
@@ -43,6 +54,9 @@ const NewGiftCardFlow = ({ template }: NewGiftCardFlowProps) => {
     design: {
       assetUrl: null as string | null,
       customImage: null as string | null,
+      backgroundImageUrl:
+        resolveCardImage(template as unknown as Parameters<typeof resolveCardImage>[0]) ?? null,
+      logoUrl: template.logoUrl ?? null,
       title: template.name,
       titleColor: template.textColor ?? "#000000",
       cardColor: template.backgroundColor ?? "#f0f0f0",
@@ -57,6 +71,23 @@ const NewGiftCardFlow = ({ template }: NewGiftCardFlowProps) => {
     },
   });
   const [errors, setErrors] = useState<Errors>({});
+  const canGift = Boolean(template.allowGifting);
+  const isGift = canGift && formData.recipientType === "someoneElse";
+  const selfName =
+    `${profile?.firstName ?? ""} ${profile?.lastName ?? ""}`.trim() ||
+    profile?.name ||
+    "";
+  const selfEmail = profile?.email || "";
+  const tomorrow = new Date();
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  const minDeliveryDate = formatDateInput(tomorrow);
+
+  const effectiveRecipientName = isGift
+    ? formData.recipientName
+    : selfName || formData.recipientName;
+  const effectiveRecipientEmail = isGift
+    ? formData.recipientEmail
+    : selfEmail || formData.recipientEmail;
 
   const categories = useMemo(() => {
     if (!assets) return [];
@@ -84,27 +115,27 @@ const NewGiftCardFlow = ({ template }: NewGiftCardFlowProps) => {
     }
   }, [categories, selectedCategory]);
 
-  useEffect(() => {
-    if (filteredAssets.length > 0) {
-      setFormData((prev) => ({
-        ...prev,
-        design: {
-          ...prev.design,
-          assetUrl: filteredAssets[0].url,
-        },
-      }));
-    }
-  }, [filteredAssets]);
-
   const validate = () => {
     const newErrors: Errors = {};
-    if (!formData.recipientName) {
-      newErrors.recipientName = "Recipient name is required.";
-    }
-    if (!formData.recipientEmail) {
-      newErrors.recipientEmail = "Recipient email is required.";
-    } else if (!/\S+@\S+\.\S+/.test(formData.recipientEmail)) {
-      newErrors.recipientEmail = "Email address is invalid.";
+    if (isGift) {
+      if (!formData.recipientName) {
+        newErrors.recipientName = "Recipient name is required.";
+      }
+      if (!formData.recipientEmail) {
+        newErrors.recipientEmail = "Recipient email is required.";
+      } else if (!/\S+@\S+\.\S+/.test(formData.recipientEmail)) {
+        newErrors.recipientEmail = "Email address is invalid.";
+      }
+      if (formData.delivery.type === "scheduled") {
+        if (!formData.delivery.date) {
+          newErrors.deliveryDate = "Please choose a delivery date.";
+        } else if (formData.delivery.date.getTime() < Date.now()) {
+          newErrors.deliveryDate = "Delivery date must be in the future.";
+        }
+      }
+    } else if (!selfEmail) {
+      newErrors.recipientEmail =
+        "We could not resolve your account email. Please refresh and try again.";
     }
 
     if (template.allowCustomAmount && customAmountInput) {
@@ -116,12 +147,36 @@ const NewGiftCardFlow = ({ template }: NewGiftCardFlowProps) => {
         template.maxCustomAmount !== undefined &&
         (value < template.minCustomAmount || value > template.maxCustomAmount)
       ) {
-        newErrors.customAmount = `Amount must be between $${template.minCustomAmount} and $${template.maxCustomAmount}.`;
+        newErrors.customAmount = `Amount must be between £${template.minCustomAmount} and £${template.maxCustomAmount}.`;
       }
     }
 
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
+  };
+
+  const handleRecipientTypeChange = (type: "myself" | "someoneElse") => {
+    if (type === "someoneElse" && !canGift) return;
+    setFormData((prev) => ({ ...prev, recipientType: type }));
+    setErrors((prev) => ({
+      ...prev,
+      recipientName: undefined,
+      recipientEmail: undefined,
+      deliveryDate: undefined,
+    }));
+  };
+
+  const handleDeliveryDateChange = (value: string) => {
+    setFormData((prev) => ({
+      ...prev,
+      delivery: {
+        ...prev.delivery,
+        date: value ? new Date(`${value}T12:00:00`) : null,
+      },
+    }));
+    if (errors.deliveryDate) {
+      setErrors((prev) => ({ ...prev, deliveryDate: undefined }));
+    }
   };
 
   const handleInputChange = (
@@ -208,8 +263,13 @@ const NewGiftCardFlow = ({ template }: NewGiftCardFlowProps) => {
   const handleSave = () => {
     const isValid = validate();
     if (isValid) {
+      const emailFormData = {
+        ...formData,
+        recipientName: effectiveRecipientName,
+        recipientEmail: effectiveRecipientEmail,
+      };
       const emailHtml = ReactDOMServer.renderToStaticMarkup(
-        <GiftCardEmail formData={formData} isPlaceholder={true} />
+        <GiftCardEmail formData={emailFormData} isPlaceholder={true} />
       );
 
       const selectedAsset = assets?.find(asset => asset.url === formData.design.assetUrl);
@@ -217,9 +277,18 @@ const NewGiftCardFlow = ({ template }: NewGiftCardFlowProps) => {
       const details: Omit<InitiatePurchaseDto, "paymentProvider"> = {
         templateId: template.id,
         amount: formData.amount,
-        recipientEmail: formData.recipientEmail,
-        recipientName: formData.recipientName,
-        personalMessage: formData.personalMessage,
+        recipientEmail: effectiveRecipientEmail,
+        recipientName: effectiveRecipientName,
+        ...(isGift
+          ? {
+              senderName: formData.senderName,
+              personalMessage: formData.personalMessage,
+              ...(formData.delivery.type === "scheduled" &&
+              formData.delivery.date
+                ? { deliveryDate: formData.delivery.date.toISOString() }
+                : {}),
+            }
+          : {}),
         assetId: selectedAsset?.id,
         htmlBody: emailHtml,
       };
@@ -248,7 +317,79 @@ const NewGiftCardFlow = ({ template }: NewGiftCardFlowProps) => {
       <div className="container mx-auto px-4 py-8">
         <div className="grid grid-cols-1 md:grid-cols-2 gap-12">
           <div>
-            <h1 className="text-3xl font-bold mb-6">Create Your Gift Card</h1>
+            <h1 className="text-3xl font-bold mb-4">Create Your Gift Card</h1>
+
+            <div className="mb-6">
+              <p className="mb-2 text-sm font-medium text-gray-700">
+                Who is this gift card for?
+              </p>
+              <div className="grid grid-cols-2 gap-3">
+                <button
+                  type="button"
+                  onClick={() => handleRecipientTypeChange("myself")}
+                  aria-pressed={!isGift}
+                  className={cn(
+                    "flex items-center gap-3 rounded-xl border-2 p-3 text-left transition-all",
+                    !isGift
+                      ? "border-orange-600 bg-orange-50 text-orange-700 shadow-sm"
+                      : "border-gray-200 bg-white text-gray-700 hover:border-orange-300"
+                  )}
+                >
+                  <span
+                    className={cn(
+                      "flex h-9 w-9 shrink-0 items-center justify-center rounded-full",
+                      !isGift ? "bg-orange-600 text-white" : "bg-gray-100 text-gray-600"
+                    )}
+                  >
+                    <User className="h-4 w-4" />
+                  </span>
+                  <span className="min-w-0">
+                    <span className="block text-sm font-bold">For You</span>
+                    <span className="block text-xs opacity-80">Added to your account</span>
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleRecipientTypeChange("someoneElse")}
+                  disabled={!canGift}
+                  aria-pressed={isGift}
+                  title={
+                    canGift
+                      ? undefined
+                      : "Gifting is not enabled for this gift card template."
+                  }
+                  className={cn(
+                    "flex items-center gap-3 rounded-xl border-2 p-3 text-left transition-all",
+                    isGift
+                      ? "border-orange-600 bg-orange-50 text-orange-700 shadow-sm"
+                      : "border-gray-200 bg-white text-gray-700 hover:border-orange-300",
+                    !canGift && "cursor-not-allowed opacity-50 hover:border-gray-200"
+                  )}
+                >
+                  <span
+                    className={cn(
+                      "flex h-9 w-9 shrink-0 items-center justify-center rounded-full",
+                      isGift ? "bg-orange-600 text-white" : "bg-gray-100 text-gray-600"
+                    )}
+                  >
+                    <Gift className="h-4 w-4" />
+                  </span>
+                  <span className="min-w-0">
+                    <span className="block text-sm font-bold">Gift Someone</span>
+                    <span className="block text-xs opacity-80">Send to a recipient</span>
+                  </span>
+                </button>
+              </div>
+              {!canGift && (
+                <p className="mt-2 text-xs text-gray-500">
+                  Gifting is not enabled for this card, so it can only be purchased for yourself.
+                </p>
+              )}
+              {!isGift && errors.recipientEmail && (
+                <p className="mt-2 text-xs text-red-500">{errors.recipientEmail}</p>
+              )}
+            </div>
+
             <div className="space-y-2">
               <Accordion title="1. Choose Value" isOpen={true}>
     {template.bonusAmount && template.bonusThreshold && (
@@ -299,9 +440,8 @@ const NewGiftCardFlow = ({ template }: NewGiftCardFlowProps) => {
                   </div>
                 )}
               </Accordion>
-            <Accordion title="2. Personalize your Card">
-              <div className="space-y-6">
-                {/* Recipient Info */}
+            {isGift && (
+              <Accordion title="2. Recipient Details" isOpen={true}>
                 <div className="space-y-4">
                   <div>
                     <label
@@ -330,22 +470,6 @@ const NewGiftCardFlow = ({ template }: NewGiftCardFlowProps) => {
                   </div>
                   <div>
                     <label
-                      htmlFor="senderName"
-                      className="block text-sm font-medium text-gray-700"
-                    >
-                      Sender Name (Optional)
-                    </label>
-                    <input
-                      type="text"
-                      id="senderName"
-                      name="senderName"
-                      value={formData.senderName || ""}
-                      onChange={handleInputChange}
-                      className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-orange-500 focus:border-orange-500"
-                    />
-                  </div>
-                  <div>
-                    <label
                       htmlFor="recipientEmail"
                       className="block text-sm font-medium text-gray-700"
                     >
@@ -371,6 +495,22 @@ const NewGiftCardFlow = ({ template }: NewGiftCardFlowProps) => {
                   </div>
                   <div>
                     <label
+                      htmlFor="senderName"
+                      className="block text-sm font-medium text-gray-700"
+                    >
+                      Sender Name (Optional)
+                    </label>
+                    <input
+                      type="text"
+                      id="senderName"
+                      name="senderName"
+                      value={formData.senderName || ""}
+                      onChange={handleInputChange}
+                      className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-orange-500 focus:border-orange-500"
+                    />
+                  </div>
+                  <div>
+                    <label
                       htmlFor="personalMessage"
                       className="block text-sm font-medium text-gray-700"
                     >
@@ -385,8 +525,24 @@ const NewGiftCardFlow = ({ template }: NewGiftCardFlowProps) => {
                       className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-orange-500 focus:border-orange-500"
                     />
                   </div>
+                  {template.allowSharing && (
+                    <p className="text-xs text-gray-500">
+                      Sharing is enabled for this card. After purchase you can
+                      invite friends from your gift card history; they must
+                      accept before they can spend.
+                    </p>
+                  )}
                 </div>
-
+              </Accordion>
+            )}
+            <Accordion
+              title={
+                isGift
+                  ? "3. Personalize your Card"
+                  : "2. Personalize your Card"
+              }
+            >
+              <div className="space-y-6">
                 {/* Card Design */}
                 <div className="space-y-4">
                   <label className="block text-sm font-medium text-gray-700">
@@ -594,81 +750,94 @@ const NewGiftCardFlow = ({ template }: NewGiftCardFlowProps) => {
                 </div>
               </div>
             </Accordion>
-            <Accordion title="3. Delivery Options">
-              <div className="space-y-4">
-                <div>
-                  <label className="block text-sm font-medium text-gray-700">
-                    When should we send the gift card?
-                  </label>
-                  <div className="mt-2 flex space-x-4">
-                    <label className="flex items-center">
-                      <input
-                        type="radio"
-                        name="delivery.type"
-                        value="now"
-                        checked={formData.delivery.type === "now"}
-                        onChange={() =>
-                          setFormData((prev) => ({
-                            ...prev,
-                            delivery: { ...prev.delivery, type: "now" },
-                          }))
-                        }
-                        className="form-radio h-4 w-4 text-orange-600 border-gray-300 focus:ring-orange-500"
-                      />
-                      <span className="ml-2 text-sm text-gray-700">
-                        Send Now
-                      </span>
-                    </label>
-                    <label className="flex items-center">
-                      <input
-                        type="radio"
-                        name="delivery.type"
-                        value="scheduled"
-                        checked={formData.delivery.type === "scheduled"}
-                        onChange={() =>
-                          setFormData((prev) => ({
-                            ...prev,
-                            delivery: { ...prev.delivery, type: "scheduled" },
-                          }))
-                        }
-                        className="form-radio h-4 w-4 text-orange-600 border-gray-300 focus:ring-orange-500"
-                      />
-                      <span className="ml-2 text-sm text-gray-700">
-                        Schedule for Later
-                      </span>
-                    </label>
-                  </div>
-                </div>
-                {formData.delivery.type === "scheduled" && (
+            {isGift && (
+              <Accordion title="4. Delivery Options" isOpen={true}>
+                <div className="space-y-4">
                   <div>
-                    <label
-                      htmlFor="delivery.date"
-                      className="block text-sm font-medium text-gray-700"
-                    >
-                      Delivery Date
+                    <label className="block text-sm font-medium text-gray-700">
+                      When should we send the gift card?
                     </label>
-                    <input
-                      type="date"
-                      id="delivery.date"
-                      name="delivery.date"
-                      onChange={(e) =>
-                        setFormData((prev) => ({
-                          ...prev,
-                          delivery: {
-                            ...prev.delivery,
-                            date: e.target.value
-                              ? new Date(e.target.value)
-                              : null,
-                          },
-                        }))
-                      }
-                      className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-orange-500 focus:border-orange-500"
-                    />
+                    <div className="mt-2 flex space-x-4">
+                      <label className="flex items-center">
+                        <input
+                          type="radio"
+                          name="delivery.type"
+                          value="now"
+                          checked={formData.delivery.type === "now"}
+                          onChange={() => {
+                            setFormData((prev) => ({
+                              ...prev,
+                              delivery: { ...prev.delivery, type: "now" },
+                            }));
+                            setErrors((prev) => ({
+                              ...prev,
+                              deliveryDate: undefined,
+                            }));
+                          }}
+                          className="form-radio h-4 w-4 text-orange-600 border-gray-300 focus:ring-orange-500"
+                        />
+                        <span className="ml-2 text-sm text-gray-700">
+                          Send Now
+                        </span>
+                      </label>
+                      <label className="flex items-center">
+                        <input
+                          type="radio"
+                          name="delivery.type"
+                          value="scheduled"
+                          checked={formData.delivery.type === "scheduled"}
+                          onChange={() =>
+                            setFormData((prev) => ({
+                              ...prev,
+                              delivery: { ...prev.delivery, type: "scheduled" },
+                            }))
+                          }
+                          className="form-radio h-4 w-4 text-orange-600 border-gray-300 focus:ring-orange-500"
+                        />
+                        <span className="ml-2 text-sm text-gray-700">
+                          Schedule for Later
+                        </span>
+                      </label>
+                    </div>
                   </div>
-                )}
-              </div>
-            </Accordion>
-            <Accordion title="4. Review & Pay">
+                  {formData.delivery.type === "scheduled" && (
+                    <div>
+                      <label
+                        htmlFor="deliveryDate"
+                        className="block text-sm font-medium text-gray-700"
+                      >
+                        Delivery Date
+                      </label>
+                      <input
+                        type="date"
+                        id="deliveryDate"
+                        name="deliveryDate"
+                        value={
+                          formData.delivery.date
+                            ? formatDateInput(formData.delivery.date)
+                            : ""
+                        }
+                        min={minDeliveryDate}
+                        onChange={(e) => handleDeliveryDateChange(e.target.value)}
+                        className={`mt-1 block w-full px-3 py-2 border ${
+                          errors.deliveryDate
+                            ? "border-red-500"
+                            : "border-gray-300"
+                        } rounded-md shadow-sm focus:outline-none focus:ring-orange-500 focus:border-orange-500`}
+                      />
+                      {errors.deliveryDate && (
+                        <p className="text-red-500 text-xs mt-1">
+                          {errors.deliveryDate}
+                        </p>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </Accordion>
+            )}
+            <Accordion
+              title={isGift ? "5. Review & Pay" : "3. Review & Pay"}
+            >
               <div className="space-y-4 text-sm">
                 <div className="flex justify-between">
                   <span className="font-medium text-gray-600">Amount:</span>
@@ -680,32 +849,51 @@ const NewGiftCardFlow = ({ template }: NewGiftCardFlowProps) => {
                         <span className="font-semibold">£{template.bonusAmount}</span>
                     </div>
                 )}
-                <div className="flex justify-between">
-                  <span className="font-medium text-gray-600">
-                    Recipient Name:
-                  </span>
-                  <span className="font-semibold">
-                    {formData.recipientName || "N/A"}
-                  </span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="font-medium text-gray-600">
-                    Recipient Email:
-                  </span>
-                  <span className="font-semibold">
-                    {formData.recipientEmail || "N/A"}
-                  </span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="font-medium text-gray-600">Delivery:</span>
-                  <span className="font-semibold">
-                    {formData.delivery.type === "now"
-                      ? "Send Immediately"
-                      : `Scheduled for ${
-                          formData.delivery.date?.toLocaleDateString() || "N/A"
-                        }`}
-                  </span>
-                </div>
+                {isGift ? (
+                  <>
+                    <div className="flex justify-between">
+                      <span className="font-medium text-gray-600">
+                        Recipient Name:
+                      </span>
+                      <span className="font-semibold">
+                        {effectiveRecipientName || "N/A"}
+                      </span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="font-medium text-gray-600">
+                        Recipient Email:
+                      </span>
+                      <span className="font-semibold break-all">
+                        {effectiveRecipientEmail || "N/A"}
+                      </span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="font-medium text-gray-600">Delivery:</span>
+                      <span className="font-semibold">
+                        {formData.delivery.type === "now"
+                          ? "Send Immediately"
+                          : `Scheduled for ${
+                              formData.delivery.date?.toLocaleDateString() || "N/A"
+                            }`}
+                      </span>
+                    </div>
+                  </>
+                ) : (
+                  <div className="flex justify-between">
+                    <span className="font-medium text-gray-600">
+                      Purchasing for:
+                    </span>
+                    <span className="font-semibold">Myself</span>
+                  </div>
+                )}
+                {template.expiryPeriodDays && (
+                  <div className="flex justify-between">
+                    <span className="font-medium text-gray-600">Valid for:</span>
+                    <span className="font-semibold">
+                      {template.expiryPeriodDays} days from purchase
+                    </span>
+                  </div>
+                )}
                 <div className="pt-4">
                   <button
                     onClick={handleSave}
@@ -719,7 +907,15 @@ const NewGiftCardFlow = ({ template }: NewGiftCardFlowProps) => {
           </div>
         </div>
           <div className="sticky top-8 self-start">
-            <NewGiftCardPreview formData={formData} />
+            <NewGiftCardPreview
+              formData={{
+                ...formData,
+                isGift,
+                expiryPeriodDays: template.expiryPeriodDays,
+                recipientName: effectiveRecipientName || "You",
+                recipientEmail: effectiveRecipientEmail || "",
+              }}
+            />
           </div>
         </div>
       </div>

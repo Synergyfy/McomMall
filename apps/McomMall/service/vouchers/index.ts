@@ -3,6 +3,8 @@ import {
   CreateVoucherProductDto,
   VoucherProduct,
   Voucher,
+  VoucherShare,
+  IncomingVoucherShare,
   InitiateReloadDto,
   VerifyReloadDto,
   UpdateVoucherProductDto,
@@ -46,6 +48,20 @@ export const deleteVoucherProduct = async (id: string): Promise<void> => {
   await api.delete(`/business/vouchers/products/${id}`);
 };
 
+export const setVoucherProductActive = async ({
+  id,
+  isEnabled,
+}: {
+  id: string;
+  isEnabled: boolean;
+}): Promise<VoucherProduct> => {
+  const { data } = await api.patch<VoucherProduct>(
+    `/business/vouchers/products/${id}/status`,
+    { status: isEnabled ? 'active' : 'inactive' },
+  );
+  return data;
+};
+
 export const getMyVouchers = async (): Promise<Voucher[]> => {
   const { data } = await api.get<Voucher[]>('/vouchers/my-vouchers');
   return data;
@@ -53,6 +69,41 @@ export const getMyVouchers = async (): Promise<Voucher[]> => {
 
 export const getMyVoucherById = async (id: string): Promise<Voucher> => {
   const { data } = await api.get<Voucher>(`/vouchers/my-vouchers/${id}`);
+  return data;
+};
+
+export const getIncomingVoucherShares = async (): Promise<IncomingVoucherShare[]> => {
+  const { data } = await api.get<IncomingVoucherShare[]>('/vouchers/shares/incoming');
+  return data;
+};
+
+export const getVouchersSharedWithMe = async (): Promise<Voucher[]> => {
+  const { data } = await api.get<Voucher[]>('/vouchers/shared-with-me');
+  return data;
+};
+
+export const listVoucherShares = async (id: string): Promise<VoucherShare[]> => {
+  const { data } = await api.get<VoucherShare[]>(`/vouchers/${id}/shares`);
+  return data;
+};
+
+export const inviteVoucherShare = async ({ id, email }: { id: string; email: string }): Promise<VoucherShare> => {
+  const { data } = await api.post<VoucherShare>(`/vouchers/${id}/shares`, { email });
+  return data;
+};
+
+export const acceptVoucherShare = async (shareId: string) => {
+  const { data } = await api.post(`/vouchers/shares/${shareId}/accept`);
+  return data;
+};
+
+export const declineVoucherShare = async (shareId: string) => {
+  const { data } = await api.post(`/vouchers/shares/${shareId}/decline`);
+  return data;
+};
+
+export const revokeVoucherShare = async ({ id, shareId }: { id: string; shareId: string }) => {
+  const { data } = await api.delete(`/vouchers/${id}/shares/${shareId}`);
   return data;
 };
 

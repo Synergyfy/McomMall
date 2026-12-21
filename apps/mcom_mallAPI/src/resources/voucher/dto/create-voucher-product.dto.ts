@@ -109,6 +109,50 @@ export class CreateVoucherProductDto {
   textColor?: string;
 
   @ApiProperty({
+    description: 'Whether this voucher can be reloaded with more funds.',
+    default: false,
+  })
+  @IsBoolean()
+  @IsOptional()
+  allowReloading?: boolean;
+
+  @ApiProperty({
+    description: 'Whether this voucher can be gifted to someone else.',
+    default: false,
+  })
+  @IsBoolean()
+  @IsOptional()
+  allowGifting?: boolean;
+
+  @ApiProperty({
+    description: 'Whether the buyer can share this voucher with friends.',
+    default: false,
+  })
+  @IsBoolean()
+  @IsOptional()
+  allowSharing?: boolean;
+
+  @ApiProperty({
+    description:
+      'Maximum amount allowed for a single reload. Required when allowReloading is enabled.',
+    required: false,
+  })
+  @IsNumber()
+  @Min(0.01)
+  @IsOptional()
+  maxReloadAmount?: number;
+
+  @ApiProperty({
+    description:
+      'Maximum number of friends that can be invited to share the voucher.',
+    required: false,
+  })
+  @IsInt()
+  @Min(1)
+  @IsOptional()
+  maxSharers?: number;
+
+  @ApiProperty({
     description: 'The threshold to trigger the bonus.',
     required: false,
   })

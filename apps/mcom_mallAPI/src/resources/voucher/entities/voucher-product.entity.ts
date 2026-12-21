@@ -50,6 +50,7 @@ export class VoucherProduct {
   @Column({ type: 'bigint', nullable: true, transformer: moneyTransformer })
   maxCustomAmount: number;
 
+  @Expose()
   @Column({
     type: 'enum',
     enum: VoucherUsage,
@@ -73,6 +74,7 @@ export class VoucherProduct {
   @Column({ type: 'varchar', length: 255, nullable: true })
   backgroundImage: string;
 
+  @Expose()
   @Column({ type: 'varchar', length: 50, nullable: true })
   textColor: string;
 
@@ -102,6 +104,22 @@ export class VoucherProduct {
   @Expose()
   @Column({ default: false })
   allowReloading: boolean;
+
+  @Expose()
+  @Column({ default: false })
+  allowGifting: boolean;
+
+  @Expose()
+  @Column({ default: false })
+  allowSharing: boolean;
+
+  @Expose()
+  @Column({ type: 'bigint', nullable: true, transformer: moneyTransformer })
+  maxReloadAmount?: number | null;
+
+  @Expose()
+  @Column({ type: 'int', nullable: true })
+  maxSharers?: number | null;
 
   @Expose()
   @Column({ type: 'varchar', length: 50, default: 'gift_voucher' })

@@ -16,6 +16,7 @@ import GiftCardCard from '@/components/marketplace/GiftCardCard';
 import Pagination from '@/components/marketplace/Pagination';
 import { useGetPublicGiftCards } from '@/service/marketplace/discovery';
 import { PromotionalItem } from '@/lib/listing-data';
+import { resolveCardImage } from '@/lib/card-image';
 
 const ITEMS_PER_PAGE = 12;
 
@@ -31,6 +32,10 @@ type MarketItem = {
     image?: string;
     url?: string;
     backgroundImage?: string;
+    backgroundImageUrl?: string | null;
+    backgroundColor?: string | null;
+    textColor?: string | null;
+    logoUrl?: string | null;
     media?: string[] | null;
     category?: string;
 };
@@ -54,7 +59,7 @@ export default function GiftCardsPage() {
         return giftCardsData.data.map((item: MarketItem) => {
             const title = item.title || item.name || 'Untitled Gift Card';
             const price = item.price || item.amount || item.fixedAmounts?.[0] || 0;
-            const image = item.imageUrl || item.image || item.url || item.backgroundImage || (item.media && item.media[0]) || '/placeholder.png';
+            const image = resolveCardImage(item) || '/placeholder.png';
 
             return {
                 id: item.id,
@@ -68,6 +73,10 @@ export default function GiftCardsPage() {
                 allowCustomAmount: (item as any).allowCustomAmount,
                 minCustomAmount: (item as any).minCustomAmount,
                 maxCustomAmount: (item as any).maxCustomAmount,
+                backgroundImageUrl: item.backgroundImageUrl ?? undefined,
+                backgroundColor: item.backgroundColor,
+                textColor: item.textColor,
+                logoUrl: item.logoUrl ?? undefined,
             } as PromotionalItem;
         });
     }, [giftCardsData]);

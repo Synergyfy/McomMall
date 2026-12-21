@@ -16,6 +16,7 @@ import VoucherCard from '@/components/marketplace/VoucherCard';
 import Pagination from '@/components/marketplace/Pagination';
 import { useGetPublicCoupons } from '@/service/marketplace/discovery';
 import { PromotionalItem } from '@/lib/listing-data';
+import { resolveCardImage } from '@/lib/card-image';
 
 const ITEMS_PER_PAGE = 12;
 
@@ -31,6 +32,7 @@ type MarketItem = {
     image?: string;
     url?: string;
     backgroundImage?: string | null;
+    backgroundImageUrl?: string | null;
     media?: string[] | null;
     category?: string;
 };
@@ -59,7 +61,7 @@ export default function CouponsPage() {
         return couponsData.data.map((item: MarketItem) => {
             const title = item.title || item.name || (item as any).couponCode || (item as any).couponName || 'Untitled Coupon';
             const price = item.price || item.amount || item.fixedAmounts?.[0] || 0;
-            const image = item.imageUrl || item.image || item.url || item.backgroundImage || (item.media && item.media[0]) || '/placeholder.png';
+            const image = resolveCardImage(item) || '/placeholder.png';
 
             return {
                 id: item.id,
@@ -75,6 +77,9 @@ export default function CouponsPage() {
                 allowCustomAmount: (item as any).allowCustomAmount,
                 minCustomAmount: (item as any).minCustomAmount,
                 maxCustomAmount: (item as any).maxCustomAmount,
+                description: (item as any).description,
+                backgroundImage: resolveCardImage(item),
+                textColor: (item as any).textColor,
             } as PromotionalItem;
         });
     }, [couponsData]);
@@ -143,7 +148,7 @@ export default function CouponsPage() {
 
                 {/* Content */}
                 {isLoading ? (
-                    <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3 md:gap-6">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3 md:gap-6">
                         {[...Array(8)].map((_, i) => (
                             <div key={i} className="h-64 md:h-80 bg-white rounded-xl shadow-sm animate-pulse" />
                         ))}
@@ -155,7 +160,7 @@ export default function CouponsPage() {
                         transition={{ duration: 0.5 }}
                         className={
                             viewMode === 'grid'
-                                ? "grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3 md:gap-6"
+                                ? "grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3 md:gap-6"
                                 : "flex flex-col gap-4"
                         }
                     >

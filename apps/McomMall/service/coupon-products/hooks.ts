@@ -84,6 +84,23 @@ export const useEditCouponProduct = (id: string) => {
   });
 };
 
+export const useSetCouponProductActive = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      id,
+      isEnabled,
+    }: {
+      id: string;
+      isEnabled: boolean;
+    }) => api.patch(`/business/coupon-products/${id}`, { isEnabled }),
+    onSuccess: (_data, variables) => {
+      queryClient.invalidateQueries({ queryKey: ['coupon-products'] });
+      queryClient.invalidateQueries({ queryKey: ['couponProduct', variables.id] });
+    },
+  });
+};
+
 export const useDeleteCouponProduct = () => {
   const queryClient = useQueryClient();
   return useMutation({

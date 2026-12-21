@@ -9,11 +9,12 @@ import { Button } from '@/components/ui/button';
 import ServiceSafetyCard from '@/app/(public)/services/[id]/components/ServiceSafetyCard';
 import ServiceGallery from '@/app/(public)/services/[id]/components/ServiceGallery';
 import { useMarketplaceContext } from '@/context/MarketplaceContext';
-import VoucherPurchaseModal from '@/app/(public)/listings/[id]/components/VoucherPurchaseModal';
 import VoucherPaymentSuccessModal from '@/components/VoucherPaymentSuccessModal';
+import NewVoucherFlow from '@/components/voucher/NewVoucherFlow';
 import { Voucher, VoucherProduct } from '@/service/vouchers/types';
 import VoucherCard from '@/components/marketplace/VoucherCard';
 import { PromotionalItem } from '@/lib/listing-data';
+import { resolveCardImage } from '@/lib/card-image';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { useEffect } from 'react';
 
@@ -39,7 +40,7 @@ export default function VoucherPage() {
     const isLoading = productLoading || issuedLoading;
     const isError = isPossiblyCode ? issuedError : productError;
 
-    const [isPurchaseModalOpen, setIsPurchaseModalOpen] = useState(false);
+    const [isBuying, setIsBuying] = useState(false);
     const [isSuccessModalOpen, setIsSuccessModalOpen] = useState(false);
     const [purchasedVoucher, setPurchasedVoucher] = useState<Voucher | null>(null);
 
@@ -59,23 +60,39 @@ export default function VoucherPage() {
     }
 
     const handleBuyNow = () => {
-        setIsPurchaseModalOpen(true);
+        setIsBuying(true);
     };
 
     const handlePurchaseSuccess = (voucher: Voucher) => {
-        setIsPurchaseModalOpen(false);
+        setIsBuying(false);
         setPurchasedVoucher(voucher);
         setIsSuccessModalOpen(true);
-    };
-
-    const handleClosePurchaseModal = () => {
-        setIsPurchaseModalOpen(false);
     };
 
     const handleCloseSuccessModal = () => {
         setIsSuccessModalOpen(false);
         setPurchasedVoucher(null);
     };
+
+    if (isBuying && displayVoucher) {
+        return (
+            <div className="min-h-screen bg-gray-50 pb-12 pt-3">
+                <div className="container mx-auto px-4 py-4">
+                    <Button
+                        variant="ghost"
+                        onClick={() => setIsBuying(false)}
+                        className="mb-4"
+                    >
+                        <ArrowLeft className="w-4 h-4 mr-2" /> Back to Details
+                    </Button>
+                    <NewVoucherFlow
+                        product={displayVoucher}
+                        onPurchaseSuccess={handlePurchaseSuccess}
+                    />
+                </div>
+            </div>
+        );
+    }
 
     // Safe property access
     const title = displayVoucher.name || (cachedItem as any)?.title || 'Voucher';
@@ -86,16 +103,13 @@ export default function VoucherPage() {
 
     const status = displayVoucher.isEnabled === false ? 'Unavailable' : 'Available';
 
-    const images = (displayVoucher.media && displayVoucher.media.length > 0)
-        ? displayVoucher.media
-        : (displayVoucher.backgroundImage
-            ? [displayVoucher.backgroundImage]
-            : ((displayVoucher as any).image ? [(displayVoucher as any).image] : ['/placeholder.png']));
+    const cardImage = resolveCardImage(displayVoucher as any) || '/placeholder.png';
 
     const promotionalItemFormat: PromotionalItem = {
         id: displayVoucher?.id || '',
         title: title,
-        image: images[0] || '/placeholder.png',
+        description: displayVoucher?.description || undefined,
+        image: cardImage,
         category: 'Voucher',
         items_left: 0,
         price:
@@ -107,7 +121,12 @@ export default function VoucherPage() {
         bonusAmount: displayVoucher?.bonusAmount,
         bonusThreshold: displayVoucher?.bonusThreshold,
         link: '#',
-        expiryDate: displayVoucher?.expiryDays?.toString()
+        expiryDays: displayVoucher?.expiryDays,
+        expiryDate:
+            displayVoucher?.expiryDate ||
+            displayVoucher?.expiryDays?.toString(),
+        backgroundImage: (displayVoucher as any)?.backgroundImage ?? undefined,
+        textColor: displayVoucher?.textColor ?? undefined,
     };
 
     return (
@@ -169,7 +188,50 @@ export default function VoucherPage() {
                             </div>
                             <p className="text-gray-700">Name: <span className="font-bold">{title}</span></p>
                             <p className="text-gray-700">Value: {amountDisplay}</p>
-                            {displayVoucher.description && <p className="text-gray-600 mt-2">{displayVoucher.description}</p>}
+                            {displayVoucher.expiryDays && (
+                                <p className="text-gray-700">
+                                    Valid for: <span className="font-semibold">{displayVoucher.expiryDays} days from purchase</span>
+                                </p>
+                            )}
+                            {displayVoucher.expiryDate && !displayVoucher.expiryDays && (
+                                <p className="text-gray-700">
+                                    Expires:{' '}
+                                    <span className="font-semibold">
+                                        {new Date(displayVoucher.expiryDate).toLocaleDateString('en-GB', {
+                                            day: '2-digit',
+                                            month: 'short',
+                                            year: 'numeric',
+                                        })}
+                                    </span>
+                                </p>
+                            )}
+                            {displayVoucher.usage && (
+                                <p className="text-gray-700">
+                                    Usage:{' '}
+                                    <span className="font-semibold">
+                                        {displayVoucher.usage === 'online_only'
+                                            ? 'Online only'
+                                            : displayVoucher.usage === 'instore_only'
+                                              ? 'In-store only'
+                                              : 'Online & in-store'}
+                                    </span>
+                                </p>
+                            )}
+                            {displayVoucher.allowPartialRedemption && (
+                                <p className="text-gray-700">
+                                    Partial redemption: <span className="font-semibold">Allowed</span>
+                                </p>
+                            )}
+                            {displayVoucher.allowReloading && (
+                                <p className="text-gray-700">
+                                    Reloadable: <span className="font-semibold">Yes</span>
+                                </p>
+                            )}
+                            {displayVoucher.description && (
+                                <p className="text-gray-600 mt-4 whitespace-pre-wrap border-t border-dashed border-gray-100 pt-4">
+                                    {displayVoucher.description}
+                                </p>
+                            )}
                         </div>
 
                         {/* Issued Voucher Info (if viewing by code) */}
@@ -252,19 +314,7 @@ export default function VoucherPage() {
                 </div>
             </div>
 
-            {/* Modals */}
-            {/* We need full voucherProduct for the modal. If cachedItem is all we have, modal might break if it relies on specific fields like id, fixedAmounts etc. 
-            Ideally useGetVoucherProduct fetches quickly. If not, we block or show loader in modal? 
-            The modal expects 'product' prop. */}
-            {displayVoucher && (
-                <VoucherPurchaseModal
-                    product={displayVoucher}
-                    isOpen={isPurchaseModalOpen}
-                    onClose={handleClosePurchaseModal}
-                    onPurchaseSuccess={handlePurchaseSuccess}
-                />
-            )}
-
+            {/* Purchase success */}
             {purchasedVoucher && (
                 <VoucherPaymentSuccessModal
                     isOpen={isSuccessModalOpen}

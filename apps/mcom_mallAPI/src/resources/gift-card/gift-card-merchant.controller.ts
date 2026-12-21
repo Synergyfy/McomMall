@@ -5,6 +5,7 @@ import {
   Body,
   Param,
   Put,
+  Patch,
   Delete,
   UseGuards,
   Query,
@@ -23,6 +24,7 @@ import {
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { CreateGiftCardTemplateDto } from './dto/create-gift-card-template.dto';
 import { UpdateGiftCardTemplateDto } from './dto/update-gift-card-template.dto';
+import { SetGiftCardTemplateActiveDto } from './dto/set-gift-card-template-active.dto';
 import { UpdateGiftCardSettingsDto } from './dto/update-gift-card-settings.dto';
 import { AdjustBalanceDto } from './dto/adjust-balance.dto';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
@@ -133,6 +135,20 @@ export class GiftCardMerchantController {
   @ApiOperation({ summary: 'Get a single gift card template by ID' })
   findTemplateById(@Param('id') id: string, @CurrentUser() user: User) {
     return this.giftCardService.findTemplateByIdForOwner(id, user.id);
+  }
+
+  @Patch('templates/:id/status')
+  @ApiOperation({
+    summary: 'Deactivate or reactivate a gift card template',
+    description:
+      'Deactivated templates are hidden from the marketplace and cannot be purchased. Already-issued gift cards keep working.',
+  })
+  setTemplateActive(
+    @Param('id') id: string,
+    @CurrentUser() user: User,
+    @Body() dto: SetGiftCardTemplateActiveDto,
+  ) {
+    return this.giftCardService.setTemplateActive(id, user.id, dto.isActive);
   }
 
   @Put('templates/:id')

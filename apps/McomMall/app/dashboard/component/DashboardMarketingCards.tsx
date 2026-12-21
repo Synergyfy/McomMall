@@ -2,7 +2,7 @@
 
 import React from 'react';
 import { motion } from 'framer-motion';
-import { Gift, Ticket, Sparkles, Tag, Zap, Timer, ShieldCheck, Pencil, Trash2, Clock } from 'lucide-react';
+import { Gift, Ticket, Sparkles, Tag, Zap, Timer, ShieldCheck, Pencil, Trash2, Clock, Power, PowerOff } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { CURRENCY, stripHtmlText } from '@/lib/utils';
@@ -39,7 +39,7 @@ interface GiftCardProps {
         bonusAmount?: number;
     } & ApprovalFields;
     onEdit: (id: string) => void;
-    onDelete: (id: string) => void;
+    onToggleActive: (id: string) => void;
 }
 
 const GoldenRibbon = () => (
@@ -76,12 +76,12 @@ const PinstripePattern = () => (
     </svg>
 );
 
-export const DashboardGiftCard: React.FC<GiftCardProps> = ({ template, onEdit, onDelete }) => {
+export const DashboardGiftCard: React.FC<GiftCardProps> = ({ template, onEdit, onToggleActive }) => {
     return (
         <motion.div
             initial={{ opacity: 0, scale: 0.95 }}
             animate={{ opacity: 1, scale: 1 }}
-            className="group relative aspect-[1.58/1] w-full max-w-[340px] mx-auto"
+            className={`group relative aspect-[1.58/1] w-full max-w-[340px] mx-auto ${!template.isActive ? 'opacity-75' : ''}`}
         >
             <div className="absolute inset-0 rounded-[2rem] overflow-hidden shadow-xl border-4 border-white/10 bg-white">
                 <img
@@ -135,11 +135,19 @@ export const DashboardGiftCard: React.FC<GiftCardProps> = ({ template, onEdit, o
                         <Pencil size={18} className="mr-2" /> Edit
                     </Button>
                     <Button
-                        onClick={() => onDelete(template.id)}
-                        variant="destructive"
-                        className="rounded-full"
+                        onClick={() => onToggleActive(template.id)}
+                        variant={template.isActive ? 'destructive' : 'secondary'}
+                        className={`rounded-full ${!template.isActive ? 'bg-emerald-600 text-white hover:bg-emerald-700' : ''}`}
                     >
-                        <Trash2 size={18} className="mr-2" /> Delete
+                        {template.isActive ? (
+                            <>
+                                <PowerOff size={18} className="mr-2" /> Deactivate
+                            </>
+                        ) : (
+                            <>
+                                <Power size={18} className="mr-2" /> Reactivate
+                            </>
+                        )}
                     </Button>
                 </div>
 
@@ -196,10 +204,10 @@ interface VoucherProps {
         expiryDays?: number | null;
     } & ApprovalFields;
     onEdit: (id: string) => void;
-    onDelete: (id: string) => void;
+    onToggleActive: (id: string) => void;
 }
 
-export const DashboardVoucher: React.FC<VoucherProps> = ({ product, onEdit, onDelete }) => {
+export const DashboardVoucher: React.FC<VoucherProps> = ({ product, onEdit, onToggleActive }) => {
     // Helper to determine price display
     const getPriceDisplay = () => {
         if (product.fixedAmounts && product.fixedAmounts.length > 0) {
@@ -219,7 +227,7 @@ export const DashboardVoucher: React.FC<VoucherProps> = ({ product, onEdit, onDe
         <motion.div
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
-            className="group relative aspect-[1.58/1]"
+            className={`group relative aspect-[1.58/1] ${product.isEnabled === false ? 'opacity-75' : ''}`}
         >
             <div className="absolute inset-0 bg-white rounded-[2rem] shadow-xl overflow-hidden border border-gray-100 flex">
                 {/* Left Section (Dark) */}
@@ -283,10 +291,16 @@ export const DashboardVoucher: React.FC<VoucherProps> = ({ product, onEdit, onDe
                             <Button
                                 variant="ghost"
                                 size="sm"
-                                onClick={() => onDelete(product.id)}
-                                className="h-10 w-10 p-0 rounded-xl hover:bg-red-100 hover:text-red-700 transition-colors"
+                                onClick={() => onToggleActive(product.id)}
+                                title={product.isEnabled ? 'Deactivate voucher template' : 'Reactivate voucher template'}
+                                aria-label={product.isEnabled ? 'Deactivate voucher template' : 'Reactivate voucher template'}
+                                className={`h-10 w-10 p-0 rounded-xl transition-colors ${
+                                    product.isEnabled
+                                        ? 'hover:bg-red-100 hover:text-red-700'
+                                        : 'text-emerald-600 hover:bg-emerald-50 hover:text-emerald-700'
+                                }`}
                             >
-                                <Trash2 size={18} />
+                                {product.isEnabled ? <PowerOff size={18} /> : <Power size={18} />}
                             </Button>
                         </div>
                     </div>
@@ -334,6 +348,13 @@ interface CouponProps {
         discountType: string;
         status?: string;
         expiresAt?: string | null;
+        backgroundImageUrl?: string | null;
+        individualUseOnly?: boolean;
+        minSpend?: number | null;
+        maxSpend?: number | null;
+        usageLimit?: number;
+        perUserLimit?: number;
+        allowedEmails?: string[] | null;
     };
     onEdit: (id: string) => void;
     onDelete: (id: string) => void;
@@ -369,6 +390,16 @@ export const DashboardCoupon: React.FC<CouponProps> = ({ coupon, onEdit, onDelet
             className="group relative aspect-[1.58/1] w-full max-w-[380px] mx-auto"
         >
             <div className="absolute inset-0 rounded-[1.75rem] bg-gradient-to-br from-[#1c1917] via-[#431407] to-[#f58220] shadow-2xl shadow-orange-950/30 overflow-hidden">
+                {coupon.backgroundImageUrl && (
+                    <>
+                        <img
+                            src={coupon.backgroundImageUrl}
+                            alt=""
+                            className="absolute inset-0 h-full w-full object-cover"
+                        />
+                        <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/35 to-black/30" />
+                    </>
+                )}
                 <div className="absolute -top-16 -right-16 h-48 w-48 rounded-full bg-white/10 blur-3xl" />
                 <div className="absolute -bottom-20 -left-10 h-56 w-56 rounded-full bg-orange-400/25 blur-3xl" />
                 <div
@@ -404,6 +435,17 @@ export const DashboardCoupon: React.FC<CouponProps> = ({ coupon, onEdit, onDelet
                         <p className="mt-2 truncate text-[11px] font-semibold uppercase tracking-[0.18em] text-white/60">
                             {coupon.title || 'Special Offer'}
                         </p>
+                        {(coupon.minSpend || coupon.maxSpend || coupon.individualUseOnly) && (
+                            <p className="mt-1 truncate text-[9px] font-semibold uppercase tracking-wide text-white/70">
+                                {[
+                                    coupon.minSpend ? `Min ${CURRENCY}${Number(coupon.minSpend)}` : null,
+                                    coupon.maxSpend ? `Max ${CURRENCY}${Number(coupon.maxSpend)}` : null,
+                                    coupon.individualUseOnly ? 'Individual use' : null,
+                                ]
+                                    .filter(Boolean)
+                                    .join(' · ')}
+                            </p>
+                        )}
                     </div>
 
                     <div className="relative">

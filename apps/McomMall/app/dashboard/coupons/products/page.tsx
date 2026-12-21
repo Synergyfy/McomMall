@@ -1,47 +1,46 @@
 'use client';
 
 import React, { useState } from 'react';
-import { useGetCouponProducts, useDeleteCouponProduct } from '@/service/coupon-products/hooks';
+import { useGetCouponProducts, useSetCouponProductActive } from '@/service/coupon-products/hooks';
+import { CouponProduct } from '@/service/coupon-products/types';
 import { Button } from '@/components/ui/button';
 import { useRouter } from 'next/navigation';
 import { Loader2, Plus, Terminal, Zap } from 'lucide-react';
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog';
 import { toast } from 'sonner';
 import { CouponProductCard } from '@/app/dashboard/coupons/components/CouponProductCard';
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { TemplateStatusDialog } from '@/components/templates/TemplateStatusDialog';
 
 const CouponProductsPage = () => {
   const { data: couponProducts, isLoading, isError } = useGetCouponProducts();
-  const deleteCouponProduct = useDeleteCouponProduct();
+  const setCouponProductActive = useSetCouponProductActive();
   const router = useRouter();
-  const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
-  const [selectedProductId, setSelectedProductId] = useState<string | null>(null);
+  const [selectedProduct, setSelectedProduct] = useState<CouponProduct | null>(null);
 
-  const handleDeleteClick = (productId: string) => {
-    setSelectedProductId(productId);
-    setIsDeleteDialogOpen(true);
+  const handleShowToggle = (productId: string) => {
+    const product = couponProducts?.find((item) => item.id === productId);
+    if (product) setSelectedProduct(product);
   };
 
-  const handleConfirmDelete = async () => {
-    if (selectedProductId) {
-      deleteCouponProduct.mutate(selectedProductId, {
-        onSuccess: () => {
-          toast.success('Coupon product deleted successfully!');
-          setIsDeleteDialogOpen(false);
-        },
-        onError: () => {
-          toast.error('Failed to delete coupon product.');
-        },
+  const handleConfirmToggle = async () => {
+    if (!selectedProduct) return;
+    const nextEnabled = !selectedProduct.isEnabled;
+    try {
+      await setCouponProductActive.mutateAsync({
+        id: selectedProduct.id,
+        isEnabled: nextEnabled,
       });
+      toast.success(
+        nextEnabled
+          ? 'Coupon template reactivated and available in the marketplace again.'
+          : 'Coupon template deactivated. Existing coupons still work.',
+      );
+      setSelectedProduct(null);
+    } catch (error: any) {
+      toast.error(
+        error?.message ||
+          `Failed to ${nextEnabled ? 'reactivate' : 'deactivate'} coupon template.`,
+      );
     }
   };
 
@@ -86,7 +85,7 @@ const CouponProductsPage = () => {
               <CouponProductCard
                 key={product.id}
                 product={product}
-                onDelete={handleDeleteClick}
+                onToggleActive={handleShowToggle}
               />
             ))}
           </div>
@@ -104,25 +103,17 @@ const CouponProductsPage = () => {
           </div>
         )}
 
-        <AlertDialog open={isDeleteDialogOpen} onOpenChange={setIsDeleteDialogOpen}>
-          <AlertDialogContent className="rounded-[2.5rem] p-10 border-none shadow-2xl">
-            <AlertDialogHeader>
-              <AlertDialogTitle className="text-2xl font-black tracking-tight">Confirm Deletion</AlertDialogTitle>
-              <AlertDialogDescription className="text-slate-500 font-medium">
-                This template and all its configurations will be permanently removed. This action cannot be undone.
-              </AlertDialogDescription>
-            </AlertDialogHeader>
-            <AlertDialogFooter className="mt-8 gap-3">
-              <AlertDialogCancel className="rounded-2xl border-gray-100 font-black uppercase text-[10px] tracking-widest h-12">Cancel Operation</AlertDialogCancel>
-              <AlertDialogAction
-                onClick={handleConfirmDelete}
-                className="rounded-2xl bg-red-600 hover:bg-red-700 font-black uppercase text-[10px] tracking-widest h-12"
-              >
-                Permanently Delete
-              </AlertDialogAction>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
+        <TemplateStatusDialog
+          open={Boolean(selectedProduct)}
+          onOpenChange={(open) => {
+            if (!open && !setCouponProductActive.isPending) setSelectedProduct(null);
+          }}
+          templateKind="coupon"
+          templateName={selectedProduct?.name}
+          action={selectedProduct?.isEnabled ? 'deactivate' : 'reactivate'}
+          isPending={setCouponProductActive.isPending}
+          onProceed={handleConfirmToggle}
+        />
       </main>
     </div>
   );

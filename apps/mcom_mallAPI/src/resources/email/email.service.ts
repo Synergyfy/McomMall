@@ -74,6 +74,44 @@ export class EmailService {
     );
   }
 
+  /**
+   * Invite a friend to share a purchased gift card or voucher. Best effort:
+   * the share row is the source of truth, the email is only a notification.
+   */
+  async sendInstrumentShareInvite(context: {
+    to: string;
+    inviterName?: string;
+    instrumentType: 'gift card' | 'voucher';
+    instrumentName?: string;
+    businessName?: string;
+    acceptUrl: string;
+  }) {
+    const inviter = context.inviterName?.trim() || 'A friend';
+    const label = context.instrumentType;
+    const business = context.businessName ? ` from ${context.businessName}` : '';
+    const name = context.instrumentName ? ` "${context.instrumentName}"` : '';
+    await this.send(
+      {
+        to: context.to,
+        subject: `${inviter} invited you to share a ${label}`,
+        html: `
+          <div style="font-family:Arial,sans-serif;line-height:1.6;color:#1c140d">
+            <h2>You've been invited to share a ${label}</h2>
+            <p><strong>${inviter}</strong> invited you to share their ${label}${name}${business}.</p>
+            <p>For your protection you must accept the invitation before you can spend from it.</p>
+            <p>
+              <a href="${context.acceptUrl}" style="display:inline-block;background:#ea580c;color:#fff;padding:12px 20px;border-radius:8px;text-decoration:none;font-weight:bold">
+                Review &amp; accept invitation
+              </a>
+            </p>
+            <p style="font-size:12px;color:#888">If you weren't expecting this, you can safely ignore this email.</p>
+          </div>
+        `,
+      },
+      `${label} share invite email to ${context.to}`,
+    );
+  }
+
   async sendBookingNotification(booking: any, isOwner: boolean) {
     const receiver = isOwner ? booking.service.business.user : booking.user;
     const subject = isOwner

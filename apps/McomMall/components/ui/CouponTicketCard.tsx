@@ -3,19 +3,34 @@
 import React from 'react';
 import { cn } from '@/lib/utils';
 
-// --- Barcode SVG (decorative) ---
+// --- Barcode SVG (decorative, scales to its container) ---
 export const BarcodeDecor = ({ className }: { className?: string }) => {
     const bars = [3, 1, 2, 1, 3, 1, 1, 2, 1, 3, 1, 2, 1, 1, 3, 1, 2, 1, 3, 1, 1, 2, 1, 3];
+    let cursor = 0;
     return (
-        <div className={cn('flex items-end gap-[1.5px] h-10', className)}>
-            {bars.map((w, i) => (
-                <div
-                    key={i}
-                    className="bg-[#1a3a6b] rounded-[0.5px]"
-                    style={{ width: `${w * 1.5}px`, height: `${60 + ((i * 7) % 40)}%` }}
-                />
-            ))}
-        </div>
+        <svg
+            viewBox="0 0 78 24"
+            preserveAspectRatio="none"
+            aria-hidden="true"
+            className={cn('h-6 w-full', className)}
+        >
+            {bars.map((w, i) => {
+                const x = cursor;
+                cursor += w + 1.5;
+                const height = 14 + ((i * 7) % 10);
+                return (
+                    <rect
+                        key={i}
+                        x={x}
+                        y={24 - height}
+                        width={w}
+                        height={height}
+                        rx={0.4}
+                        fill="#1a3a6b"
+                    />
+                );
+            })}
+        </svg>
     );
 };
 
@@ -60,6 +75,7 @@ interface CouponTicketFullProps {
     valueLabel: string;    // e.g. "75%" or "£25"
     validUntil?: string;   // e.g. "12 DEC 2024"
     footerText?: string;   // e.g. "www.loremipsum.com"
+    backgroundImage?: string | null;
     className?: string;
     children?: React.ReactNode; // action buttons etc.
 }
@@ -70,12 +86,25 @@ export const CouponTicketFull: React.FC<CouponTicketFullProps> = ({
     valueLabel,
     validUntil = 'No Expiry',
     footerText,
+    backgroundImage,
     className,
     children,
 }) => {
     return (
         <div className={cn('relative w-full', className)}>
             <div className="relative overflow-hidden rounded-2xl shadow-xl bg-[#1a3a6b] text-white select-none">
+                {backgroundImage && (
+                    <>
+                        <img
+                            src={backgroundImage}
+                            alt=""
+                            className="absolute inset-0 h-full w-full object-cover"
+                        />
+                        <div className="absolute inset-0 bg-gradient-to-br from-[#0a1e3f]/88 via-[#1a3a6b]/82 to-[#0d2550]/92" />
+                    </>
+                )}
+
+                <div className="relative z-10">
                 {/* Top perforated edge */}
                 <div className="py-1.5 border-b border-dashed border-blue-400/40">
                     <PerforatedEdge orientation="horizontal" className="[&>div]:bg-[#0d2550]" />
@@ -84,7 +113,10 @@ export const CouponTicketFull: React.FC<CouponTicketFullProps> = ({
                 {/* Main content */}
                 <div className="flex items-stretch h-[130px]">
                     {/* Value badge area */}
-                    <div className="flex-shrink-0 flex items-center justify-center bg-[#2563eb] w-28 p-4">
+                    <div className={cn(
+                        'flex-shrink-0 flex items-center justify-center w-28 p-4',
+                        backgroundImage ? 'bg-[#2563eb]/88 backdrop-blur-[2px]' : 'bg-[#2563eb]'
+                    )}>
                         <div className="text-center">
                             <span className="text-3xl font-black leading-none block">{valueLabel}</span>
                         </div>
@@ -100,7 +132,10 @@ export const CouponTicketFull: React.FC<CouponTicketFullProps> = ({
                 </div>
 
                 {/* Footer band */}
-                <div className="border-t border-dashed border-blue-400/40 bg-[#0d2550] px-5 py-3 flex items-center justify-between">
+                <div className={cn(
+                    'border-t border-dashed border-blue-400/40 px-5 py-3 flex items-center justify-between',
+                    backgroundImage ? 'bg-[#0d2550]/85 backdrop-blur-[2px]' : 'bg-[#0d2550]'
+                )}>
                     <div>
                         <p className="text-[10px] font-black uppercase tracking-widest text-blue-300">
                             Valid Until: <span className="text-white ml-1">{validUntil}</span>
@@ -119,6 +154,7 @@ export const CouponTicketFull: React.FC<CouponTicketFullProps> = ({
                 {/* Bottom perforated edge */}
                 <div className="py-1.5 border-t border-dashed border-blue-400/40">
                     <PerforatedEdge orientation="horizontal" className="[&>div]:bg-[#0d2550]" />
+                </div>
                 </div>
             </div>
 
@@ -139,6 +175,8 @@ interface CouponTicketSplitProps {
     footerText?: string;
     barcodeId?: string;    // used as barcode number label
     showStars?: boolean;
+    backgroundImage?: string | null;
+    textColor?: string | null;
     className?: string;
     children?: React.ReactNode;
 }
@@ -151,63 +189,86 @@ export const CouponTicketSplit: React.FC<CouponTicketSplitProps> = ({
     footerText,
     barcodeId,
     showStars = true,
+    backgroundImage,
+    textColor,
     className,
     children,
 }) => {
+    const rawTextColor = textColor?.trim();
+    const headingColor =
+        rawTextColor && /^#[0-9a-f]{3,8}$/i.test(rawTextColor)
+            ? rawTextColor
+            : undefined;
     return (
         <div className={cn('relative w-full', className)}>
             <div className="relative overflow-hidden rounded-2xl shadow-xl bg-white border border-blue-100 select-none flex">
+                {backgroundImage && (
+                    <>
+                        <img
+                            src={backgroundImage}
+                            alt=""
+                            className="absolute inset-0 h-full w-full object-cover opacity-75"
+                        />
+                        <div className="absolute inset-0 bg-gradient-to-br from-white/85 via-white/60 to-white/30" />
+                    </>
+                )}
+
                 {/* Left notch */}
                 <div className="absolute left-0 top-1/2 -translate-y-1/2 w-3 h-6 bg-[#cde4f8] rounded-r-full z-10" />
                 <div className="absolute right-0 top-1/2 -translate-y-1/2 w-3 h-6 bg-[#cde4f8] rounded-l-full z-10" />
 
                 {/* Top perforated edge */}
                 <div className="absolute top-0 left-0 right-0 py-1 border-b border-dashed border-blue-200 z-10">
-                    <PerforatedEdge orientation="horizontal" />
+                    <PerforatedEdge orientation="horizontal" className="[&>div]:h-1.5 [&>div]:w-1.5" />
                 </div>
 
                 {/* Main split layout */}
-                <div className="flex w-full pt-5 pb-5 h-[140px] overflow-hidden">
+                <div className="relative z-10 flex w-full pt-4 pb-4 h-[136px] overflow-hidden">
                     {/* Left section: title + stars + validity */}
-                    <div className="flex-1 flex flex-col justify-between px-5 py-2 overflow-hidden">
-                        <div>
-                            {showStars && <StarDecor count={3} className="mb-2" />}
-                            <h3 className="text-base font-black uppercase text-[#1a3a6b] leading-tight tracking-tight line-clamp-2">{title}</h3>
+                    <div className="flex min-w-0 flex-1 flex-col justify-between px-3.5 py-1.5 sm:px-4 overflow-hidden">
+                        <div className="min-w-0">
+                            {showStars && <StarDecor count={3} className="mb-1.5" />}
+                            <h3
+                                className="text-sm sm:text-base font-black uppercase text-[#1a3a6b] leading-tight tracking-tight line-clamp-2 break-words"
+                                style={headingColor ? { color: headingColor } : undefined}
+                            >
+                                {title}
+                            </h3>
                             {subtitle && (
-                                <p className="text-[9px] font-bold uppercase tracking-[0.15em] text-blue-400 mt-0.5">{subtitle}</p>
+                                <p className="text-[8px] sm:text-[9px] font-bold uppercase tracking-[0.12em] text-blue-400 mt-0.5 truncate">{subtitle}</p>
                             )}
                         </div>
-                        <div className="mt-auto">
-                            <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">
-                                Valid Until: <span className="text-[#1a3a6b] ml-1">{validUntil}</span>
+                        <div className="mt-auto min-w-0">
+                            <p className="text-[9px] sm:text-[10px] font-black uppercase tracking-wider text-slate-400 leading-tight">
+                                Valid Until: <span className="text-[#1a3a6b] ml-0.5">{validUntil}</span>
                             </p>
                             {footerText && (
-                                <p className="text-[8px] font-bold text-blue-400 mt-0.5">{footerText}</p>
+                                <p className="text-[8px] font-bold text-blue-400 mt-0.5 truncate">{footerText}</p>
                             )}
                         </div>
                     </div>
 
                     {/* Vertical perforated divider */}
-                    <div className="relative w-6 flex-shrink-0 flex items-center justify-center">
+                    <div className="relative w-3 sm:w-4 flex-shrink-0 flex items-center justify-center">
                         <div className="absolute top-0 bottom-0 left-1/2 border-l border-dashed border-blue-200" />
-                        <PerforatedEdge orientation="vertical" className="[&>div]:bg-blue-100 relative z-10" />
+                        <PerforatedEdge orientation="vertical" className="[&>div]:h-1 [&>div]:w-1 [&>div]:bg-blue-100 relative z-10" />
                     </div>
 
                     {/* Right section: value badge + barcode */}
-                    <div className="flex-shrink-0 w-28 flex flex-col items-center justify-between py-2 px-3">
-                        <div className="bg-[#2563eb] rounded-xl px-3 py-2 text-center mb-3 w-full">
-                            <span className="text-2xl font-black text-white leading-none block">{valueLabel}</span>
+                    <div className="flex-shrink-0 w-[30%] min-w-[76px] max-w-[104px] flex flex-col items-center justify-between py-1 px-2 sm:px-2.5">
+                        <div className="bg-[#2563eb] rounded-lg px-1.5 py-1.5 text-center mb-2 w-full">
+                            <span className="text-lg sm:text-xl font-black text-white leading-none block">{valueLabel}</span>
                         </div>
-                        <BarcodeDecor />
+                        <BarcodeDecor className="h-6 sm:h-7" />
                         {barcodeId && (
-                            <p className="text-[7px] font-mono text-slate-400 mt-1 tracking-widest">{barcodeId.slice(0, 12)}</p>
+                            <p className="text-[7px] font-mono text-slate-400 mt-0.5 tracking-widest truncate max-w-full">{barcodeId.slice(0, 12)}</p>
                         )}
                     </div>
                 </div>
 
                 {/* Bottom perforated edge */}
                 <div className="absolute bottom-0 left-0 right-0 py-1 border-t border-dashed border-blue-200 z-10">
-                    <PerforatedEdge orientation="horizontal" />
+                    <PerforatedEdge orientation="horizontal" className="[&>div]:h-1.5 [&>div]:w-1.5" />
                 </div>
             </div>
 

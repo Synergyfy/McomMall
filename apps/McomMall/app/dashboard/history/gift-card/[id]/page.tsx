@@ -2,7 +2,12 @@
 
 import React, { useRef, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
-import { useGetMyPurchases } from '@/service/gift-card/hook';
+import {
+    useGetMyPurchaseById,
+    useListGiftCardShares,
+    useInviteGiftCardShare,
+    useRevokeGiftCardShare,
+} from '@/service/gift-card/hook';
 import {
     ChevronLeft,
     Copy,
@@ -66,8 +71,34 @@ export default function GiftCardDetailPage() {
     const params = useParams();
     const id = Array.isArray(params.id) ? params.id[0] : params.id;
     const router = useRouter();
-    const { data: purchases, isLoading, isError } = useGetMyPurchases();
-    const purchase = purchases?.find(p => p.id === id);
+    const { data: purchase, isLoading, isError } = useGetMyPurchaseById(id || '');
+    const { data: sharesData } = useListGiftCardShares(id || '');
+    const inviteShare = useInviteGiftCardShare();
+    const revokeShare = useRevokeGiftCardShare();
+    const [shareEmail, setShareEmail] = useState('');
+    const shares = sharesData ?? purchase?.shares ?? [];
+
+    const handleInviteFriend = async (event: React.FormEvent) => {
+        event.preventDefault();
+        const email = shareEmail.trim();
+        if (!email) return;
+        try {
+            await inviteShare.mutateAsync({ id: id as string, email });
+            toast.success('Share invitation sent. Your friend must accept it before spending.');
+            setShareEmail('');
+        } catch (error: any) {
+            toast.error(error?.message || 'Could not send the share invitation.');
+        }
+    };
+
+    const handleRevokeShare = async (shareId: string) => {
+        try {
+            await revokeShare.mutateAsync({ id: id as string, shareId });
+            toast.success('Share access revoked.');
+        } catch (error: any) {
+            toast.error(error?.message || 'Could not revoke share access.');
+        }
+    };
 
 
     const cardRef = useRef<HTMLDivElement>(null);
@@ -381,6 +412,62 @@ export default function GiftCardDetailPage() {
                                         — From {purchase.senderName}
                                     </p>
                                 </div>
+                            </div>
+                        )}
+
+                        {/* Sharing */}
+                        {purchase.template?.allowSharing && (
+                            <div className="bg-white dark:bg-[#1c140d] rounded-[2.5rem] p-8 md:p-10 border border-[#e8dbce]/50 dark:border-[#4a3b2f]/50 shadow-sm space-y-5">
+                                <div>
+                                    <p className="text-[10px] font-black uppercase tracking-widest text-[#f48c25]">Share this gift card</p>
+                                    <h2 className="text-xl font-black text-[#1c140d] dark:text-white mt-1">Invite friends to share the balance</h2>
+                                    <p className="text-xs text-[#9c7349] mt-1">
+                                        Friends can spend from this card only after they accept your invite.
+                                    </p>
+                                </div>
+                                <form onSubmit={handleInviteFriend} className="flex flex-col sm:flex-row gap-2">
+                                    <input
+                                        type="email"
+                                        required
+                                        value={shareEmail}
+                                        onChange={(e) => setShareEmail(e.target.value)}
+                                        placeholder="friend@example.com"
+                                        className="flex-1 rounded-xl border border-[#e8dbce] bg-transparent px-4 py-3 text-sm outline-none focus:border-[#f48c25]"
+                                    />
+                                    <Button
+                                        type="submit"
+                                        disabled={inviteShare.isPending}
+                                        className="h-12 rounded-xl bg-[#f48c25] hover:bg-[#d9731b] text-white font-bold"
+                                    >
+                                        {inviteShare.isPending ? 'Sending…' : 'Send invite'}
+                                    </Button>
+                                </form>
+                                {shares.length > 0 && (
+                                    <div className="space-y-2">
+                                        {shares.map((share) => (
+                                            <div key={share.id} className="flex items-center justify-between gap-3 rounded-xl border border-[#f4ede7] dark:border-[#4a3b2f]/50 px-4 py-3">
+                                                <div className="min-w-0">
+                                                    <p className="truncate text-sm font-bold text-[#1c140d] dark:text-white">{share.email}</p>
+                                                    <p className="text-[10px] font-bold uppercase tracking-wider text-[#9c7349]">
+                                                        {share.role === 'recipient' ? 'Gift recipient' : 'Shared friend'} · {share.status}
+                                                    </p>
+                                                </div>
+                                                {share.status !== 'revoked' && share.role !== 'recipient' && (
+                                                    <Button
+                                                        type="button"
+                                                        variant="outline"
+                                                        size="sm"
+                                                        onClick={() => handleRevokeShare(share.id)}
+                                                        disabled={revokeShare.isPending}
+                                                        className="rounded-xl"
+                                                    >
+                                                        Revoke
+                                                    </Button>
+                                                )}
+                                            </div>
+                                        ))}
+                                    </div>
+                                )}
                             </div>
                         )}
 

@@ -73,8 +73,16 @@ export class CouponProductService {
     });
     await this.capabilityService.checkPermission(user.id, ActionType.CREATE_COUPON_TEMPLATE, { currentCount });
 
+    const allowReloading = createCouponProductDto.allowReloading === true;
+    const maxReloadAmount = allowReloading
+      ? Number(createCouponProductDto.maxReloadAmount) > 0
+        ? Number(createCouponProductDto.maxReloadAmount)
+        : 500
+      : createCouponProductDto.maxReloadAmount;
     const couponProduct = this.couponProductRepository.create({
       ...stripModerationFields({ ...createCouponProductDto } as Record<string, any>),
+      allowReloading,
+      maxReloadAmount,
       user,
       // New merchant coupon products wait for admin approval; admin-authored
       // products are immediately usable.
@@ -111,6 +119,12 @@ export class CouponProductService {
       couponProduct,
       stripModerationFields({ ...updateCouponProductDto } as Record<string, any>),
     );
+    if (
+      couponProduct.allowReloading &&
+      (!couponProduct.maxReloadAmount || Number(couponProduct.maxReloadAmount) <= 0)
+    ) {
+      couponProduct.maxReloadAmount = 500;
+    }
     if (couponProduct.approvalStatus === ApprovalStatus.REJECTED) {
       resubmitForApproval(couponProduct);
     }
@@ -122,9 +136,10 @@ export class CouponProductService {
     if (!couponProduct) {
       return null;
     }
-    const removed = await this.couponProductRepository.softRemove(couponProduct);
-    await this.capabilityService.recomputeQuotaLocks(user.id);
-    return removed;
+    // Deactivate instead of deleting so already-issued coupons remain valid
+    // and the template can be reactivated later.
+    couponProduct.isEnabled = false;
+    return this.couponProductRepository.save(couponProduct);
   }
 
   async countForUser(userId: string): Promise<number> {

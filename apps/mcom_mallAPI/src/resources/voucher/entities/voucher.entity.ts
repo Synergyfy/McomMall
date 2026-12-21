@@ -15,6 +15,7 @@ import { Business } from '../../listings/entities/listing.entity';
 import { Order } from '../../order/entities/order.entity';
 import { VoucherProduct } from './voucher-product.entity';
 import { VoucherTransaction } from './voucher-transaction.entity';
+import { VoucherShare } from './voucher-share.entity';
 
 export enum VoucherStatus {
   UNREDEEMED = 'unredeemed',
@@ -108,4 +109,7 @@ export class Voucher {
 
   @OneToMany(() => VoucherTransaction, (transaction) => transaction.voucher)
   transactions: VoucherTransaction[];
+
+  @OneToMany(() => VoucherShare, (share) => share.voucher)
+  shares: VoucherShare[];
 }

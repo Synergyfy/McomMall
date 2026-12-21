@@ -16,6 +16,7 @@ import VoucherCard from '@/components/marketplace/VoucherCard';
 import Pagination from '@/components/marketplace/Pagination';
 import { useGetPublicVouchers } from '@/service/marketplace/discovery';
 import { PromotionalItem } from '@/lib/listing-data';
+import { resolveCardImage } from '@/lib/card-image';
 
 const ITEMS_PER_PAGE = 12;
 
@@ -31,6 +32,7 @@ type MarketItem = {
     image?: string;
     url?: string;
     backgroundImage?: string;
+    backgroundImageUrl?: string | null;
     media?: string[] | null;
     category?: string;
 };
@@ -54,7 +56,7 @@ export default function VouchersPage() {
         return vouchersData.data.map((item: MarketItem) => {
             const title = item.title || item.name || 'Untitled Voucher';
             const price = item.price || item.amount || item.fixedAmounts?.[0] || 0;
-            const image = item.imageUrl || item.image || item.url || item.backgroundImage || (item.media && item.media[0]) || '/placeholder.png';
+            const image = resolveCardImage(item) || '/placeholder.png';
 
             return {
                 id: item.id,
@@ -70,6 +72,9 @@ export default function VouchersPage() {
                 allowCustomAmount: (item as any).allowCustomAmount,
                 minCustomAmount: (item as any).minCustomAmount,
                 maxCustomAmount: (item as any).maxCustomAmount,
+                description: (item as any).description,
+                backgroundImage: resolveCardImage(item),
+                textColor: (item as any).textColor,
             } as PromotionalItem;
         });
     }, [vouchersData]);
@@ -138,7 +143,7 @@ export default function VouchersPage() {
 
                 {/* Content */}
                 {isLoading ? (
-                    <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3 md:gap-6">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3 md:gap-6">
                         {[...Array(8)].map((_, i) => (
                             <div key={i} className="h-64 md:h-80 bg-white rounded-xl shadow-sm animate-pulse" />
                         ))}
@@ -150,7 +155,7 @@ export default function VouchersPage() {
                         transition={{ duration: 0.5 }}
                         className={
                             viewMode === 'grid'
-                                ? "grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3 md:gap-6"
+                                ? "grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3 md:gap-6"
                                 : "flex flex-col gap-4"
                         }
                     >

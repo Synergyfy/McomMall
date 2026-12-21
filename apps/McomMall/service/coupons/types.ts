@@ -46,6 +46,14 @@ export interface Coupon {
   perUserLimit: number;
   status: CouponStatus;
   expiresAt: string | null;
+  backgroundImageUrl?: string | null;
+  individualUseOnly?: boolean;
+  minSpend?: number | null;
+  maxSpend?: number | null;
+  allowedEmails?: string[] | null;
+  approvalStatus?: 'pending' | 'approved' | 'rejected';
+  adminDisabled?: boolean;
+  reviewNote?: string | null;
   business?: Business | null;
   campaign?: MarketingCampaign | null;
   created_at: string;

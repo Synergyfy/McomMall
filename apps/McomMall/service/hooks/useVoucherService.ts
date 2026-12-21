@@ -6,8 +6,16 @@ import {
   addVoucherProduct,
   editVoucherProduct,
   deleteVoucherProduct,
+  setVoucherProductActive,
   getMyVouchers,
   getMyVoucherById,
+  getIncomingVoucherShares,
+  getVouchersSharedWithMe,
+  listVoucherShares,
+  inviteVoucherShare,
+  acceptVoucherShare,
+  declineVoucherShare,
+  revokeVoucherShare,
   initiateVoucherReload,
   verifyVoucherReload,
   getVoucherProduct,
@@ -91,6 +99,20 @@ export const useEditVoucherProduct = () => {
   return mutation.mutateAsync;
 };
 
+// Hook to deactivate/reactivate a voucher product
+export const useSetVoucherProductActive = () => {
+  const queryClient = useQueryClient();
+  const mutation = useMutation({
+    mutationFn: (variables: { id: string; isEnabled: boolean }) =>
+      setVoucherProductActive(variables),
+    onSuccess: (_, variables) => {
+      queryClient.invalidateQueries({ queryKey: ['voucherProducts'] });
+      queryClient.invalidateQueries({ queryKey: ['voucherProduct', variables.id] });
+    },
+  });
+  return mutation;
+};
+
 // Hook to delete a voucher product
 export const useDeleteVoucherProduct = () => {
   const queryClient = useQueryClient();
@@ -130,6 +152,72 @@ export const useGetMyVouchers = () => {
   });
 
   return { myVouchers, isLoading, isError, mutate: refetch };
+};
+
+export const useGetIncomingVoucherShares = () => {
+  return useQuery({
+    queryKey: ['incomingVoucherShares'],
+    queryFn: getIncomingVoucherShares,
+  });
+};
+
+export const useGetVouchersSharedWithMe = () => {
+  return useQuery({
+    queryKey: ['vouchersSharedWithMe'],
+    queryFn: getVouchersSharedWithMe,
+  });
+};
+
+export const useListVoucherShares = (id: string) => {
+  return useQuery({
+    queryKey: ['voucherShares', id],
+    queryFn: () => listVoucherShares(id),
+    enabled: !!id,
+  });
+};
+
+export const useInviteVoucherShare = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: inviteVoucherShare,
+    onSuccess: (_data, variables) => {
+      queryClient.invalidateQueries({ queryKey: ['voucherShares', variables.id] });
+      queryClient.invalidateQueries({ queryKey: ['myVoucher', variables.id] });
+    },
+  });
+};
+
+export const useAcceptVoucherShare = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: acceptVoucherShare,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['incomingVoucherShares'] });
+      queryClient.invalidateQueries({ queryKey: ['vouchersSharedWithMe'] });
+      queryClient.invalidateQueries({ queryKey: ['myVouchers'] });
+    },
+  });
+};
+
+export const useDeclineVoucherShare = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: declineVoucherShare,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['incomingVoucherShares'] });
+    },
+  });
+};
+
+export const useRevokeVoucherShare = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: revokeVoucherShare,
+    onSuccess: (_data, variables) => {
+      queryClient.invalidateQueries({ queryKey: ['voucherShares', variables.id] });
+      queryClient.invalidateQueries({ queryKey: ['myVoucher', variables.id] });
+    },
+  });
 };
 
 // Hook to initiate a voucher reload

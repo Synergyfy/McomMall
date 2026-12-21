@@ -1,69 +1,51 @@
 'use client';
 
 import React, { useState } from 'react';
-import { motion } from 'framer-motion';
-import Link from 'next/link';
 import { Button } from '@/components/ui/button';
-import { DashboardVoucher } from '@/app/dashboard/component/DashboardMarketingCards';
-
-// --- Reusable UI Components ---
-import { Ticket, PlusCircle } from 'lucide-react';
 import {
   useGetVoucherProducts,
-  useDeleteVoucherProduct,
+  useSetVoucherProductActive,
 } from '@/service/hooks/useVoucherService';
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog';
-import { useRouter } from 'next/navigation';
+import { VoucherProduct } from '@/service/vouchers/types';
 import { toast } from 'sonner';
-
-// --- Main Page Component ---
+import { DashboardVoucher } from '@/app/dashboard/component/DashboardMarketingCards';
+import { Ticket } from 'lucide-react';
+import { useRouter } from 'next/navigation';
+import { TemplateStatusDialog } from '@/components/templates/TemplateStatusDialog';
 
 export default function VoucherProductsPage() {
   const router = useRouter();
-  const { voucherProducts, isLoading, isError, mutate } =
-    useGetVoucherProducts();
-  const deleteVoucherProduct = useDeleteVoucherProduct();
-  const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
-  const [selectedProductId, setSelectedProductId] = useState<string | null>(
-    null
+  const { voucherProducts, isLoading, isError } = useGetVoucherProducts();
+  const setProductActive = useSetVoucherProductActive();
+  const [selectedProduct, setSelectedProduct] = useState<VoucherProduct | null>(
+    null,
   );
 
-  const handleDeleteClick = (productId: string) => {
-    setSelectedProductId(productId);
-    setIsDeleteDialogOpen(true);
+  const handleShowToggle = (id: string) => {
+    const product = voucherProducts?.find((item) => item.id === id);
+    if (product) setSelectedProduct(product);
   };
 
-  const handleConfirmDelete = async () => {
-    if (selectedProductId) {
-      try {
-        await deleteVoucherProduct(selectedProductId);
-        toast.success('Voucher product deleted successfully!');
-        setIsDeleteDialogOpen(false);
-        setSelectedProductId(null);
-        mutate();
-      } catch (error) {
-        toast.error('Failed to delete voucher product.');
-      }
+  const handleConfirmToggle = async () => {
+    if (!selectedProduct) return;
+    const nextEnabled = !selectedProduct.isEnabled;
+    try {
+      await setProductActive.mutateAsync({
+        id: selectedProduct.id,
+        isEnabled: nextEnabled,
+      });
+      toast.success(
+        nextEnabled
+          ? 'Voucher template reactivated and available in the marketplace again.'
+          : 'Voucher template deactivated. Existing vouchers still work.',
+      );
+      setSelectedProduct(null);
+    } catch (error: any) {
+      toast.error(
+        error?.message ||
+          `Failed to ${nextEnabled ? 'reactivate' : 'deactivate'} voucher template.`,
+      );
     }
-  };
-
-  const containerVariants = {
-    hidden: { opacity: 1 },
-    visible: {
-      opacity: 1,
-      transition: {
-        staggerChildren: 0.08,
-      },
-    },
   };
 
   return (
@@ -89,12 +71,12 @@ export default function VoucherProductsPage() {
               Error loading voucher products.
             </div>
           )}
-          {voucherProducts?.map(product => (
+          {voucherProducts?.map((product) => (
             <DashboardVoucher
               key={product.id}
               product={product}
               onEdit={(id) => router.push(`/dashboard/vouchers/products/edit/${id}`)}
-              onDelete={handleDeleteClick}
+              onToggleActive={handleShowToggle}
             />
           ))}
           {!isLoading && voucherProducts?.length === 0 && (
@@ -105,28 +87,19 @@ export default function VoucherProductsPage() {
             </div>
           )}
         </div>
-
-
       </main>
-      <AlertDialog open={isDeleteDialogOpen} onOpenChange={setIsDeleteDialogOpen}>
-        <AlertDialogContent className="rounded-[2.5rem] p-10 border-none shadow-2xl">
-          <AlertDialogHeader>
-            <AlertDialogTitle className="text-2xl font-black tracking-tight">Confirm Deletion</AlertDialogTitle>
-            <AlertDialogDescription className="text-slate-500 font-medium">
-              This voucher template will be permanently removed. This action cannot be undone.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter className="mt-8 gap-3">
-            <AlertDialogCancel className="rounded-2xl border-gray-100 font-black uppercase text-[10px] tracking-widest h-12">Cancel Operation</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={handleConfirmDelete}
-              className="rounded-2xl bg-red-600 hover:bg-red-700 font-black uppercase text-[10px] tracking-widest h-12"
-            >
-              Permanently Delete
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+
+      <TemplateStatusDialog
+        open={Boolean(selectedProduct)}
+        onOpenChange={(open) => {
+          if (!open && !setProductActive.isPending) setSelectedProduct(null);
+        }}
+        templateKind="voucher"
+        templateName={selectedProduct?.name}
+        action={selectedProduct?.isEnabled !== false ? 'deactivate' : 'reactivate'}
+        isPending={setProductActive.isPending}
+        onProceed={handleConfirmToggle}
+      />
     </div>
   );
 }

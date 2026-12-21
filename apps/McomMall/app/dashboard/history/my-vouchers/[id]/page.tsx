@@ -2,7 +2,9 @@
 
 import React, { useRef, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
-import { useGetMyVoucherById } from '@/service/hooks/useVoucherService';
+import { useSelector } from 'react-redux';
+import { RootState } from '@/service/store/store';
+import { useGetMyVoucherById, useInviteVoucherShare, useListVoucherShares, useRevokeVoucherShare } from '@/service/hooks/useVoucherService';
 import {
     ChevronLeft,
     Copy,
@@ -62,6 +64,39 @@ export default function VoucherDetailPage() {
     const router = useRouter();
 
     const { myVoucher: voucher, isLoading, isError } = useGetMyVoucherById(id);
+    const { data: sharesData } = useListVoucherShares(id);
+    const currentUserId = useSelector((state: RootState) => state.auth.userId);
+    const canManageShares = Boolean(
+      voucher?.voucherProduct?.allowSharing &&
+        voucher?.buyer?.id &&
+        voucher.buyer.id === currentUserId,
+    );
+    const inviteShare = useInviteVoucherShare();
+    const revokeShare = useRevokeVoucherShare();
+    const [shareEmail, setShareEmail] = useState('');
+    const shares = sharesData ?? voucher?.shares ?? [];
+
+    const handleInviteFriend = async (event: React.FormEvent) => {
+        event.preventDefault();
+        const email = shareEmail.trim();
+        if (!email) return;
+        try {
+            await inviteShare.mutateAsync({ id, email });
+            toast.success('Share invitation sent. Your friend must accept it before spending.');
+            setShareEmail('');
+        } catch (error: any) {
+            toast.error(error?.message || 'Could not send the share invitation.');
+        }
+    };
+
+    const handleRevokeShare = async (shareId: string) => {
+        try {
+            await revokeShare.mutateAsync({ id, shareId });
+            toast.success('Share access revoked.');
+        } catch (error: any) {
+            toast.error(error?.message || 'Could not revoke share access.');
+        }
+    };
 
     const cardRef = useRef<HTMLDivElement>(null);
     const [copied, setCopied] = useState(false);
@@ -382,6 +417,62 @@ export default function VoucherDetailPage() {
                                             <span className="text-[10px] font-black uppercase tracking-widest">Email</span>
                                         </div>
                                         <p className="text-sm font-bold text-[#1c140d] dark:text-white break-all">{voucher.recipientEmail}</p>
+                                    </div>
+                                )}
+                            </div>
+                        )}
+
+                        {/* Sharing */}
+                        {canManageShares && (
+                            <div className="bg-white dark:bg-[#1a0f08] rounded-[2.5rem] p-8 md:p-10 border border-red-100/50 dark:border-red-900/20 shadow-sm space-y-5">
+                                <div>
+                                    <p className="text-[10px] font-black uppercase tracking-widest text-red-500">Share this voucher</p>
+                                    <h2 className="text-xl font-black text-[#1c140d] dark:text-white mt-1">Invite friends to share the balance</h2>
+                                    <p className="text-xs text-[#9c7349] dark:text-gray-400 mt-1">
+                                        Friends can spend from this voucher only after they accept your invite.
+                                    </p>
+                                </div>
+                                <form onSubmit={handleInviteFriend} className="flex flex-col sm:flex-row gap-2">
+                                    <input
+                                        type="email"
+                                        required
+                                        value={shareEmail}
+                                        onChange={(e) => setShareEmail(e.target.value)}
+                                        placeholder="friend@example.com"
+                                        className="flex-1 rounded-xl border border-red-100 dark:border-red-900/30 bg-transparent px-4 py-3 text-sm outline-none focus:border-red-500"
+                                    />
+                                    <Button
+                                        type="submit"
+                                        disabled={inviteShare.isPending}
+                                        className="h-12 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold"
+                                    >
+                                        {inviteShare.isPending ? 'Sending…' : 'Send invite'}
+                                    </Button>
+                                </form>
+                                {shares.length > 0 && (
+                                    <div className="space-y-2">
+                                        {shares.map((share) => (
+                                            <div key={share.id} className="flex items-center justify-between gap-3 rounded-xl border border-red-50 dark:border-red-900/20 px-4 py-3">
+                                                <div className="min-w-0">
+                                                    <p className="truncate text-sm font-bold text-[#1c140d] dark:text-white">{share.email}</p>
+                                                    <p className="text-[10px] font-bold uppercase tracking-wider text-red-400">
+                                                        {share.role === 'recipient' ? 'Gift recipient' : 'Shared friend'} · {share.status}
+                                                    </p>
+                                                </div>
+                                                {share.status !== 'revoked' && share.role !== 'recipient' && (
+                                                    <Button
+                                                        type="button"
+                                                        variant="outline"
+                                                        size="sm"
+                                                        onClick={() => handleRevokeShare(share.id)}
+                                                        disabled={revokeShare.isPending}
+                                                        className="rounded-xl"
+                                                    >
+                                                        Revoke
+                                                    </Button>
+                                                )}
+                                            </div>
+                                        ))}
                                     </div>
                                 )}
                             </div>

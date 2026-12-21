@@ -18,6 +18,7 @@ import {
   Repository,
   DataSource,
   EntityManager,
+  In,
   LessThanOrEqual,
   Between,
   MoreThanOrEqual,
@@ -28,7 +29,13 @@ import {
   GiftCardTransactionType,
 } from './entities/gift-card-transaction.entity';
 import { GiftCardTemplate } from './entities/gift-card-template.entity';
+import { GiftCardShare } from './entities/gift-card-share.entity';
 import { GiftCardTheme } from './entities/gift-card-theme.entity';
+import {
+  InstrumentShareRole,
+  InstrumentShareStatus,
+} from '../../common/enums/instrument-share.enum';
+import { EmailService } from '../email/email.service';
 import {
   applySellerLocationFilter,
   applySellerNearOrder,
@@ -111,6 +118,8 @@ export class GiftCardService {
     private readonly giftCardRepository: Repository<GiftCard>,
     @InjectRepository(GiftCardTemplate)
     private readonly templateRepository: Repository<GiftCardTemplate>,
+    @InjectRepository(GiftCardShare)
+    private readonly giftCardShareRepository: Repository<GiftCardShare>,
     @InjectRepository(GiftCardTransaction)
     private readonly transactionRepository: Repository<GiftCardTransaction>,
     @InjectRepository(GiftCardSettings)
@@ -132,6 +141,7 @@ export class GiftCardService {
     @Inject(forwardRef(() => WalletService))
     private readonly walletService: WalletService,
     private readonly mailerService: MailerService,
+    private readonly emailService: EmailService,
     private readonly dataSource: DataSource,
     private readonly digitalValueService: DigitalValueService,
     @Inject(forwardRef(() => CapabilityService))
@@ -413,6 +423,221 @@ export class GiftCardService {
     return user.centralUserId;
   }
 
+  private normalizeEmail(value?: string | null): string {
+    return (value || '').trim().toLowerCase();
+  }
+
+  private async findUserByEmail(
+    email: string,
+    manager?: EntityManager,
+  ): Promise<User | null> {
+    const normalized = this.normalizeEmail(email);
+    if (!normalized) return null;
+    const repo =
+      manager && typeof manager.getRepository === 'function'
+        ? manager.getRepository(User)
+        : this.dataSource.manager.getRepository(User);
+    return repo
+      .createQueryBuilder('user')
+      .where('LOWER(user.email) = :email', { email: normalized })
+      .getOne();
+  }
+
+  private async getUserEmail(
+    userId: string | null | undefined,
+    manager?: EntityManager,
+  ): Promise<string> {
+    if (!userId) return '';
+    try {
+      const repo =
+        manager && typeof manager.getRepository === 'function'
+          ? manager.getRepository(User)
+          : this.giftCardRepository.manager.getRepository(User);
+      const user = await repo.findOne({ where: { id: userId } as any });
+      return this.normalizeEmail(user?.email);
+    } catch {
+      return '';
+    }
+  }
+
+  /**
+   * Resolve the recipient for a purchase and enforce the template's gifting
+   * switch before any money moves. A gift card bought for the buyer themselves
+   * uses the buyer's email; sending it to another address requires
+   * `template.allowGifting`.
+   */
+  private async resolvePurchaseRecipient(
+    template: GiftCardTemplate,
+    buyerId: string,
+    details: { recipientEmail?: string; recipientName?: string },
+    manager: EntityManager,
+  ): Promise<{
+    buyer: User;
+    buyerEmail: string;
+    recipientEmail: string;
+    recipientName: string;
+    isGift: boolean;
+  }> {
+    const buyer = await manager.findOne(User, { where: { id: buyerId } });
+    if (!buyer) {
+      throw new NotFoundException('User not found.');
+    }
+    const buyerEmail = this.normalizeEmail(buyer.email);
+    const hasExplicitRecipient = Boolean(details.recipientEmail?.trim());
+    const recipientEmail = hasExplicitRecipient
+      ? this.normalizeEmail(details.recipientEmail)
+      : buyerEmail;
+    if (!recipientEmail) {
+      throw new BadRequestException('Recipient email is required.');
+    }
+    const isGift = recipientEmail !== buyerEmail;
+    if (isGift && !template.allowGifting) {
+      throw new BadRequestException(
+        'This gift card template does not allow gifting to someone else.',
+      );
+    }
+    const buyerName =
+      `${buyer.firstName ?? ''} ${buyer.lastName ?? ''}`.trim() ||
+      buyer.name ||
+      'Recipient';
+    const recipientName =
+      details.recipientName?.trim() || (isGift ? 'Recipient' : buyerName);
+    return { buyer, buyerEmail, recipientEmail, recipientName, isGift };
+  }
+
+  /** Auto-accepted access record for a gifted card recipient. */
+  private async ensureRecipientShare(
+    manager: EntityManager,
+    giftCardId: string,
+    recipientEmail: string,
+    invitedById: string | null,
+  ): Promise<void> {
+    const normalized = this.normalizeEmail(recipientEmail);
+    if (!normalized) return;
+    const repo =
+      manager && typeof manager.getRepository === 'function'
+        ? manager.getRepository(GiftCardShare)
+        : this.giftCardShareRepository;
+    if (!repo) return;
+    const recipientUser = await this.findUserByEmail(normalized, manager);
+    const existing = await repo.findOne({
+      where: { giftCardId, email: normalized },
+    });
+    if (existing) {
+      existing.role = InstrumentShareRole.RECIPIENT;
+      existing.status = InstrumentShareStatus.ACCEPTED;
+      existing.acceptedAt = existing.acceptedAt ?? new Date();
+      existing.userId = recipientUser?.id ?? existing.userId ?? null;
+      existing.invitedById = invitedById ?? existing.invitedById ?? null;
+      existing.user = recipientUser ?? existing.user ?? null;
+      await repo.save(existing);
+      return;
+    }
+    await repo.save(
+      repo.create({
+        giftCardId,
+        giftCard: { id: giftCardId } as GiftCard,
+        email: normalized,
+        user: recipientUser ?? undefined,
+        userId: recipientUser?.id ?? null,
+        role: InstrumentShareRole.RECIPIENT,
+        status: InstrumentShareStatus.ACCEPTED,
+        invitedById,
+        acceptedAt: new Date(),
+      }),
+    );
+  }
+
+  private async loadSharesForCard(
+    giftCardId: string,
+    manager?: EntityManager,
+  ): Promise<GiftCardShare[]> {
+    try {
+      const repo =
+        manager && typeof manager.getRepository === 'function'
+          ? manager.getRepository(GiftCardShare)
+          : this.giftCardShareRepository;
+      if (!repo) return [];
+      return await repo.find({ where: { giftCardId } });
+    } catch {
+      return [];
+    }
+  }
+
+  /**
+   * Membership outcome for a card:
+   * - `allowed`: buyer, owner, recipient or an accepted share.
+   * - `pending`: matching share still awaiting acceptance.
+   * - `none`: no access.
+   */
+  private evaluateShareAccess(
+    giftCard: Pick<
+      GiftCard,
+      'ownerId' | 'purchaserId' | 'recipientEmail'
+    >,
+    userId: string | null | undefined,
+    userEmail: string,
+    shares: GiftCardShare[],
+  ): 'allowed' | 'pending' | 'none' {
+    if (
+      userId &&
+      (userId === giftCard.purchaserId || userId === giftCard.ownerId)
+    ) {
+      return 'allowed';
+    }
+    const normalizedEmail = this.normalizeEmail(userEmail);
+    const matchingShares = shares.filter(
+      (share) =>
+        (userId && share.userId === userId) ||
+        (normalizedEmail &&
+          this.normalizeEmail(share.email) === normalizedEmail),
+    );
+    if (
+      matchingShares.some((share) => share.status === InstrumentShareStatus.ACCEPTED)
+    ) {
+      return 'allowed';
+    }
+    const recipientEmail = this.normalizeEmail(giftCard.recipientEmail);
+    if (
+      recipientEmail &&
+      normalizedEmail &&
+      recipientEmail === normalizedEmail &&
+      !matchingShares.length
+    ) {
+      return 'allowed';
+    }
+    if (
+      matchingShares.some((share) => share.status === InstrumentShareStatus.PENDING)
+    ) {
+      return 'pending';
+    }
+    return 'none';
+  }
+
+  private async assertShareMembership(
+    giftCard: Pick<GiftCard, 'id' | 'ownerId' | 'purchaserId' | 'recipientEmail'>,
+    context: { userId?: string | null },
+    manager?: EntityManager,
+  ): Promise<void> {
+    const shares = await this.loadSharesForCard(giftCard.id, manager);
+    const userEmail = await this.getUserEmail(context.userId, manager);
+    const access = this.evaluateShareAccess(
+      giftCard,
+      context.userId,
+      userEmail,
+      shares,
+    );
+    if (access === 'allowed') return;
+    if (access === 'pending') {
+      throw new ForbiddenException(
+        'Please accept the share invitation before using this gift card.',
+      );
+    }
+    throw new ForbiddenException(
+      'This gift card cannot be redeemed for this order.',
+    );
+  }
+
   async initiateGiftCardPurchase(
     initiateDto: InitiatePurchaseDto,
     userId: string,
@@ -447,6 +672,20 @@ export class GiftCardService {
     }
 
     this.validatePurchaseAmount(initiateDto.amount, template);
+    const purchaseRecipient = await this.resolvePurchaseRecipient(
+      template,
+      userId,
+      {
+        recipientEmail: initiateDto.recipientEmail,
+        recipientName: initiateDto.recipientName,
+      },
+      this.dataSource.manager,
+    );
+    const purchaseDetails = {
+      ...initiateDto,
+      recipientEmail: purchaseRecipient.recipientEmail,
+      recipientName: purchaseRecipient.recipientName,
+    };
 
     const currency = 'GBP';
 
@@ -473,7 +712,7 @@ export class GiftCardService {
       localContext: {
         purpose: 'GIFT_CARD',
         userId,
-        purchaseDetails: { ...initiateDto },
+        purchaseDetails,
       },
     };
 
@@ -585,6 +824,18 @@ export class GiftCardService {
     if (!business) {
       throw new NotFoundException('Business for this gift card not found.');
     }
+
+    // Fail fast before charging if this template cannot be gifted and the
+    // recipient is someone other than the buyer.
+    await this.resolvePurchaseRecipient(
+      template,
+      userId,
+      {
+        recipientEmail: purchaseDetails.recipientEmail,
+        recipientName: purchaseDetails.recipientName,
+      },
+      this.dataSource.manager,
+    );
 
     const seller = {
       userId: template.ownerId,
@@ -722,10 +973,24 @@ export class GiftCardService {
             manager,
           );
 
-          const user = await manager.findOne(User, { where: { id: userId } });
+          const purchaseRecipient = await this.resolvePurchaseRecipient(
+            template,
+            userId,
+            {
+              recipientEmail: purchaseDetails.recipientEmail,
+              recipientName: purchaseDetails.recipientName,
+            },
+            manager,
+          );
+          const user = purchaseRecipient.buyer;
 
           const purchaseDto: PurchaseGiftCardDto = {
             ...purchaseDetails,
+            deliveryDate: purchaseDetails.deliveryDate
+              ? new Date(purchaseDetails.deliveryDate)
+              : undefined,
+            recipientEmail: purchaseRecipient.recipientEmail,
+            recipientName: purchaseRecipient.recipientName,
             businessId: business.id,
           };
 
@@ -788,6 +1053,15 @@ export class GiftCardService {
           });
 
           const saved = await giftCardRepo.save(giftCard);
+
+          if (purchaseRecipient.isGift) {
+            await this.ensureRecipientShare(
+              manager,
+              saved.id,
+              purchaseRecipient.recipientEmail,
+              userId,
+            );
+          }
 
           await transactionRepo.save(
             transactionRepo.create({
@@ -932,6 +1206,7 @@ export class GiftCardService {
 
     const currency = 'GBP';
     this.validatePurchaseAmount(initiateDto.amount, template);
+    this.assertReloadAmountAllowed(initiateDto.amount, template);
 
     const reference = `gift-card-reload-${giftCard.id}-${userId}`;
     const seller = {
@@ -1043,6 +1318,7 @@ export class GiftCardService {
     const currency = 'GBP';
 
     this.validatePurchaseAmount(amount, template);
+    this.assertReloadAmountAllowed(amount, template);
 
     const centralUserId = await this.getCentralUserId(userId);
     const reloadSeller = {
@@ -1098,6 +1374,22 @@ export class GiftCardService {
       const giftCardRepo = manager.getRepository(GiftCard);
       const transactionRepo = manager.getRepository(GiftCardTransaction);
 
+      // Lock the balance row before checking idempotency/funding so a reload
+      // and a concurrent redemption can never overwrite each other's balance.
+      const lockedCard = await manager.findOne(GiftCard, {
+        where: { id: giftCard.id },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!lockedCard) {
+        throw new NotFoundException('Gift card not found.');
+      }
+      if (!lockedCard.isActive) {
+        throw new BadRequestException('This gift card is not active.');
+      }
+      if (lockedCard.expiryDate && new Date() > lockedCard.expiryDate) {
+        throw new BadRequestException('This gift card has expired.');
+      }
+
       // Idempotency check: return giftCard if this payment was already used.
       const existingPayment = await paymentRepo.findOne({
         where: [
@@ -1106,7 +1398,7 @@ export class GiftCardService {
         ],
       });
       if (existingPayment) {
-        return giftCard;
+        return lockedCard;
       }
 
       const newPayment = paymentRepo.create({
@@ -1157,9 +1449,10 @@ export class GiftCardService {
 
       const user = await manager.findOne(User, { where: { id: userId } });
 
-      giftCard.currentBalance =
-        parseFloat(giftCard.currentBalance.toString()) + amount;
-      const savedGiftCard = await giftCardRepo.save(giftCard);
+      lockedCard.currentBalance = roundMoney(
+        Number(lockedCard.currentBalance) + Number(amount),
+      );
+      const savedGiftCard = await giftCardRepo.save(lockedCard);
 
       await transactionRepo.save(
         transactionRepo.create({
@@ -1193,7 +1486,7 @@ export class GiftCardService {
   async findMyPurchasedCards(userId: string): Promise<PurchasedGiftCardDto[]> {
     const giftCards = await this.giftCardRepository.find({
       where: { purchaserId: userId },
-      relations: ['purchaseBusiness', 'template'],
+      relations: ['purchaseBusiness', 'template', 'shares'],
       order: { created_at: 'DESC' },
     });
 
@@ -1203,6 +1496,344 @@ export class GiftCardService {
         isReloadable: card.template ? card.template.allowReloading : false,
       };
     });
+  }
+
+  async findMyPurchaseById(id: string, userId: string): Promise<GiftCard> {
+    const giftCard = await this.giftCardRepository.findOne({
+      where: [
+        { id, purchaserId: userId },
+        { id, ownerId: userId },
+      ],
+      relations: ['purchaseBusiness', 'template', 'shares'],
+    });
+    if (!giftCard) {
+      throw new NotFoundException('Gift card not found.');
+    }
+    return giftCard;
+  }
+
+  // --- Gifting / Sharing ---
+
+  private async findCardForShareManagement(
+    id: string,
+    userId: string,
+  ): Promise<GiftCard> {
+    const giftCard = await this.giftCardRepository.findOne({
+      where: { id },
+      relations: ['template', 'shares', 'purchaseBusiness'],
+    });
+    if (!giftCard) {
+      throw new NotFoundException('Gift card not found.');
+    }
+    if (giftCard.purchaserId !== userId && giftCard.ownerId !== userId) {
+      throw new ForbiddenException(
+        'You do not have permission to manage this gift card.',
+      );
+    }
+    return giftCard;
+  }
+
+  async listGiftCardShares(id: string, userId: string): Promise<GiftCardShare[]> {
+    await this.findCardForShareManagement(id, userId);
+    return this.giftCardShareRepository.find({
+      where: { giftCardId: id },
+      relationLoadStrategy: 'query',
+      relations: ['user'],
+      order: { created_at: 'ASC' },
+    });
+  }
+
+  async inviteGiftCardShare(
+    id: string,
+    email: string,
+    userId: string,
+  ): Promise<GiftCardShare> {
+    const giftCard = await this.findCardForShareManagement(id, userId);
+    if (!giftCard.template?.allowSharing) {
+      throw new BadRequestException(
+        'Sharing is not enabled for this gift card template.',
+      );
+    }
+    const normalizedEmail = this.normalizeEmail(email);
+    if (!normalizedEmail) {
+      throw new BadRequestException('A valid email is required.');
+    }
+
+    const inviter = await this.dataSource.manager.findOne(User, {
+      where: { id: userId },
+    });
+    if (this.normalizeEmail(inviter?.email) === normalizedEmail) {
+      throw new BadRequestException('You cannot share a card with yourself.');
+    }
+    if (
+      this.normalizeEmail(giftCard.recipientEmail) === normalizedEmail &&
+      giftCard.purchaserId === userId
+    ) {
+      throw new ConflictException('This person already has access.');
+    }
+
+    const invitedUser = await this.findUserByEmail(normalizedEmail);
+    let share = await this.giftCardShareRepository.findOne({
+      where: { giftCardId: id, email: normalizedEmail },
+    });
+    const alreadyCounted =
+      share &&
+      (share.status === InstrumentShareStatus.PENDING ||
+        share.status === InstrumentShareStatus.ACCEPTED);
+    if (!alreadyCounted) {
+      const maxSharers = giftCard.template?.maxSharers;
+      if (maxSharers != null) {
+        const activeShareCount = await this.giftCardShareRepository.count({
+          where: {
+            giftCardId: id,
+            role: InstrumentShareRole.SHARED,
+            status: In([
+              InstrumentShareStatus.PENDING,
+              InstrumentShareStatus.ACCEPTED,
+            ]),
+          },
+        });
+        if (activeShareCount >= Number(maxSharers)) {
+          throw new BadRequestException(
+            `Sharing limit reached. You can share this gift card with up to ${Number(maxSharers)} ${
+              Number(maxSharers) === 1 ? 'person' : 'people'
+            }.`,
+          );
+        }
+      }
+    }
+    if (share) {
+      if (share.status === InstrumentShareStatus.ACCEPTED) {
+        throw new ConflictException('This person already has access.');
+      }
+      if (share.role === InstrumentShareRole.RECIPIENT) {
+        throw new ConflictException('This person is already the gift recipient.');
+      }
+      share.status = InstrumentShareStatus.PENDING;
+      share.userId = invitedUser?.id ?? null;
+      share.user = invitedUser ?? undefined;
+      share.invitedById = userId;
+      share.acceptedAt = null;
+      share = await this.giftCardShareRepository.save(share);
+    } else {
+      share = await this.giftCardShareRepository.save(
+        this.giftCardShareRepository.create({
+          giftCardId: id,
+          giftCard: { id } as GiftCard,
+          email: normalizedEmail,
+          userId: invitedUser?.id ?? null,
+          user: invitedUser ?? undefined,
+          role: InstrumentShareRole.SHARED,
+          status: InstrumentShareStatus.PENDING,
+          invitedById: userId,
+        }),
+      );
+    }
+
+    const frontendUrl = (
+      process.env.MALL_FRONTEND_URL ||
+      process.env.FRONTEND_URL ||
+      'http://localhost:3003'
+    ).replace(/\/$/, '');
+    const inviterName =
+      `${inviter?.firstName ?? ''} ${inviter?.lastName ?? ''}`.trim() ||
+      inviter?.email ||
+      'A friend';
+    this.emailService
+      .sendInstrumentShareInvite({
+        to: normalizedEmail,
+        inviterName,
+        instrumentType: 'gift card',
+        instrumentName: giftCard.template?.name,
+        businessName: giftCard.purchaseBusiness?.businessName,
+        acceptUrl: `${frontendUrl}/dashboard/history/gift-card`,
+      })
+      .catch((err) => {
+        this.logger.warn(
+          `Share invite email failed for gift card ${giftCard.id}: ${err?.message}`,
+        );
+      });
+
+    return share;
+  }
+
+  private async findShareForRecipient(
+    shareId: string,
+    user: User,
+  ): Promise<GiftCardShare> {
+    const share = await this.giftCardShareRepository.findOne({
+      where: { id: shareId },
+      relations: ['giftCard', 'giftCard.template', 'giftCard.purchaseBusiness'],
+    });
+    if (!share) {
+      throw new NotFoundException('Share invitation not found.');
+    }
+    const userEmail = this.normalizeEmail(user.email);
+    const matchesUser =
+      (share.userId && share.userId === user.id) ||
+      (userEmail && this.normalizeEmail(share.email) === userEmail);
+    if (!matchesUser) {
+      throw new ForbiddenException(
+        'This share invitation belongs to another account.',
+      );
+    }
+    return share;
+  }
+
+  async acceptGiftCardShare(
+    shareId: string,
+    user: User,
+  ): Promise<{ share: GiftCardShare; giftCard: GiftCard }> {
+    const share = await this.findShareForRecipient(shareId, user);
+    if (share.status !== InstrumentShareStatus.PENDING) {
+      throw new BadRequestException(
+        'This share invitation is no longer pending.',
+      );
+    }
+    const giftCard = share.giftCard;
+    if (!giftCard || !giftCard.isActive || giftCard.deletedAt) {
+      throw new BadRequestException('This gift card is not active.');
+    }
+    if (giftCard.expiryDate && new Date() > giftCard.expiryDate) {
+      throw new BadRequestException('This gift card has expired.');
+    }
+    share.status = InstrumentShareStatus.ACCEPTED;
+    share.userId = user.id;
+    share.user = user;
+    share.acceptedAt = new Date();
+    const saved = await this.giftCardShareRepository.save(share);
+    return { share: saved, giftCard };
+  }
+
+  async declineGiftCardShare(
+    shareId: string,
+    user: User,
+  ): Promise<GiftCardShare> {
+    const share = await this.findShareForRecipient(shareId, user);
+    if (share.status !== InstrumentShareStatus.PENDING) {
+      throw new BadRequestException(
+        'This share invitation is no longer pending.',
+      );
+    }
+    share.status = InstrumentShareStatus.DECLINED;
+    share.userId = user.id;
+    return this.giftCardShareRepository.save(share);
+  }
+
+  async revokeGiftCardShare(
+    cardId: string,
+    shareId: string,
+    userId: string,
+  ): Promise<GiftCardShare> {
+    await this.findCardForShareManagement(cardId, userId);
+    const share = await this.giftCardShareRepository.findOne({
+      where: { id: shareId, giftCardId: cardId },
+    });
+    if (!share) {
+      throw new NotFoundException('Share not found.');
+    }
+    share.status = InstrumentShareStatus.REVOKED;
+    return this.giftCardShareRepository.save(share);
+  }
+
+  async findIncomingGiftCardShares(user: User): Promise<any[]> {
+    const email = this.normalizeEmail(user.email);
+    if (!email) return [];
+    const shares = await this.giftCardShareRepository
+      .createQueryBuilder('share')
+      .leftJoinAndSelect('share.giftCard', 'giftCard')
+      .leftJoinAndSelect('giftCard.template', 'template')
+      .leftJoinAndSelect('giftCard.purchaseBusiness', 'purchaseBusiness')
+      .where('LOWER(share.email) = :email', { email })
+      .andWhere('share.status = :status', {
+        status: InstrumentShareStatus.PENDING,
+      })
+      .orderBy('share.created_at', 'DESC')
+      .getMany();
+
+    // Never expose the spendable code or full card internals before acceptance.
+    return shares.map((share) => ({
+      id: share.id,
+      email: share.email,
+      role: share.role,
+      status: share.status,
+      createdAt: share.created_at,
+      giftCard: share.giftCard
+        ? {
+            id: share.giftCard.id,
+            currentBalance: share.giftCard.currentBalance,
+            currency: share.giftCard.currency,
+            expiryDate: share.giftCard.expiryDate,
+            template: share.giftCard.template
+              ? {
+                  id: share.giftCard.template.id,
+                  name: share.giftCard.template.name,
+                  description: share.giftCard.template.description,
+                  backgroundImageUrl: share.giftCard.template.backgroundImageUrl,
+                  backgroundColor: share.giftCard.template.backgroundColor,
+                  textColor: share.giftCard.template.textColor,
+                }
+              : null,
+            purchaseBusiness: share.giftCard.purchaseBusiness
+              ? {
+                  id: share.giftCard.purchaseBusiness.id,
+                  businessName:
+                    share.giftCard.purchaseBusiness.businessName,
+                }
+              : null,
+          }
+        : null,
+    }));
+  }
+
+  async findGiftCardsSharedWithMe(user: User): Promise<GiftCard[]> {
+    const email = this.normalizeEmail(user.email);
+    const acceptedShares = await this.giftCardShareRepository
+      .createQueryBuilder('share')
+      .leftJoinAndSelect('share.giftCard', 'giftCard')
+      .leftJoinAndSelect('giftCard.template', 'template')
+      .leftJoinAndSelect('giftCard.purchaseBusiness', 'purchaseBusiness')
+      .where('share.status = :status', {
+        status: InstrumentShareStatus.ACCEPTED,
+      })
+      .andWhere(
+        email
+          ? '(share.userId = :userId OR LOWER(share.email) = :email)'
+          : 'share.userId = :userId',
+        email ? { userId: user.id, email } : { userId: user.id },
+      )
+      .orderBy('share.created_at', 'DESC')
+      .getMany();
+
+    const cards: GiftCard[] = [];
+    for (const share of acceptedShares) {
+      if (
+        share.giftCard &&
+        !cards.some((existing) => existing.id === share.giftCard.id)
+      ) {
+        cards.push(share.giftCard);
+      }
+    }
+
+    // Legacy gifted cards issued before share rows existed: recipient email
+    // matches and buyer is someone else.
+    if (email) {
+      const legacyGifts = await this.giftCardRepository
+        .createQueryBuilder('giftCard')
+        .leftJoinAndSelect('giftCard.template', 'template')
+        .leftJoinAndSelect('giftCard.purchaseBusiness', 'purchaseBusiness')
+        .where('LOWER(giftCard.recipientEmail) = :email', { email })
+        .andWhere('giftCard.purchaserId IS NOT NULL')
+        .andWhere('giftCard.purchaserId != :userId', { userId: user.id })
+        .getMany();
+      for (const card of legacyGifts) {
+        if (!cards.some((existing) => existing.id === card.id)) {
+          cards.push(card);
+        }
+      }
+    }
+
+    return cards;
   }
 
   async getPublicTemplates(
@@ -1230,6 +1861,13 @@ export class GiftCardService {
         adminDisabled: false,
       },
     });
+    const logoUrl =
+      business.logoUrl || business.user?.profilePictureUrl || null;
+    if (logoUrl) {
+      templates.forEach((template) => {
+        if (!template.logoUrl) template.logoUrl = logoUrl;
+      });
+    }
     const locked = await this.quotaLockService.getLockedIdSetForUser(ownerId, [
       'gift_card_template',
     ]);
@@ -1241,7 +1879,11 @@ export class GiftCardService {
     business: Business,
     purchaseOrder: Order,
     externalManager?: EntityManager,
-    options?: { skipEarningsCredit?: boolean; skipEmail?: boolean },
+    options?: {
+      skipEarningsCredit?: boolean;
+      skipEmail?: boolean;
+      buyerId?: string;
+    },
   ): Promise<GiftCard> {
     const ownerId = business.user.id;
 
@@ -1291,13 +1933,32 @@ export class GiftCardService {
       : null;
 
     const execute = async (manager: EntityManager) => {
+      const buyerId = options?.buyerId || purchaseOrder.user?.id;
+      if (!buyerId) {
+        throw new BadRequestException('Gift card purchaser could not be resolved.');
+      }
+      const purchaseRecipient = await this.resolvePurchaseRecipient(
+        template,
+        buyerId,
+        {
+          recipientEmail: purchaseDto.recipientEmail,
+          recipientName: purchaseDto.recipientName,
+        },
+        manager,
+      );
+      const normalizedPurchase = {
+        ...purchaseDto,
+        recipientEmail: purchaseRecipient.recipientEmail,
+        recipientName: purchaseRecipient.recipientName,
+      };
+
       const dv = await this.digitalValueService.create(
         {
           type: DigitalValueType.GIFT_CARD,
           initialValue: finalAmount,
           ownerId,
           metadata: {
-            ...purchaseDto,
+            ...normalizedPurchase,
             templateId: template.id,
           },
           expiryDate: expiryDate ? expiryDate.toISOString() : null,
@@ -1307,12 +1968,13 @@ export class GiftCardService {
       );
 
       const giftCard = this.giftCardRepository.create({
-        ...purchaseDto,
+        ...normalizedPurchase,
         code: dv.code,
         initialBalance: finalAmount,
         currentBalance: finalAmount,
         currency: 'GBP',
         ownerId,
+        purchaserId: buyerId,
         purchaseBusinessId: business.id,
         templateId: template.id,
         purchaseOrderId: purchaseOrder.id,
@@ -1325,6 +1987,14 @@ export class GiftCardService {
       });
 
       const savedGiftCard = await manager.save(giftCard);
+      if (purchaseRecipient.isGift) {
+        await this.ensureRecipientShare(
+          manager,
+          savedGiftCard.id,
+          purchaseRecipient.recipientEmail,
+          buyerId,
+        );
+      }
       await manager.save(
         this.transactionRepository.create({
           giftCardId: savedGiftCard.id,
@@ -1390,22 +2060,10 @@ export class GiftCardService {
      */
     orderTotalOverride?: number,
   ): Promise<GiftCardTransaction> {
-    const giftCard = await this.findActiveCardByCode(redeemDto.code);
+    const preloadedCard = await this.findActiveCardByCode(redeemDto.code);
     const amount = this.toMoney(redeemDto.amount);
-
-    await this.assertRedemptionOwnership(giftCard, {
-      businessId: redeemingBusinessId ?? (order as any)?.business?.id ?? null,
-      userId: (order as any)?.user?.id || (order as any)?.userId,
-    });
-
-    const settings = await this.getSettings(giftCard.ownerId);
-
     if (amount <= 0) {
       throw new BadRequestException('Redemption amount must be positive.');
-    }
-    const balance = this.toMoney(giftCard.currentBalance);
-    if (amount > balance) {
-      throw new BadRequestException('Redemption amount exceeds balance.');
     }
     const orderTotal = this.toMoney(orderTotalOverride ?? order.total);
     if (orderTotal < amount) {
@@ -1413,25 +2071,41 @@ export class GiftCardService {
         'Redemption amount cannot exceed order total.',
       );
     }
-    this.validateRedemptionRules(settings, order);
+    const settings = await this.getSettings(preloadedCard.ownerId);
 
     const entityManager = manager || this.dataSource.manager;
 
     const result = await entityManager.transaction(
       async (transactionalManager) => {
         const lockedCard = await transactionalManager.findOne(GiftCard, {
-          where: { id: giftCard.id },
+          where: { id: preloadedCard.id },
           lock: { mode: 'pessimistic_write' },
         });
         if (!lockedCard || !lockedCard.isActive) {
           throw new BadRequestException('This gift card is not active.');
         }
+        if (lockedCard.expiryDate && new Date() > lockedCard.expiryDate) {
+          throw new BadRequestException('This gift card has expired.');
+        }
+
+        await this.assertRedemptionOwnership(
+          lockedCard,
+          {
+            businessId:
+              redeemingBusinessId ?? (order as any)?.business?.id ?? null,
+            userId: (order as any)?.user?.id || (order as any)?.userId,
+          },
+          transactionalManager,
+        );
+
+        this.validateRedemptionRules(settings, order);
+
         const lockedBalance = this.toMoney(lockedCard.currentBalance);
         if (amount > lockedBalance) {
           throw new BadRequestException('Redemption amount exceeds balance.');
         }
 
-        // Update Digital Value Master
+        // Update Digital Value Master (also row-locked inside its transaction)
         try {
           const dv = await this.digitalValueService.getByCode(redeemDto.code);
           await this.digitalValueService.redeem(
@@ -1464,12 +2138,12 @@ export class GiftCardService {
       },
     );
 
-    if (!manager && giftCard.issuanceId) {
+    if (!manager && preloadedCard.issuanceId) {
       this.eventEmitter?.emit(PARTNER_INSTRUMENT_CONSUMED_EVENT, {
-        issuanceId: giftCard.issuanceId,
-        code: giftCard.code,
+        issuanceId: preloadedCard.issuanceId,
+        code: preloadedCard.code,
         instrumentType: InstrumentType.GIFT_CARD,
-        instrumentId: giftCard.id,
+        instrumentId: preloadedCard.id,
         amount,
         note: 'gift_card_redeemed_at_checkout',
       });
@@ -1496,21 +2170,28 @@ export class GiftCardService {
     if (amount <= 0) {
       throw new BadRequestException('Redemption amount must be positive.');
     }
-    const giftCard = await this.findActiveCardByCode(input.code);
-    await this.assertRedemptionOwnership(giftCard, {
-      businessId: input.businessId ?? null,
-      userId: input.userId,
-    });
+    const preloadedCard = await this.findActiveCardByCode(input.code);
 
     const entityManager = manager || this.dataSource.manager;
     await entityManager.transaction(async (transactionalManager) => {
       const locked = await transactionalManager.findOne(GiftCard, {
-        where: { id: giftCard.id },
+        where: { id: preloadedCard.id },
         lock: { mode: 'pessimistic_write' },
       });
       if (!locked || !locked.isActive) {
         throw new BadRequestException('This gift card is not active.');
       }
+      if (locked.expiryDate && new Date() > locked.expiryDate) {
+        throw new BadRequestException('This gift card has expired.');
+      }
+      await this.assertRedemptionOwnership(
+        locked,
+        {
+          businessId: input.businessId ?? null,
+          userId: input.userId,
+        },
+        transactionalManager,
+      );
       const balance = this.toMoney(locked.currentBalance);
       if (amount > balance) {
         throw new BadRequestException('Redemption amount exceeds balance.');
@@ -1537,12 +2218,12 @@ export class GiftCardService {
       );
     });
 
-    if (!manager && giftCard.issuanceId) {
+    if (!manager && preloadedCard.issuanceId) {
       this.eventEmitter?.emit(PARTNER_INSTRUMENT_CONSUMED_EVENT, {
-        issuanceId: giftCard.issuanceId,
-        code: giftCard.code,
+        issuanceId: preloadedCard.issuanceId,
+        code: preloadedCard.code,
         instrumentType: InstrumentType.GIFT_CARD,
-        instrumentId: giftCard.id,
+        instrumentId: preloadedCard.id,
         amount,
         note: 'gift_card_redeemed_for_booking',
       });
@@ -1616,6 +2297,31 @@ export class GiftCardService {
       );
     }
     return settings;
+  }
+
+  private validateReloadAmountLimit(
+    amount: number,
+    template: GiftCardTemplate,
+  ): void {
+    if (!template.allowReloading) {
+      throw new BadRequestException('This gift card cannot be reloaded.');
+    }
+    if (
+      template.maxReloadAmount !== null &&
+      template.maxReloadAmount !== undefined &&
+      Number(amount) > Number(template.maxReloadAmount)
+    ) {
+      throw new BadRequestException(
+        `Maximum reload amount is £${Number(template.maxReloadAmount).toFixed(2)}.`,
+      );
+    }
+  }
+
+  private assertReloadAmountAllowed(
+    amount: number,
+    template: GiftCardTemplate,
+  ): void {
+    this.validateReloadAmountLimit(amount, template);
   }
 
   private validatePurchaseAmount(
@@ -1744,13 +2450,18 @@ export class GiftCardService {
 
   /**
    * Shared checkout/booking rule:
-   *  - templated or business-bound card → caller's business must own it;
-   *  - platform/system card → only the recipient (`ownerId`) may spend it.
+   *  - templated or business-bound card → caller's business must own it.
+   *    If the card has gifting/sharing grants, the spender must also be the
+   *    buyer, gift recipient, or an accepted share member.
+   *  - platform/system card → owner/buyer/accepted share only.
    */
   private async assertRedemptionOwnership(
     giftCard: GiftCard,
     context: { businessId?: string | null; userId?: string | null },
+    manager?: EntityManager,
   ): Promise<void> {
+    const shares = await this.loadSharesForCard(giftCard.id, manager);
+
     if (this.isBusinessBoundCard(giftCard)) {
       const ids = await this.businessBoundBusinessIds(giftCard);
       if (!context.businessId || !ids.has(context.businessId)) {
@@ -1759,18 +2470,39 @@ export class GiftCardService {
         );
       }
       await this.assertIssuerIsLive(context.businessId, [...ids]);
+      if (shares.length > 0) {
+        await this.assertShareMembership(giftCard, context, manager);
+      }
       return;
     }
 
-    if (!context.userId || context.userId !== giftCard.ownerId) {
+    const userEmail = shares.length
+      ? await this.getUserEmail(context.userId, manager)
+      : '';
+    const access = this.evaluateShareAccess(
+      giftCard,
+      context.userId,
+      userEmail,
+      shares,
+    );
+    if (access === 'pending') {
+      throw new ForbiddenException(
+        'Please accept the share invitation before using this gift card.',
+      );
+    }
+    if (access !== 'allowed') {
       throw new ForbiddenException(
         'This gift card cannot be redeemed for this order.',
       );
     }
 
-    const owner = await this.giftCardRepository.manager
-      .getRepository(User)
-      .findOne({ where: { id: giftCard.ownerId } });
+    const userRepo =
+      manager && typeof manager.getRepository === 'function'
+        ? manager.getRepository(User)
+        : this.giftCardRepository.manager.getRepository(User);
+    const owner = await userRepo.findOne({
+      where: { id: giftCard.ownerId },
+    });
     if (!owner || owner.isActive === false || owner.centralDeletedAt) {
       throw new ForbiddenException(
         'This gift card belongs to an account that is no longer active.',
@@ -1865,6 +2597,7 @@ export class GiftCardService {
   ): Promise<GiftCardTemplate> {
     const business = await this.businessRepository.findOne({
       where: { user: { id: ownerId } },
+      relations: ['user'],
     });
     if (!business) {
       throw new NotFoundException('Business not found for this user.');
@@ -1880,8 +2613,31 @@ export class GiftCardService {
       { currentCount: currentTemplateCount },
     );
 
+    const payload = stripModerationFields({
+      ...createDto,
+    } as Record<string, any>);
+    // Templates always carry the verified business logo, never a free-text URL.
+    delete payload.logoUrl;
+    const allowReloading = createDto.allowReloading === true;
+    const allowSharing = createDto.allowSharing === true;
+    const maxReloadAmount = allowReloading
+      ? Number(createDto.maxReloadAmount) > 0
+        ? Number(createDto.maxReloadAmount)
+        : 500
+      : createDto.maxReloadAmount;
+    const maxSharers = allowSharing
+      ? Number.isInteger(Number(createDto.maxSharers)) &&
+        Number(createDto.maxSharers) >= 1
+        ? Math.floor(Number(createDto.maxSharers))
+        : 3
+      : createDto.maxSharers;
+
     const template = this.templateRepository.create({
-      ...stripModerationFields({ ...createDto } as Record<string, any>),
+      ...payload,
+      maxReloadAmount,
+      maxSharers,
+      logoUrl:
+        business.logoUrl || business.user?.profilePictureUrl || undefined,
       owner: { id: ownerId } as User,
       // New merchant templates must be approved by an admin before shoppers
       // can see or purchase them.
@@ -1897,20 +2653,54 @@ export class GiftCardService {
     ownerId: string,
   ): Promise<GiftCardTemplate> {
     const template = await this.findTemplateByIdForOwner(templateId, ownerId);
+    const business = await this.businessRepository.findOne({
+      where: { user: { id: ownerId } },
+      relations: ['user'],
+    });
     const payload = stripModerationFields({
       ...updateDto,
     } as Record<string, any>);
+    delete payload.logoUrl;
     Object.assign(template, payload);
+    if (
+      template.allowReloading &&
+      (!template.maxReloadAmount || Number(template.maxReloadAmount) <= 0)
+    ) {
+      template.maxReloadAmount = 500;
+    }
+    if (
+      template.allowSharing &&
+      (!template.maxSharers || Number(template.maxSharers) < 1)
+    ) {
+      template.maxSharers = 3;
+    }
+    const businessLogo =
+      business?.logoUrl || business?.user?.profilePictureUrl;
+    if (businessLogo) {
+      template.logoUrl = businessLogo;
+    }
     if (template.approvalStatus === ApprovalStatus.REJECTED) {
       resubmitForApproval(template);
     }
     return this.templateRepository.save(template);
   }
 
-  async deleteTemplate(templateId: string, ownerId: string): Promise<void> {
+  async setTemplateActive(
+    templateId: string,
+    ownerId: string,
+    isActive: boolean,
+  ): Promise<GiftCardTemplate> {
     const template = await this.findTemplateByIdForOwner(templateId, ownerId);
-    await this.templateRepository.softRemove(template);
-    await this.capabilityService.recomputeQuotaLocks(ownerId);
+    template.isActive = isActive;
+    return this.templateRepository.save(template);
+  }
+
+  async deleteTemplate(templateId: string, ownerId: string): Promise<void> {
+    // Templates are never hard-deleted. Deleting is interpreted as
+    // deactivation so already-issued cards keep working.
+    const template = await this.findTemplateByIdForOwner(templateId, ownerId);
+    template.isActive = false;
+    await this.templateRepository.save(template);
   }
 
   async bulkCreateGiftCards(
@@ -2079,6 +2869,17 @@ export class GiftCardService {
 
   async findAllTemplatesForOwner(ownerId: string): Promise<GiftCardTemplate[]> {
     const templates = await this.templateRepository.find({ where: { ownerId } });
+    const business = await this.businessRepository.findOne({
+      where: { user: { id: ownerId } },
+      relations: ['user'],
+    });
+    const logoUrl =
+      business?.logoUrl || business?.user?.profilePictureUrl || null;
+    if (logoUrl) {
+      templates.forEach((template) => {
+        if (!template.logoUrl) template.logoUrl = logoUrl;
+      });
+    }
     return this.quotaLockService.annotateRows(
       ownerId,
       ['gift_card_template'],
@@ -2163,30 +2964,41 @@ export class GiftCardService {
     notes: string,
     processedById: string,
   ): Promise<GiftCard> {
-    const giftCard = await this.findGiftCardDetailsForOwner(id, ownerId);
-
-    const previousBalance = Number(giftCard.currentBalance ?? 0);
-    const transactionAmount = Number(amount);
-    const newBalance = previousBalance + transactionAmount;
-
-    if (newBalance < 0) {
-      throw new BadRequestException('Balance cannot be reduced below zero.');
+    const transactionAmount = this.toMoney(amount);
+    if (!Number.isFinite(transactionAmount) || transactionAmount === 0) {
+      throw new BadRequestException('Adjustment amount must be non-zero.');
     }
 
-    giftCard.currentBalance = newBalance;
+    return this.dataSource.transaction(async (manager) => {
+      const giftCard = await manager.findOne(GiftCard, {
+        where: { id, ownerId },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!giftCard) {
+        throw new NotFoundException('Gift card not found.');
+      }
 
-    const transaction = this.transactionRepository.create({
-      giftCardId: giftCard.id,
-      type: GiftCardTransactionType.ADJUSTMENT,
-      amount: transactionAmount,
-      notes,
-      processedById,
-    });
-    await this.dataSource.transaction(async (manager) => {
+      const previousBalance = Number(giftCard.currentBalance ?? 0);
+      const newBalance = roundMoney(previousBalance + transactionAmount);
+      if (newBalance < 0) {
+        throw new BadRequestException(
+          'Balance cannot be reduced below zero.',
+        );
+      }
+
+      giftCard.currentBalance = newBalance;
       await manager.save(giftCard);
-      await manager.save(transaction);
+      await manager.save(
+        manager.create(GiftCardTransaction, {
+          giftCardId: giftCard.id,
+          type: GiftCardTransactionType.ADJUSTMENT,
+          amount: transactionAmount,
+          notes,
+          processedById,
+        }),
+      );
+      return giftCard;
     });
-    return giftCard;
   }
 
   async cancelGiftCard(id: string, ownerId: string): Promise<GiftCard> {
@@ -2565,6 +3377,7 @@ export class GiftCardService {
     const template = await this.templateRepository.findOne({
       where: {
         id,
+        isActive: true,
         approvalStatus: ApprovalStatus.APPROVED,
         adminDisabled: false,
       },
@@ -2589,6 +3402,10 @@ export class GiftCardService {
       throw new NotFoundException('Gift card template not found.');
     }
 
+    if (!template.logoUrl) {
+      template.logoUrl =
+        business.logoUrl || template.owner?.profilePictureUrl || null;
+    }
     return template;
   }
 

@@ -40,7 +40,9 @@ export interface InitiatePurchaseDto {
   paymentProvider: PaymentProvider;
   recipientName?: string;
   senderName?: string;
+  senderEmail?: string;
   personalMessage?: string;
+  deliveryDate?: string;
   assetId?: string;
   htmlBody?: string;
   returnUrl?: string;

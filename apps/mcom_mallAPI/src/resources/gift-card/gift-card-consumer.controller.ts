@@ -6,11 +6,13 @@ import {
   Query,
   UnauthorizedException,
   Post,
+  Delete,
   Body,
   UseGuards,
   Req,
 } from '@nestjs/common';
 import { GiftCardService } from './gift-card.service';
+import { VoucherService } from '../voucher/voucher.service';
 import {
   ApiOperation,
   ApiTags,
@@ -27,6 +29,7 @@ import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { Request } from 'express';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { User } from '../users/entities/user.entity';
+import { CreateGiftCardShareDto } from './dto/create-gift-card-share.dto';
 import { InitiateReloadDto } from './dto/initiate-reload.dto';
 import { VerifyReloadDto } from './dto/verify-reload.dto';
 import { GiftCardTemplateSearchDto } from './dto/gift-card-template-search.dto';
@@ -36,7 +39,10 @@ import { GiftCardTemplate } from './entities/gift-card-template.entity';
 @ApiTags('Gift Cards (Consumer)')
 @Controller('gift-cards')
 export class GiftCardConsumerController {
-  constructor(private readonly giftCardService: GiftCardService) {}
+  constructor(
+    private readonly giftCardService: GiftCardService,
+    private readonly voucherService: VoucherService,
+  ) {}
 
   @Public()
   @Get('themes')
@@ -139,6 +145,106 @@ export class GiftCardConsumerController {
     return this.giftCardService.findMyPurchasedCards(userId);
   }
 
+  @Get('my-purchases/:id')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'Get one purchased gift card with its sharing access list',
+  })
+  async getMyPurchaseById(
+    @Param('id') id: string,
+    @CurrentUser() user: User,
+  ) {
+    return this.giftCardService.findMyPurchaseById(id, user.id);
+  }
+
+  @Get('shared-with-me')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'Get gift cards shared with or gifted to the current user',
+  })
+  async getSharedWithMe(@CurrentUser() user: User) {
+    return this.giftCardService.findGiftCardsSharedWithMe(user);
+  }
+
+  @Get('shares/incoming')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'List pending gift card share invitations for the current user',
+  })
+  async getIncomingShares(@CurrentUser() user: User) {
+    return this.giftCardService.findIncomingGiftCardShares(user);
+  }
+
+  @Post('shares/:shareId/accept')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'Accept a gift card share invitation',
+  })
+  async acceptShare(
+    @Param('shareId') shareId: string,
+    @CurrentUser() user: User,
+  ) {
+    return this.giftCardService.acceptGiftCardShare(shareId, user);
+  }
+
+  @Post('shares/:shareId/decline')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'Decline a gift card share invitation',
+  })
+  async declineShare(
+    @Param('shareId') shareId: string,
+    @CurrentUser() user: User,
+  ) {
+    return this.giftCardService.declineGiftCardShare(shareId, user);
+  }
+
+  @Get(':id/shares')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'List everyone who can use this gift card',
+  })
+  async listShares(
+    @Param('id') id: string,
+    @CurrentUser() user: User,
+  ) {
+    return this.giftCardService.listGiftCardShares(id, user.id);
+  }
+
+  @Post(':id/shares')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'Invite a friend to share this gift card',
+  })
+  async inviteShare(
+    @Param('id') id: string,
+    @Body() dto: CreateGiftCardShareDto,
+    @CurrentUser() user: User,
+  ) {
+    return this.giftCardService.inviteGiftCardShare(id, dto.email, user.id);
+  }
+
+  @Delete(':id/shares/:shareId')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'Revoke a friend or recipient access to this gift card',
+  })
+  async revokeShare(
+    @Param('id') id: string,
+    @Param('shareId') shareId: string,
+    @CurrentUser() user: User,
+  ) {
+    return this.giftCardService.revokeGiftCardShare(id, shareId, user.id);
+  }
+
   @Public()
   @Get('templates/:id/assets')
   @ApiOperation({
@@ -216,7 +322,11 @@ export class GiftCardConsumerController {
     if (secret !== CRON_SECRET) {
       throw new UnauthorizedException('Invalid secret');
     }
-    return this.giftCardService.processScheduledDeliveries();
+    const [giftCards, vouchers] = await Promise.all([
+      this.giftCardService.processScheduledDeliveries(),
+      this.voucherService.processScheduledDeliveries(),
+    ]);
+    return { ...giftCards, vouchers };
   }
 
   @Get('details/:code')
