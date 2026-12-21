@@ -19,6 +19,7 @@ import { PaymentsModule } from '../payments/payments.module';
 import { DigitalValueModule } from '../digital-value/digital-value.module';
 import { PartnerInstrumentsModule } from '../partner-instruments/partner-instruments.module';
 import { CapabilityModule } from '../capability/capability.module';
+import { InstrumentCodeAccessModule } from '../instrument-code-access/instrument-code-access.module';
 
 @Module({
   imports: [
@@ -35,6 +36,7 @@ import { CapabilityModule } from '../capability/capability.module';
       OrderPayment,
     ]),
     EmailModule,
+    InstrumentCodeAccessModule,
     forwardRef(() => WalletModule),
     PaymentsModule,
     forwardRef(() => CapabilityModule),

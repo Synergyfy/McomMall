@@ -13,6 +13,7 @@ import {
   forwardRef,
 } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
+import { Cron, CronExpression } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
 import {
   Repository,
@@ -36,6 +37,9 @@ import {
   InstrumentShareStatus,
 } from '../../common/enums/instrument-share.enum';
 import { EmailService } from '../email/email.service';
+import { EmailQueueService } from '../email/email-queue.service';
+import { InstrumentCodeAccessService } from '../instrument-code-access/instrument-code-access.service';
+import { maskInstrumentForResponse } from '../../common/utils/instrument-code.util';
 import {
   applySellerLocationFilter,
   applySellerNearOrder,
@@ -49,7 +53,6 @@ import { BusinessStatus } from '../listings/listing.enum';
 import { Order } from '../order/entities/order.entity';
 import { OrderStatus } from '../order/enums/order-status.enum';
 import { GiftCardSettings } from './entities/gift-card-settings.entity';
-import { MailerService } from '@nestjs-modules/mailer';
 import { CreateGiftCardTemplateDto } from './dto/create-gift-card-template.dto';
 import { UpdateGiftCardTemplateDto } from './dto/update-gift-card-template.dto';
 import { UpdateGiftCardSettingsDto } from './dto/update-gift-card-settings.dto';
@@ -140,8 +143,9 @@ export class GiftCardService {
     private readonly centralIntegrationService: CentralIntegrationService,
     @Inject(forwardRef(() => WalletService))
     private readonly walletService: WalletService,
-    private readonly mailerService: MailerService,
     private readonly emailService: EmailService,
+    private readonly emailQueueService: EmailQueueService,
+    private readonly instrumentCodeAccessService: InstrumentCodeAccessService,
     private readonly dataSource: DataSource,
     private readonly digitalValueService: DigitalValueService,
     @Inject(forwardRef(() => CapabilityService))
@@ -505,6 +509,40 @@ export class GiftCardService {
     return { buyer, buyerEmail, recipientEmail, recipientName, isGift };
   }
 
+  /** Public helper for callers that commit purchases outside this service. */
+  async enqueueGiftCardEmail(
+    giftCard: Pick<
+      GiftCard,
+      'id' | 'recipientEmail' | 'deliveryDate' | 'deliveryStatus'
+    >,
+    options?: { force?: boolean },
+  ): Promise<void> {
+    await this.enqueueGiftCardDeliveryEmail(giftCard, options);
+  }
+
+  private async enqueueGiftCardDeliveryEmail(
+    giftCard: Pick<
+      GiftCard,
+      'id' | 'recipientEmail' | 'deliveryDate' | 'deliveryStatus'
+    >,
+    options?: { force?: boolean },
+  ): Promise<void> {
+    if (!giftCard?.recipientEmail) return;
+    const isScheduled =
+      giftCard.deliveryStatus === GiftCardDeliveryStatus.PENDING &&
+      giftCard.deliveryDate &&
+      new Date(giftCard.deliveryDate).getTime() > Date.now();
+    const scheduledAt = isScheduled
+      ? new Date(giftCard.deliveryDate)
+      : new Date();
+    await this.emailQueueService.enqueueGiftCardDelivery({
+      giftCardId: giftCard.id,
+      recipientEmail: giftCard.recipientEmail,
+      scheduledAt,
+      force: options?.force,
+    });
+  }
+
   /** Auto-accepted access record for a gifted card recipient. */
   private async ensureRecipientShare(
     manager: EntityManager,
@@ -781,6 +819,7 @@ export class GiftCardService {
         where: { purchaseOrderId: existingOrder.id },
       });
       if (existingCard) {
+        await this.enqueueGiftCardDeliveryEmail(existingCard).catch(() => undefined);
         return existingCard;
       }
     }
@@ -1107,14 +1146,13 @@ export class GiftCardService {
         },
       );
 
-      // Post-commit email dispatch
-      if (savedGiftCard.deliveryStatus !== GiftCardDeliveryStatus.PENDING) {
-        this.sendGiftCardEmail(savedGiftCard.id).catch((err) => {
-          this.logger.error(
-            `Failed to send gift card email for ${savedGiftCard.id}: ${err.message}`,
-          );
-        });
-      }
+      // Post-commit email dispatch: enqueue only — the response is returned
+      // immediately and the worker sends the email in the background.
+      await this.enqueueGiftCardDeliveryEmail(savedGiftCard).catch((err) => {
+        this.logger.error(
+          `Failed to enqueue gift card email for ${savedGiftCard.id}: ${err.message}`,
+        );
+      });
 
       return savedGiftCard;
     } catch (dbErr) {
@@ -1139,7 +1177,12 @@ export class GiftCardService {
                 .getRepository(GiftCard)
                 .findOne({ where: { purchaseOrderId: existingOrder.id } })
             : null;
-          if (existingCard) return existingCard;
+          if (existingCard) {
+            await this.enqueueGiftCardDeliveryEmail(existingCard).catch(
+              () => undefined,
+            );
+            return existingCard;
+          }
         }
       } catch {
         // Fall through to the compensating refund.
@@ -1347,7 +1390,7 @@ export class GiftCardService {
       localContext: {
         purpose: 'GIFT_CARD_RELOAD',
         userId,
-        code,
+        code: giftCard.code,
         amount,
       },
       idempotencyKey: this.paymentProviderService.buildWalletKey(
@@ -1437,7 +1480,7 @@ export class GiftCardService {
       );
 
       try {
-        const dv = await this.digitalValueService.getByCode(code);
+        const dv = await this.digitalValueService.getByCode(giftCard.code);
         await this.digitalValueService.fund(dv.id, { amount }, manager);
       } catch (e) {
         if (e instanceof NotFoundException) {
@@ -1484,32 +1527,168 @@ export class GiftCardService {
   }
 
   async findMyPurchasedCards(userId: string): Promise<PurchasedGiftCardDto[]> {
-    const giftCards = await this.giftCardRepository.find({
-      where: { purchaserId: userId },
-      relations: ['purchaseBusiness', 'template', 'shares'],
-      order: { created_at: 'DESC' },
-    });
+    const [giftCards, user] = await Promise.all([
+      this.giftCardRepository.find({
+        where: { purchaserId: userId },
+        relations: ['purchaseBusiness', 'template', 'shares'],
+        order: { created_at: 'DESC' },
+      }),
+      this.dataSource.manager.findOne(User, { where: { id: userId } }),
+    ]);
+    const userEmail = this.normalizeEmail(user?.email);
 
     return giftCards.map((card) => {
+      const masked = maskInstrumentForResponse(card);
+      const isGift =
+        Boolean(card.recipientEmail) &&
+        this.normalizeEmail(card.recipientEmail) !== userEmail;
       return {
-        ...card,
+        ...masked,
         isReloadable: card.template ? card.template.allowReloading : false,
-      };
+        isGift,
+        sentToName: isGift
+          ? card.recipientName || card.recipientEmail || 'Recipient'
+          : null,
+        sentToEmail: isGift ? card.recipientEmail || null : null,
+      } as PurchasedGiftCardDto;
     });
   }
 
   async findMyPurchaseById(id: string, userId: string): Promise<GiftCard> {
+    const [giftCard, user] = await Promise.all([
+      this.giftCardRepository.findOne({
+        where: [
+          { id, purchaserId: userId },
+          { id, ownerId: userId },
+        ],
+        relations: ['purchaseBusiness', 'template', 'shares'],
+      }),
+      this.dataSource.manager.findOne(User, { where: { id: userId } }),
+    ]);
+    if (!giftCard) {
+      throw new NotFoundException('Gift card not found.');
+    }
+    const masked = maskInstrumentForResponse(giftCard);
+    const userEmail = this.normalizeEmail(user?.email);
+    const isGift =
+      Boolean(giftCard.recipientEmail) &&
+      this.normalizeEmail(giftCard.recipientEmail) !== userEmail;
+    return {
+      ...masked,
+      isGift,
+      sentToName: isGift
+        ? giftCard.recipientName || giftCard.recipientEmail || 'Recipient'
+        : null,
+      sentToEmail: isGift ? giftCard.recipientEmail || null : null,
+    } as GiftCard;
+  }
+
+  /**
+   * Load a gift card and verify that the caller may view/reveal its code
+   * (purchaser, owner, gift recipient or an accepted share).
+   */
+  private async findCardForCodeAccess(
+    id: string,
+    user: Pick<User, 'id' | 'email'>,
+  ): Promise<GiftCard> {
     const giftCard = await this.giftCardRepository.findOne({
-      where: [
-        { id, purchaserId: userId },
-        { id, ownerId: userId },
-      ],
-      relations: ['purchaseBusiness', 'template', 'shares'],
+      where: { id },
+      relations: ['template', 'shares', 'purchaseBusiness'],
     });
     if (!giftCard) {
       throw new NotFoundException('Gift card not found.');
     }
+    const shares = giftCard.shares ?? [];
+    const userEmail =
+      this.normalizeEmail(user.email) || (await this.getUserEmail(user.id));
+    const access = this.evaluateShareAccess(
+      giftCard,
+      user.id,
+      userEmail,
+      shares,
+    );
+    if (access === 'pending') {
+      throw new ForbiddenException(
+        'Please accept the share invitation before viewing this gift card code.',
+      );
+    }
+    if (access !== 'allowed') {
+      throw new ForbiddenException(
+        'You do not have permission to view this gift card.',
+      );
+    }
     return giftCard;
+  }
+
+  async requestGiftCardCodeReveal(id: string, user: User) {
+    const giftCard = await this.findCardForCodeAccess(id, user);
+    return this.instrumentCodeAccessService.revealForUser(user, {
+      instrumentType: 'gift_card',
+      instrumentId: giftCard.id,
+      code: giftCard.code,
+      balance: giftCard.currentBalance,
+      instrumentLabel: giftCard.template?.name || 'gift card',
+    });
+  }
+
+  async verifyGiftCardCodeReveal(id: string, user: User, otp: string) {
+    const giftCard = await this.findCardForCodeAccess(id, user);
+    return this.instrumentCodeAccessService.verifyOtpForUser(user, {
+      instrumentType: 'gift_card',
+      instrumentId: giftCard.id,
+      code: giftCard.code,
+      balance: giftCard.currentBalance,
+      instrumentLabel: giftCard.template?.name || 'gift card',
+      otp,
+    });
+  }
+
+  async getTransactionsForCard(id: string, user: User) {
+    const giftCard = await this.findCardForCodeAccess(id, user);
+    const transactions = await this.transactionRepository
+      .createQueryBuilder('transaction')
+      .leftJoinAndSelect('transaction.spentBy', 'spentBy')
+      .leftJoinAndSelect('transaction.processedBy', 'processedBy')
+      .leftJoinAndSelect('transaction.business', 'business')
+      .leftJoinAndSelect('transaction.order', 'order')
+      .where('transaction.giftCardId = :id', { id: giftCard.id })
+      .orderBy('transaction.created_at', 'DESC')
+      .getMany();
+
+    return transactions.map((transaction) => ({
+      id: transaction.id,
+      type: transaction.type,
+      amount: Number(transaction.amount),
+      notes: transaction.notes,
+      createdAt: transaction.created_at,
+      orderId: transaction.orderId ?? null,
+      business: transaction.business
+        ? {
+            id: transaction.business.id,
+            businessName: transaction.business.businessName,
+          }
+        : null,
+      spentBy: transaction.spentBy
+        ? {
+            id: transaction.spentBy.id,
+            name:
+              `${transaction.spentBy.firstName ?? ''} ${
+                transaction.spentBy.lastName ?? ''
+              }`.trim() || transaction.spentBy.email,
+            email: transaction.spentBy.email,
+          }
+        : null,
+      processedBy: transaction.processedBy
+        ? {
+            id: transaction.processedBy.id,
+            name:
+              `${transaction.processedBy.firstName ?? ''} ${
+                transaction.processedBy.lastName ?? ''
+              }`.trim() || transaction.processedBy.email,
+            email: transaction.processedBy.email,
+          }
+        : null,
+    }));
   }
 
   // --- Gifting / Sharing ---
@@ -1639,20 +1818,29 @@ export class GiftCardService {
       `${inviter?.firstName ?? ''} ${inviter?.lastName ?? ''}`.trim() ||
       inviter?.email ||
       'A friend';
-    this.emailService
-      .sendInstrumentShareInvite({
-        to: normalizedEmail,
-        inviterName,
-        instrumentType: 'gift card',
-        instrumentName: giftCard.template?.name,
-        businessName: giftCard.purchaseBusiness?.businessName,
-        acceptUrl: `${frontendUrl}/dashboard/history/gift-card`,
-      })
-      .catch((err) => {
-        this.logger.warn(
-          `Share invite email failed for gift card ${giftCard.id}: ${err?.message}`,
-        );
-      });
+    const invitePayload = {
+      to: normalizedEmail,
+      inviterName,
+      inviterEmail: inviter?.email,
+      instrumentType: 'gift card' as const,
+      instrumentName: giftCard.template?.name,
+      businessName: giftCard.purchaseBusiness?.businessName,
+      acceptUrl: `${frontendUrl}/dashboard/history/gift-card`,
+    };
+    try {
+      if (this.emailQueueService) {
+        await this.emailQueueService.enqueueInstrumentShareInvite({
+          ...invitePayload,
+          dedupeKey: `share-invite:gift-card:${share.id}:${Date.now()}`,
+        });
+      } else {
+        await this.emailService.sendInstrumentShareInvite(invitePayload);
+      }
+    } catch (err: any) {
+      this.logger.warn(
+        `Share invite email failed for gift card ${giftCard.id}: ${err?.message}`,
+      );
+    }
 
     return share;
   }
@@ -1702,7 +1890,12 @@ export class GiftCardService {
     share.user = user;
     share.acceptedAt = new Date();
     const saved = await this.giftCardShareRepository.save(share);
-    return { share: saved, giftCard };
+    const maskedGiftCard = maskInstrumentForResponse(giftCard) as unknown as GiftCard;
+    saved.giftCard = maskedGiftCard;
+    return {
+      share: saved,
+      giftCard: maskedGiftCard,
+    };
   }
 
   async declineGiftCardShare(
@@ -1717,7 +1910,13 @@ export class GiftCardService {
     }
     share.status = InstrumentShareStatus.DECLINED;
     share.userId = user.id;
-    return this.giftCardShareRepository.save(share);
+    const saved = await this.giftCardShareRepository.save(share);
+    if (saved.giftCard) {
+      saved.giftCard = maskInstrumentForResponse(
+        saved.giftCard,
+      ) as unknown as GiftCard;
+    }
+    return saved;
   }
 
   async revokeGiftCardShare(
@@ -1811,7 +2010,7 @@ export class GiftCardService {
         share.giftCard &&
         !cards.some((existing) => existing.id === share.giftCard.id)
       ) {
-        cards.push(share.giftCard);
+        cards.push(maskInstrumentForResponse(share.giftCard) as unknown as GiftCard);
       }
     }
 
@@ -1828,7 +2027,7 @@ export class GiftCardService {
         .getMany();
       for (const card of legacyGifts) {
         if (!cards.some((existing) => existing.id === card.id)) {
-          cards.push(card);
+          cards.push(maskInstrumentForResponse(card) as unknown as GiftCard);
         }
       }
     }
@@ -2005,7 +2204,7 @@ export class GiftCardService {
       );
 
       if (!isScheduled && !options?.skipEmail) {
-        await this.sendGiftCardEmail(savedGiftCard.id);
+        // Queued post-commit by the caller; never send SMTP inside the DB tx.
       }
 
       if (!options?.skipEarningsCredit) {
@@ -2126,11 +2325,18 @@ export class GiftCardService {
 
         lockedCard.currentBalance = roundMoney(lockedBalance - amount);
 
+        const spenderId =
+          (order as any)?.user?.id || (order as any)?.userId || null;
+        const spentAtBusinessId =
+          redeemingBusinessId ?? (order as any)?.business?.id ?? null;
         const transaction = this.transactionRepository.create({
           giftCardId: lockedCard.id,
           orderId: order.id,
           type: GiftCardTransactionType.REDEEM,
           amount: -amount,
+          spentById: spenderId,
+          businessId: spentAtBusinessId,
+          notes: `Spent on order ${order.id}`,
         });
 
         await transactionalManager.save(lockedCard);
@@ -2213,7 +2419,9 @@ export class GiftCardService {
           giftCardId: locked.id,
           type: GiftCardTransactionType.REDEEM,
           amount: -amount,
-          notes: `Redeemed for booking ${input.bookingId ?? ''}`.trim(),
+          spentById: input.userId,
+          businessId: input.businessId ?? null,
+          notes: `Spent on booking ${input.bookingId ?? ''}`.trim(),
         }),
       );
     });
@@ -2227,6 +2435,17 @@ export class GiftCardService {
         amount,
         note: 'gift_card_redeemed_for_booking',
       });
+    }
+  }
+
+  @Cron(CronExpression.EVERY_MINUTE)
+  async handleScheduledDeliveryCron(): Promise<void> {
+    try {
+      await this.processScheduledDeliveries();
+    } catch (err: any) {
+      this.logger.error(
+        `Scheduled gift card delivery sweep failed: ${err?.message || err}`,
+      );
     }
   }
 
@@ -2245,10 +2464,14 @@ export class GiftCardService {
     let failed = 0;
     const toUpdate: typeof cardsToDeliver = [];
 
-    // Send emails and collect status changes (no DB writes inside the loop)
     for (const card of cardsToDeliver) {
       try {
-        await this.sendGiftCardEmail(card.id);
+        // The queue worker performs the actual send; this sweep activates the
+        // card and guarantees a queue row exists at the scheduled time.
+        await this.enqueueGiftCardDeliveryEmail({
+          ...card,
+          deliveryStatus: GiftCardDeliveryStatus.DELIVERED,
+        });
         card.deliveryStatus = GiftCardDeliveryStatus.DELIVERED;
         card.isActive = true;
         delivered++;
@@ -2256,13 +2479,12 @@ export class GiftCardService {
         card.deliveryStatus = GiftCardDeliveryStatus.FAILED;
         failed++;
         this.logger.error(
-          `Failed to send gift card ${card.id}: ${(error as Error).message}`,
+          `Failed to queue gift card ${card.id}: ${(error as Error).message}`,
         );
       }
       toUpdate.push(card);
     }
 
-    // Single batch write for all status updates
     if (toUpdate.length > 0) {
       await this.giftCardRepository.save(toUpdate);
     }
@@ -2270,8 +2492,16 @@ export class GiftCardService {
     return { delivered, failed };
   }
 
+  private isUuid(value: string): boolean {
+    return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+      value,
+    );
+  }
+
   async findActiveCardByCode(code: string): Promise<GiftCard> {
-    const giftCard = await this.giftCardRepository.findOne({ where: { code } });
+    const giftCard = await this.giftCardRepository.findOne({
+      where: this.isUuid(code) ? [{ code }, { id: code }] : { code },
+    });
     if (!giftCard) {
       throw new NotFoundException('Gift card not found.');
     }
@@ -2555,35 +2785,24 @@ export class GiftCardService {
   public async sendGiftCardEmail(giftCardId: string): Promise<void> {
     const giftCard = await this.giftCardRepository.findOne({
       where: { id: giftCardId },
-      relations: ['purchaseBusiness'],
+      relations: ['purchaseBusiness', 'template'],
     });
     if (!giftCard) return;
+    const recipientEmail = giftCard.recipientEmail;
+    if (!recipientEmail) return;
 
-    const mailOptions: any = {
-      to: giftCard.recipientEmail,
-      subject: `You've received a gift card from ${
-        giftCard.senderName || giftCard.purchaseBusiness.businessName
-      }!`,
-    };
-
-    if (giftCard.htmlBody) {
-      mailOptions.html = giftCard.htmlBody.replace(
-        'GEN_GIFT_CARD_CODE',
-        giftCard.code,
-      );
-    } else {
-      mailOptions.template = './gift-card';
-      mailOptions.context = {
-        recipientName: giftCard.recipientName || '',
-        initialBalance: giftCard.initialBalance,
-        currency: giftCard.currency,
-        code: giftCard.code,
-        personalMessage: giftCard.personalMessage || 'Enjoy!',
-        businessName: giftCard.purchaseBusiness.businessName,
-      };
-    }
-
-    await this.mailerService.sendMail(mailOptions);
+    await this.emailService.sendGiftCardEmail({
+      to: recipientEmail,
+      recipientName: giftCard.recipientName,
+      senderName: giftCard.senderName || giftCard.purchaseBusiness?.businessName,
+      businessName: giftCard.purchaseBusiness?.businessName,
+      amount: Number(giftCard.initialBalance),
+      currency: giftCard.currency,
+      code: giftCard.code,
+      personalMessage: giftCard.personalMessage,
+      expiryDate: giftCard.expiryDate,
+      htmlBody: giftCard.htmlBody,
+    });
   }
 
   private generateUniqueCode(): string {
@@ -3012,7 +3231,7 @@ export class GiftCardService {
     if (!giftCard.isActive) {
       throw new BadRequestException('Cannot resend a disabled gift card.');
     }
-    await this.sendGiftCardEmail(giftCard.id);
+    await this.enqueueGiftCardDeliveryEmail(giftCard, { force: true });
   }
 
   async updateSettings(

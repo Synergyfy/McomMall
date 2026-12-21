@@ -68,6 +68,7 @@ const NewGiftCardFlow = ({ template }: NewGiftCardFlowProps) => {
     delivery: {
       type: "now" as "now" | "scheduled",
       date: null as Date | null,
+      time: "09:00",
     },
   });
   const [errors, setErrors] = useState<Errors>({});
@@ -129,8 +130,16 @@ const NewGiftCardFlow = ({ template }: NewGiftCardFlowProps) => {
       if (formData.delivery.type === "scheduled") {
         if (!formData.delivery.date) {
           newErrors.deliveryDate = "Please choose a delivery date.";
-        } else if (formData.delivery.date.getTime() < Date.now()) {
-          newErrors.deliveryDate = "Delivery date must be in the future.";
+        } else {
+          const [hours, minutes] = formData.delivery.time
+            .split(":")
+            .map(Number);
+          const scheduledDate = new Date(formData.delivery.date);
+          scheduledDate.setHours(hours || 0, minutes || 0, 0, 0);
+          if (scheduledDate.getTime() <= Date.now()) {
+            newErrors.deliveryDate =
+              "Delivery date and time must be in the future.";
+          }
         }
       }
     } else if (!selfEmail) {
@@ -285,7 +294,16 @@ const NewGiftCardFlow = ({ template }: NewGiftCardFlowProps) => {
               personalMessage: formData.personalMessage,
               ...(formData.delivery.type === "scheduled" &&
               formData.delivery.date
-                ? { deliveryDate: formData.delivery.date.toISOString() }
+                ? {
+                    deliveryDate: (() => {
+                      const [hours, minutes] = formData.delivery.time
+                        .split(":")
+                        .map(Number);
+                      const scheduledDate = new Date(formData.delivery.date);
+                      scheduledDate.setHours(hours || 0, minutes || 0, 0, 0);
+                      return scheduledDate.toISOString();
+                    })(),
+                  }
                 : {}),
             }
           : {}),
@@ -801,32 +819,61 @@ const NewGiftCardFlow = ({ template }: NewGiftCardFlowProps) => {
                     </div>
                   </div>
                   {formData.delivery.type === "scheduled" && (
-                    <div>
-                      <label
-                        htmlFor="deliveryDate"
-                        className="block text-sm font-medium text-gray-700"
-                      >
-                        Delivery Date
-                      </label>
-                      <input
-                        type="date"
-                        id="deliveryDate"
-                        name="deliveryDate"
-                        value={
-                          formData.delivery.date
-                            ? formatDateInput(formData.delivery.date)
-                            : ""
-                        }
-                        min={minDeliveryDate}
-                        onChange={(e) => handleDeliveryDateChange(e.target.value)}
-                        className={`mt-1 block w-full px-3 py-2 border ${
-                          errors.deliveryDate
-                            ? "border-red-500"
-                            : "border-gray-300"
-                        } rounded-md shadow-sm focus:outline-none focus:ring-orange-500 focus:border-orange-500`}
-                      />
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                      <div>
+                        <label
+                          htmlFor="deliveryDate"
+                          className="block text-sm font-medium text-gray-700"
+                        >
+                          Delivery Date
+                        </label>
+                        <input
+                          type="date"
+                          id="deliveryDate"
+                          name="deliveryDate"
+                          value={
+                            formData.delivery.date
+                              ? formatDateInput(formData.delivery.date)
+                              : ""
+                          }
+                          min={minDeliveryDate}
+                          onChange={(e) => handleDeliveryDateChange(e.target.value)}
+                          className={`mt-1 block w-full px-3 py-2 border ${
+                            errors.deliveryDate
+                              ? "border-red-500"
+                              : "border-gray-300"
+                          } rounded-md shadow-sm focus:outline-none focus:ring-orange-500 focus:border-orange-500`}
+                        />
+                      </div>
+                      <div>
+                        <label
+                          htmlFor="deliveryTime"
+                          className="block text-sm font-medium text-gray-700"
+                        >
+                          Delivery Time
+                        </label>
+                        <input
+                          type="time"
+                          id="deliveryTime"
+                          name="deliveryTime"
+                          value={formData.delivery.time}
+                          onChange={(e) => {
+                            setFormData((prev) => ({
+                              ...prev,
+                              delivery: { ...prev.delivery, time: e.target.value },
+                            }));
+                            if (errors.deliveryDate) {
+                              setErrors((prev) => ({
+                                ...prev,
+                                deliveryDate: undefined,
+                              }));
+                            }
+                          }}
+                          className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-orange-500 focus:border-orange-500"
+                        />
+                      </div>
                       {errors.deliveryDate && (
-                        <p className="text-red-500 text-xs mt-1">
+                        <p className="text-red-500 text-xs sm:col-span-2">
                           {errors.deliveryDate}
                         </p>
                       )}

@@ -60,8 +60,8 @@ export const ReloadVoucherModal: React.FC<ReloadVoucherModalProps> = ({
     reset,
   } = useForm<ReloadVoucherFormData>();
 
-  const initiateReload = useInitiateVoucherReload(voucher.code);
-  const verifyReload = useVerifyVoucherReload(voucher.code);
+  const initiateReload = useInitiateVoucherReload(voucher.id);
+  const verifyReload = useVerifyVoucherReload(voucher.id);
 
   const onSubmit = async (data: ReloadVoucherFormData) => {
     try {
@@ -95,7 +95,7 @@ export const ReloadVoucherModal: React.FC<ReloadVoucherModalProps> = ({
         setOrderId(initiationResponse.orderId);
         setPaypalApprovalUrl((initiationResponse as any).approvalUrl ?? null);
         storePendingPayPalPurchase('voucher-reload', {
-          code: voucher.code,
+          code: voucher.id,
           amount: numericAmount,
         });
       }

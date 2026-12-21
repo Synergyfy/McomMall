@@ -12,6 +12,7 @@ import {
   forwardRef,
 } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
+import { Cron, CronExpression } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, DataSource, EntityManager, In, LessThanOrEqual } from 'typeorm';
 import * as crypto from 'crypto';
@@ -28,6 +29,9 @@ import {
   InstrumentShareStatus,
 } from '../../common/enums/instrument-share.enum';
 import { EmailService } from '../email/email.service';
+import { EmailQueueService } from '../email/email-queue.service';
+import { InstrumentCodeAccessService } from '../instrument-code-access/instrument-code-access.service';
+import { maskInstrumentForResponse } from '../../common/utils/instrument-code.util';
 
 import { CreateVoucherProductDto } from './dto/create-voucher-product.dto';
 import { UpdateVoucherProductDto } from './dto/update-voucher-product.dto';
@@ -109,6 +113,8 @@ export class VoucherService {
     @Inject(forwardRef(() => WalletService))
     private readonly walletService: WalletService,
     private readonly emailService: EmailService,
+    private readonly emailQueueService: EmailQueueService,
+    private readonly instrumentCodeAccessService: InstrumentCodeAccessService,
     @Inject(forwardRef(() => CapabilityService))
     private readonly capabilityService: CapabilityService,
     private readonly quotaLockService: QuotaLockService,
@@ -293,6 +299,37 @@ export class VoucherService {
     return product;
   }
 
+  private async enqueueVoucherDeliveryEmail(
+    voucher: Pick<Voucher, 'id' | 'recipientEmail' | 'deliveryDate' | 'status'>,
+    options?: { force?: boolean },
+  ): Promise<void> {
+    if (!voucher?.recipientEmail) return;
+    const isScheduled =
+      voucher.status === VoucherStatus.DISABLED &&
+      voucher.deliveryDate &&
+      new Date(voucher.deliveryDate).getTime() > Date.now();
+    const scheduledAt = isScheduled
+      ? new Date(voucher.deliveryDate)
+      : new Date();
+    await this.emailQueueService.enqueueVoucherDelivery({
+      voucherId: voucher.id,
+      recipientEmail: voucher.recipientEmail,
+      scheduledAt,
+      force: options?.force,
+    });
+  }
+
+  @Cron(CronExpression.EVERY_MINUTE)
+  async handleScheduledDeliveryCron(): Promise<void> {
+    try {
+      await this.processScheduledDeliveries();
+    } catch (err: any) {
+      this.logger.error(
+        `Scheduled voucher delivery sweep failed: ${err?.message || err}`,
+      );
+    }
+  }
+
   async processScheduledDeliveries(): Promise<{
     delivered: number;
     failed: number;
@@ -308,6 +345,10 @@ export class VoucherService {
     let failed = 0;
     for (const voucher of vouchersToDeliver) {
       try {
+        await this.enqueueVoucherDeliveryEmail({
+          ...voucher,
+          status: VoucherStatus.UNREDEEMED,
+        });
         voucher.status = VoucherStatus.UNREDEEMED;
         await this.voucherRepository.save(voucher);
         delivered++;
@@ -914,7 +955,7 @@ export class VoucherService {
     );
 
     try {
-      return await this.dataSource.transaction(async (manager) => {
+      const savedVoucher = await this.dataSource.transaction(async (manager) => {
         const orderRepo = manager.getRepository(Order);
         const paymentRepo = manager.getRepository(OrderPayment);
         const voucherRepo = manager.getRepository(Voucher);
@@ -1099,6 +1140,16 @@ export class VoucherService {
           transactionId: savedOrder.id,
         };
       });
+
+      // Enqueue after commit; the response is returned immediately while the
+      // worker sends now or at the scheduled delivery time.
+      await this.enqueueVoucherDeliveryEmail(savedVoucher).catch((err) => {
+        this.logger.error(
+          `Failed to enqueue voucher email for ${savedVoucher.id}: ${err.message}`,
+        );
+      });
+
+      return savedVoucher;
     } catch (dbErr) {
       // Concurrent webhook/browser completion may have already issued the
       // voucher for this payment — return it instead of refunding.
@@ -1322,7 +1373,7 @@ export class VoucherService {
       localContext: {
         purpose: 'VOUCHER_RELOAD',
         userId,
-        code,
+        code: voucher.code,
         amount,
       },
       idempotencyKey: this.paymentProviderService.buildWalletKey(
@@ -1426,7 +1477,7 @@ export class VoucherService {
       );
 
       try {
-        const dv = await this.digitalValueService.getByCode(code);
+        const dv = await this.digitalValueService.getByCode(voucher.code);
         await this.digitalValueService.fund(dv.id, { amount }, manager);
       } catch (e) {
         if (e instanceof NotFoundException) {
@@ -1580,8 +1631,8 @@ export class VoucherService {
           type: TransactionType.REDEMPTION,
           balanceBefore,
           balanceAfter,
-          processedById: requesterObj?.id,
-          notes: 'Voucher redeemed.',
+          spentById: requesterObj?.id,
+          notes: `Spent on voucher redemption.`,
         },
         manager,
       );
@@ -1686,7 +1737,9 @@ export class VoucherService {
           type: TransactionType.REDEMPTION,
           balanceBefore,
           balanceAfter,
-          notes: `Redeemed for order ${order.id}.`,
+          spentById: callerId,
+          businessId: order.business?.id ?? null,
+          notes: `Spent on order ${order.id}.`,
           order,
         },
         transactionalManager,
@@ -1746,7 +1799,10 @@ export class VoucherService {
       );
     }
 
-    return qb.orderBy('voucher.createdAt', 'DESC').getMany();
+    const vouchers = await qb.orderBy('voucher.createdAt', 'DESC').getMany();
+    return vouchers.map(
+      (voucher) => maskInstrumentForResponse(voucher) as unknown as Voucher,
+    );
   }
 
   async findMyVoucherById(id: string, user: User): Promise<Voucher> {
@@ -1771,7 +1827,108 @@ export class VoucherService {
       undefined,
       voucher.shares,
     );
+    return maskInstrumentForResponse(voucher) as unknown as Voucher;
+  }
+
+  private async findVoucherForCodeAccess(
+    id: string,
+    user: Pick<User, 'id' | 'email'> & { role?: string },
+  ): Promise<Voucher> {
+    const voucher = await this.voucherRepository.findOne({
+      where: { id },
+      relations: [
+        'owner',
+        'buyer',
+        'recipient',
+        'voucherProduct',
+        'business',
+        'shares',
+      ],
+    });
+    if (!voucher) {
+      throw new NotFoundException('Voucher not found.');
+    }
+    await this.assertVoucherAccess(
+      voucher,
+      { userId: user.id, email: user.email, role: (user as any).role },
+      undefined,
+      voucher.shares,
+    );
     return voucher;
+  }
+
+  async requestVoucherCodeReveal(id: string, user: User) {
+    const voucher = await this.findVoucherForCodeAccess(id, user);
+    return this.instrumentCodeAccessService.revealForUser(user, {
+      instrumentType: 'voucher',
+      instrumentId: voucher.id,
+      code: voucher.code,
+      balance: voucher.balance,
+      instrumentLabel: voucher.voucherProduct?.name || 'voucher',
+    });
+  }
+
+  async verifyVoucherCodeReveal(id: string, user: User, otp: string) {
+    const voucher = await this.findVoucherForCodeAccess(id, user);
+    return this.instrumentCodeAccessService.verifyOtpForUser(user, {
+      instrumentType: 'voucher',
+      instrumentId: voucher.id,
+      code: voucher.code,
+      balance: voucher.balance,
+      instrumentLabel: voucher.voucherProduct?.name || 'voucher',
+      otp,
+    });
+  }
+
+  async getTransactionsForVoucher(id: string, user: User) {
+    const voucher = await this.findVoucherForCodeAccess(id, user);
+    const transactions = await this.voucherTransactionRepository
+      .createQueryBuilder('transaction')
+      .leftJoinAndSelect('transaction.voucher', 'voucher')
+      .leftJoinAndSelect('transaction.spentBy', 'spentBy')
+      .leftJoinAndSelect('transaction.processedBy', 'processedBy')
+      .leftJoinAndSelect('transaction.business', 'business')
+      .leftJoinAndSelect('transaction.order', 'order')
+      .where('voucher.id = :id', { id: voucher.id })
+      .orderBy('transaction.createdAt', 'DESC')
+      .getMany();
+
+    return transactions.map((transaction) => ({
+      id: transaction.id,
+      type: transaction.type,
+      amount: Number(transaction.amount),
+      balanceBefore: Number(transaction.balanceBefore),
+      balanceAfter: Number(transaction.balanceAfter),
+      notes: transaction.notes,
+      createdAt: transaction.createdAt,
+      orderId: transaction.orderId ?? transaction.order?.id ?? null,
+      business: transaction.business
+        ? {
+            id: transaction.business.id,
+            businessName: transaction.business.businessName,
+          }
+        : null,
+      spentBy: transaction.spentBy
+        ? {
+            id: transaction.spentBy.id,
+            name:
+              `${transaction.spentBy.firstName ?? ''} ${
+                transaction.spentBy.lastName ?? ''
+              }`.trim() || transaction.spentBy.email,
+            email: transaction.spentBy.email,
+          }
+        : null,
+      processedBy: transaction.processedBy
+        ? {
+            id: transaction.processedBy.id,
+            name:
+              `${transaction.processedBy.firstName ?? ''} ${
+                transaction.processedBy.lastName ?? ''
+              }`.trim() || transaction.processedBy.email,
+            email: transaction.processedBy.email,
+          }
+        : null,
+    }));
   }
 
   // --- Gifting / Sharing ---
@@ -1904,20 +2061,29 @@ export class VoucherService {
       `${inviter?.firstName ?? ''} ${inviter?.lastName ?? ''}`.trim() ||
       inviter?.email ||
       'A friend';
-    this.emailService
-      .sendInstrumentShareInvite({
-        to: normalizedEmail,
-        inviterName,
-        instrumentType: 'voucher',
-        instrumentName: voucher.voucherProduct?.name,
-        businessName: voucher.business?.businessName,
-        acceptUrl: `${frontendUrl}/dashboard/history/my-vouchers`,
-      })
-      .catch((err) => {
-        this.logger.warn(
-          `Share invite email failed for voucher ${voucher.id}: ${err?.message}`,
-        );
-      });
+    const invitePayload = {
+      to: normalizedEmail,
+      inviterName,
+      inviterEmail: inviter?.email,
+      instrumentType: 'voucher' as const,
+      instrumentName: voucher.voucherProduct?.name,
+      businessName: voucher.business?.businessName,
+      acceptUrl: `${frontendUrl}/dashboard/history/my-vouchers`,
+    };
+    try {
+      if (this.emailQueueService) {
+        await this.emailQueueService.enqueueInstrumentShareInvite({
+          ...invitePayload,
+          dedupeKey: `share-invite:voucher:${share.id}:${Date.now()}`,
+        });
+      } else {
+        await this.emailService.sendInstrumentShareInvite(invitePayload);
+      }
+    } catch (err: any) {
+      this.logger.warn(
+        `Share invite email failed for voucher ${voucher.id}: ${err?.message}`,
+      );
+    }
 
     return share;
   }
@@ -1961,7 +2127,12 @@ export class VoucherService {
     share.user = user;
     share.acceptedAt = new Date();
     const saved = await this.voucherShareRepository.save(share);
-    return { share: saved, voucher };
+    const maskedVoucher = maskInstrumentForResponse(voucher) as unknown as Voucher;
+    saved.voucher = maskedVoucher;
+    return {
+      share: saved,
+      voucher: maskedVoucher,
+    };
   }
 
   async declineVoucherShare(shareId: string, user: User) {
@@ -1973,7 +2144,13 @@ export class VoucherService {
     }
     share.status = InstrumentShareStatus.DECLINED;
     share.userId = user.id;
-    return this.voucherShareRepository.save(share);
+    const saved = await this.voucherShareRepository.save(share);
+    if (saved.voucher) {
+      saved.voucher = maskInstrumentForResponse(
+        saved.voucher,
+      ) as unknown as Voucher;
+    }
+    return saved;
   }
 
   async revokeVoucherShare(voucherId: string, shareId: string, userId: string) {
@@ -2060,7 +2237,9 @@ export class VoucherService {
         share.voucher &&
         !vouchers.some((existing) => existing.id === share.voucher.id)
       ) {
-        vouchers.push(share.voucher);
+        vouchers.push(
+          maskInstrumentForResponse(share.voucher) as unknown as Voucher,
+        );
       }
     }
 
@@ -2076,7 +2255,9 @@ export class VoucherService {
         .getMany();
       for (const voucher of legacyGifts) {
         if (!vouchers.some((existing) => existing.id === voucher.id)) {
-          vouchers.push(voucher);
+          vouchers.push(
+            maskInstrumentForResponse(voucher) as unknown as Voucher,
+          );
         }
       }
     }
@@ -2252,8 +2433,9 @@ export class VoucherService {
           type: TransactionType.REDEMPTION,
           balanceBefore,
           balanceAfter,
-          processedById: input.userId,
-          notes: `Redeemed for booking ${input.bookingId ?? ''}`.trim(),
+          spentById: input.userId,
+          businessId: input.businessId ?? null,
+          notes: `Spent on booking ${input.bookingId ?? ''}`.trim(),
         },
         transactionalManager,
       );
@@ -2332,6 +2514,8 @@ export class VoucherService {
           balanceBefore,
           balanceAfter,
           processedById: staffId,
+          spentById: staffId,
+          businessId: voucher.business?.id ?? voucher.businessId ?? null,
           notes: 'Manually marked as redeemed by staff.',
         },
         manager,
@@ -2579,8 +2763,12 @@ export class VoucherService {
   }
 
   private async findActiveVoucherByCode(code: string): Promise<Voucher> {
+    const isUuid =
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+        code,
+      );
     const voucher = await this.voucherRepository.findOne({
-      where: { code },
+      where: isUuid ? [{ code }, { id: code }] : { code },
       relations: [
         'voucherProduct',
         'voucherProduct.user',
@@ -2969,6 +3157,8 @@ export class VoucherService {
       balanceBefore: number;
       balanceAfter: number;
       processedById?: string;
+      spentById?: string;
+      businessId?: string | null;
       notes?: string;
       order?: Order;
     },
@@ -2986,8 +3176,19 @@ export class VoucherService {
     }
 
     const transaction = transactionRepo.create({
-      ...options,
+      voucher: options.voucher,
+      voucherId: options.voucher?.id,
+      amount: options.amount,
+      type: options.type,
+      balanceBefore: options.balanceBefore,
+      balanceAfter: options.balanceAfter,
+      notes: options.notes,
+      order: options.order,
+      orderId: options.order?.id,
       processedBy,
+      processedById: options.processedById ?? null,
+      spentById: options.spentById ?? options.processedById ?? null,
+      businessId: options.businessId ?? null,
     });
 
     return transactionRepo.save(transaction);

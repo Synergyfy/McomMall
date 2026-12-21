@@ -35,6 +35,8 @@ import { VerifyReloadDto } from './dto/verify-reload.dto';
 import { GiftCardTemplateSearchDto } from './dto/gift-card-template-search.dto';
 import { PageDto } from '../../common/dto/page.dto';
 import { GiftCardTemplate } from './entities/gift-card-template.entity';
+import { VerifyInstrumentCodeDto } from '../instrument-code-access/dto/verify-instrument-code.dto';
+import { EmailQueueService } from '../email/email-queue.service';
 
 @ApiTags('Gift Cards (Consumer)')
 @Controller('gift-cards')
@@ -42,6 +44,7 @@ export class GiftCardConsumerController {
   constructor(
     private readonly giftCardService: GiftCardService,
     private readonly voucherService: VoucherService,
+    private readonly emailQueueService: EmailQueueService,
   ) {}
 
   @Public()
@@ -156,6 +159,47 @@ export class GiftCardConsumerController {
     @CurrentUser() user: User,
   ) {
     return this.giftCardService.findMyPurchaseById(id, user.id);
+  }
+
+  @Post(':id/reveal-code')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary:
+      'Request the full gift card code. Sends an email OTP when verification is required.',
+  })
+  async revealCode(
+    @Param('id') id: string,
+    @CurrentUser() user: User,
+  ) {
+    return this.giftCardService.requestGiftCardCodeReveal(id, user);
+  }
+
+  @Post(':id/reveal-code/verify')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'Verify the email OTP and return the full gift card code',
+  })
+  async verifyRevealCode(
+    @Param('id') id: string,
+    @Body() dto: VerifyInstrumentCodeDto,
+    @CurrentUser() user: User,
+  ) {
+    return this.giftCardService.verifyGiftCardCodeReveal(id, user, dto.otp);
+  }
+
+  @Get(':id/transactions')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'Get the spend/redemption log for a gift card',
+  })
+  async getCardTransactions(
+    @Param('id') id: string,
+    @CurrentUser() user: User,
+  ) {
+    return this.giftCardService.getTransactionsForCard(id, user);
   }
 
   @Get('shared-with-me')
@@ -322,11 +366,12 @@ export class GiftCardConsumerController {
     if (secret !== CRON_SECRET) {
       throw new UnauthorizedException('Invalid secret');
     }
-    const [giftCards, vouchers] = await Promise.all([
+    const [giftCards, vouchers, queuedEmails] = await Promise.all([
       this.giftCardService.processScheduledDeliveries(),
       this.voucherService.processScheduledDeliveries(),
+      this.emailQueueService.processPending(),
     ]);
-    return { ...giftCards, vouchers };
+    return { ...giftCards, vouchers, queuedEmails };
   }
 
   @Get('details/:code')

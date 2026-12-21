@@ -120,6 +120,38 @@ export interface Voucher {
   media?: string[] | null;
   user?: any;
   purchaseBusiness?: any;
+  maskedCode?: string;
+  codeMasked?: boolean;
+  hasBalance?: boolean;
+  deliveryDate?: string | null;
+  deliveryStatus?: string;
+  isGift?: boolean;
+  sentToName?: string | null;
+  sentToEmail?: string | null;
+}
+
+export interface VoucherCodeRevealResponse {
+  code?: string;
+  maskedCode: string;
+  revealed: boolean;
+  requiresOtp: boolean;
+  emailHint?: string;
+  expiresInSeconds?: number;
+  message?: string;
+}
+
+export interface VoucherTransactionLog {
+  id: string;
+  type: 'purchase' | 'reload' | 'redemption' | 'reversal' | 'refund';
+  amount: number;
+  balanceBefore: number;
+  balanceAfter: number;
+  notes?: string | null;
+  createdAt: string;
+  orderId?: string | null;
+  business?: { id: string; businessName: string } | null;
+  spentBy?: { id: string; name: string; email: string } | null;
+  processedBy?: { id: string; name: string; email: string } | null;
 }
 
 export interface CreateVoucherProductDto {

@@ -7,10 +7,10 @@ import {
     useListGiftCardShares,
     useInviteGiftCardShare,
     useRevokeGiftCardShare,
+    useGetGiftCardTransactions,
 } from '@/service/gift-card/hook';
 import {
     ChevronLeft,
-    Copy,
     Check,
     Download,
     QrCode,
@@ -26,6 +26,7 @@ import {
     Info,
     Share2
 } from 'lucide-react';
+import InstrumentCode from '@/components/instruments/InstrumentCode';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { toast } from 'sonner';
@@ -72,9 +73,11 @@ export default function GiftCardDetailPage() {
     const id = Array.isArray(params.id) ? params.id[0] : params.id;
     const router = useRouter();
     const { data: purchase, isLoading, isError } = useGetMyPurchaseById(id || '');
+    const { data: transactions = [] } = useGetGiftCardTransactions(id || '');
     const { data: sharesData } = useListGiftCardShares(id || '');
     const inviteShare = useInviteGiftCardShare();
     const revokeShare = useRevokeGiftCardShare();
+    const [revealedCode, setRevealedCode] = useState<string | null>(null);
     const [shareEmail, setShareEmail] = useState('');
     const shares = sharesData ?? purchase?.shares ?? [];
 
@@ -103,16 +106,7 @@ export default function GiftCardDetailPage() {
 
     const cardRef = useRef<HTMLDivElement>(null);
     const [showQR, setShowQR] = useState(false);
-    const [copied, setCopied] = useState(false);
     const [isShared, setIsShared] = useState(false);
-
-    const handleCopy = () => {
-        if (!purchase) return;
-        navigator.clipboard.writeText(purchase.code);
-        setCopied(true);
-        toast.success('Code copied to clipboard!');
-        setTimeout(() => setCopied(false), 2000);
-    };
 
     const handleShare = async () => {
         if (!purchase) return;
@@ -143,7 +137,7 @@ export default function GiftCardDetailPage() {
             .then((dataUrl) => {
                 const link = document.createElement('a');
                 link.href = dataUrl;
-                link.download = `giftcard-${purchase?.code || 'mcom'}.png`;
+                link.download = `giftcard-${purchase?.id || 'mcom'}.png`;
                 link.click();
             })
             .catch(() => toast.error('Failed to export gift card.'));
@@ -263,8 +257,12 @@ export default function GiftCardDetailPage() {
 
                                         {/* Integrated QR Code */}
                                         <div className="bg-white/10 backdrop-blur-2xl p-2 rounded-[1.5rem] border border-white/20 shadow-2xl">
-                                            <div className="bg-white p-1 rounded-xl">
-                                                <QRCode value={purchase.code} size={56} />
+                                            <div className="bg-white p-1 rounded-xl flex h-[64px] w-[64px] items-center justify-center">
+                                                {revealedCode ? (
+                                                    <QRCode value={revealedCode} size={56} />
+                                                ) : (
+                                                    <span className="text-[7px] font-black uppercase tracking-wider text-slate-400 text-center leading-tight">Code<br/>hidden</span>
+                                                )}
                                             </div>
                                         </div>
                                     </div>
@@ -277,11 +275,17 @@ export default function GiftCardDetailPage() {
                                         <p className="text-5xl font-black text-white leading-none tracking-tighter drop-shadow-md">
                                             {purchase.currency}{Number(purchase.currentBalance).toFixed(2)}
                                         </p>
-                                        <div className="flex items-center gap-3 mt-6 bg-white/10 backdrop-blur-xl px-4 py-1.5 rounded-full border border-white/10 shadow-lg">
-                                            <span className="text-white font-mono text-xs tracking-[0.3em] font-bold">{purchase.code}</span>
-                                            <button onClick={handleCopy} className="text-white/60 hover:text-white transition-all transform active:scale-90">
-                                                {copied ? <Check size={14} className="text-green-400" /> : <Copy size={14} />}
-                                            </button>
+                                        <div className="flex items-center gap-2 mt-6 bg-white/10 backdrop-blur-xl px-4 py-1.5 rounded-full border border-white/10 shadow-lg">
+                                            <InstrumentCode
+                                                kind="gift-card"
+                                                id={purchase.id}
+                                                maskedCode={purchase.maskedCode || purchase.code}
+                                                hasBalance={purchase.hasBalance}
+                                                onRevealedChange={setRevealedCode}
+                                                codeClassName="text-white font-mono text-xs tracking-[0.3em] font-bold"
+                                                buttonClassName="text-white/70 hover:text-white transition-all"
+                                                copyButtonClassName="text-white/70 hover:text-white transition-all"
+                                            />
                                         </div>
                                     </div>
                                     <div className="text-right">
@@ -314,6 +318,27 @@ export default function GiftCardDetailPage() {
 
                     {/* Details Column */}
                     <div className="space-y-10">
+                        {purchase.isGift && (
+                            <div className="flex items-start gap-4 rounded-3xl border border-amber-200 bg-amber-50 p-6">
+                                <div className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-amber-100 text-amber-700">
+                                    <Gift size={20} />
+                                </div>
+                                <div className="min-w-0">
+                                    <p className="text-[10px] font-black uppercase tracking-widest text-amber-700">You sent this gift card</p>
+                                    <p className="mt-1 truncate text-lg font-black text-[#1c140d] dark:text-white">
+                                        To {purchase.sentToName || purchase.recipientName || purchase.recipientEmail}
+                                    </p>
+                                    <p className="mt-1 text-xs font-medium text-amber-800">
+                                        {purchase.deliveryStatus === 'PENDING' && purchase.deliveryDate
+                                            ? `Scheduled for ${new Date(purchase.deliveryDate).toLocaleString()}`
+                                            : purchase.deliveryStatus === 'DELIVERED'
+                                              ? 'Delivered to the recipient'
+                                              : `Delivery status: ${purchase.deliveryStatus || 'Pending'}`}
+                                    </p>
+                                </div>
+                            </div>
+                        )}
+
                         {/* Shop Section */}
                         <div className="bg-white dark:bg-[#1c140d] rounded-[2.5rem] p-10 border border-[#e8dbce]/50 dark:border-[#4a3b2f]/50 shadow-xl shadow-[#1c140d]/5">
                             <div className="flex items-center gap-4 mb-8">
@@ -479,12 +504,52 @@ export default function GiftCardDetailPage() {
                             </div>
                             <div className="flex justify-between items-center pb-6 border-b border-[#f4ede7] dark:border-[#4a3b2f]/50">
                                 <span className="text-[#9c7349] text-[11px] font-black uppercase tracking-[0.2em]">Redemption History</span>
-                                <span className="text-[#1c140d] dark:text-white font-black text-xl">0 Transactions</span>
+                                <span className="text-[#1c140d] dark:text-white font-black text-xl">{transactions.length} Transaction{transactions.length === 1 ? '' : 's'}</span>
                             </div>
                             <div className="flex justify-between items-center bg-[#fcfaf8] dark:bg-black/20 p-6 rounded-2xl border border-[#f4ede7] dark:border-[#4a3b2f]/50">
                                 <span className="text-[#f48c25] text-[11px] font-black uppercase tracking-[0.2em]">Available Funds</span>
                                 <span className="text-[#f48c25] font-black text-2xl tracking-tighter">{purchase.currency}{Number(purchase.currentBalance).toFixed(2)}</span>
                             </div>
+                        </div>
+
+                        {/* Transaction log */}
+                        <div className="bg-white dark:bg-[#1c140d] rounded-[2.5rem] p-8 md:p-10 border border-[#e8dbce]/50 dark:border-[#4a3b2f]/50 space-y-4 shadow-sm">
+                            <div>
+                                <p className="text-[10px] font-black uppercase tracking-widest text-[#f48c25]">Activity log</p>
+                                <h2 className="text-xl font-black text-[#1c140d] dark:text-white mt-1">Every spend, reload and adjustment</h2>
+                            </div>
+                            {transactions.length === 0 ? (
+                                <p className="text-sm font-medium text-[#9c7349]">No transactions yet.</p>
+                            ) : (
+                                <div className="space-y-3">
+                                    {transactions.map((tx) => (
+                                        <div key={tx.id} className="rounded-2xl border border-[#f4ede7] dark:border-[#4a3b2f]/50 p-4">
+                                            <div className="flex items-start justify-between gap-3">
+                                                <div className="min-w-0">
+                                                    <p className="text-xs font-black uppercase tracking-wider text-[#1c140d] dark:text-white">{tx.type}</p>
+                                                    <p className="mt-1 text-[11px] font-medium text-[#9c7349]">
+                                                        {new Date(tx.createdAt).toLocaleString()}
+                                                    </p>
+                                                    {(tx.spentBy || tx.processedBy) && (
+                                                        <p className="mt-1 text-xs font-bold text-[#1c140d] dark:text-white/80">
+                                                            By {(tx.spentBy || tx.processedBy)?.name} ({(tx.spentBy || tx.processedBy)?.email})
+                                                        </p>
+                                                    )}
+                                                    {tx.business?.businessName && (
+                                                        <p className="text-[11px] text-[#9c7349]">At {tx.business.businessName}</p>
+                                                    )}
+                                                    {tx.notes && (
+                                                        <p className="mt-1 text-[11px] text-[#9c7349]">{tx.notes}</p>
+                                                    )}
+                                                </div>
+                                                <span className={`shrink-0 font-black ${Number(tx.amount) < 0 ? 'text-red-600' : 'text-emerald-600'}`}>
+                                                    {Number(tx.amount) < 0 ? '-' : '+'}{purchase.currency}{Math.abs(Number(tx.amount)).toFixed(2)}
+                                                </span>
+                                            </div>
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
                         </div>
                     </div>
 

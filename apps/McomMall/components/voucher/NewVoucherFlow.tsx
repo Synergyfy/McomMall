@@ -49,6 +49,7 @@ const NewVoucherFlow = ({ product, onPurchaseSuccess }: NewVoucherFlowProps) => 
   const [personalMessage, setPersonalMessage] = useState("");
   const [deliveryType, setDeliveryType] = useState<"now" | "scheduled">("now");
   const [deliveryDate, setDeliveryDate] = useState<Date | null>(null);
+  const [deliveryTime, setDeliveryTime] = useState("09:00");
   const [errors, setErrors] = useState<Errors>({});
   const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
   const [purchaseDetails, setPurchaseDetails] = useState<Omit<
@@ -143,8 +144,14 @@ const NewVoucherFlow = ({ product, onPurchaseSuccess }: NewVoucherFlowProps) => 
       if (deliveryType === "scheduled") {
         if (!deliveryDate) {
           newErrors.deliveryDate = "Please choose a delivery date.";
-        } else if (deliveryDate.getTime() < Date.now()) {
-          newErrors.deliveryDate = "Delivery date must be in the future.";
+        } else {
+          const [hours, minutes] = deliveryTime.split(":").map(Number);
+          const scheduledDate = new Date(deliveryDate);
+          scheduledDate.setHours(hours || 0, minutes || 0, 0, 0);
+          if (scheduledDate.getTime() <= Date.now()) {
+            newErrors.deliveryDate =
+              "Delivery date and time must be in the future.";
+          }
         }
       }
     }
@@ -165,7 +172,14 @@ const NewVoucherFlow = ({ product, onPurchaseSuccess }: NewVoucherFlowProps) => 
               ? { personalMessage: personalMessage.trim() }
               : {}),
             ...(deliveryType === "scheduled" && deliveryDate
-              ? { deliveryDate: deliveryDate.toISOString() }
+              ? {
+                  deliveryDate: (() => {
+                    const [hours, minutes] = deliveryTime.split(":").map(Number);
+                    const scheduledDate = new Date(deliveryDate);
+                    scheduledDate.setHours(hours || 0, minutes || 0, 0, 0);
+                    return scheduledDate.toISOString();
+                  })(),
+                }
               : {}),
           }
         : {}),
@@ -480,39 +494,65 @@ const NewVoucherFlow = ({ product, onPurchaseSuccess }: NewVoucherFlowProps) => 
                       </div>
                     </div>
                     {deliveryType === "scheduled" && (
-                      <div>
-                        <label
-                          htmlFor="deliveryDate"
-                          className="block text-sm font-medium text-gray-700"
-                        >
-                          Delivery Date
-                        </label>
-                        <input
-                          type="date"
-                          id="deliveryDate"
-                          name="deliveryDate"
-                          value={deliveryDate ? formatDateInput(deliveryDate) : ""}
-                          min={minDeliveryDate}
-                          onChange={(e) => {
-                            const value = e.target.value;
-                            setDeliveryDate(
-                              value ? new Date(`${value}T12:00:00`) : null
-                            );
-                            if (errors.deliveryDate) {
-                              setErrors((prev) => ({
-                                ...prev,
-                                deliveryDate: undefined,
-                              }));
-                            }
-                          }}
-                          className={`mt-1 block w-full px-3 py-2 border ${
-                            errors.deliveryDate
-                              ? "border-red-500"
-                              : "border-gray-300"
-                          } rounded-md shadow-sm focus:outline-none focus:ring-orange-500 focus:border-orange-500`}
-                        />
+                      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                        <div>
+                          <label
+                            htmlFor="deliveryDate"
+                            className="block text-sm font-medium text-gray-700"
+                          >
+                            Delivery Date
+                          </label>
+                          <input
+                            type="date"
+                            id="deliveryDate"
+                            name="deliveryDate"
+                            value={deliveryDate ? formatDateInput(deliveryDate) : ""}
+                            min={minDeliveryDate}
+                            onChange={(e) => {
+                              const value = e.target.value;
+                              setDeliveryDate(
+                                value ? new Date(`${value}T12:00:00`) : null
+                              );
+                              if (errors.deliveryDate) {
+                                setErrors((prev) => ({
+                                  ...prev,
+                                  deliveryDate: undefined,
+                                }));
+                              }
+                            }}
+                            className={`mt-1 block w-full px-3 py-2 border ${
+                              errors.deliveryDate
+                                ? "border-red-500"
+                                : "border-gray-300"
+                            } rounded-md shadow-sm focus:outline-none focus:ring-orange-500 focus:border-orange-500`}
+                          />
+                        </div>
+                        <div>
+                          <label
+                            htmlFor="deliveryTime"
+                            className="block text-sm font-medium text-gray-700"
+                          >
+                            Delivery Time
+                          </label>
+                          <input
+                            type="time"
+                            id="deliveryTime"
+                            name="deliveryTime"
+                            value={deliveryTime}
+                            onChange={(e) => {
+                              setDeliveryTime(e.target.value);
+                              if (errors.deliveryDate) {
+                                setErrors((prev) => ({
+                                  ...prev,
+                                  deliveryDate: undefined,
+                                }));
+                              }
+                            }}
+                            className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-orange-500 focus:border-orange-500"
+                          />
+                        </div>
                         {errors.deliveryDate && (
-                          <p className="text-red-500 text-xs mt-1">
+                          <p className="text-red-500 text-xs sm:col-span-2">
                             {errors.deliveryDate}
                           </p>
                         )}

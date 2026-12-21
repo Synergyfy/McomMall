@@ -92,6 +92,12 @@ export const envValidationSchema = Joi.object({
   MCOM_SOLUTIONS_STRIPE_PUBLISHABLE_KEY: Joi.string().allow('').optional(),
 
   // Outbound email is optional; when unset, emails are logged instead of sent.
+  RESEND_API_KEY: Joi.string().allow('').optional(),
+  SMTP_HOST: Joi.string().allow('').optional(),
+  SMTP_PORT: Joi.alternatives().try(Joi.number(), Joi.string().allow('')).optional(),
+  SMTP_USER: Joi.string().allow('').optional(),
+  SMTP_PASS: Joi.string().allow('').optional(),
+  SMTP_FROM: Joi.string().allow('').optional(),
   EMAIL_USER: Joi.string().allow('').optional(),
   EMAIL_PASSWORD: Joi.string().allow('').optional(),
   EMAIL_FROM: Joi.string().allow('').optional(),

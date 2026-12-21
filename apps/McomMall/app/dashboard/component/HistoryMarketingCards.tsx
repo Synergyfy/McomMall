@@ -24,6 +24,7 @@ import { Coupon as MyCoupon } from '@/service/my-coupons/types';
 import { Coupon, DiscountType } from '@/service/coupons/types';
 import QRCode from 'react-qr-code';
 import * as htmlToImage from 'html-to-image';
+import InstrumentCode from '@/components/instruments/InstrumentCode';
 
 const PinstripePattern = () => (
     <svg width="100%" height="100%" xmlns="http://www.w3.org/2000/svg" className="absolute inset-0 opacity-10 pointer-events-none">
@@ -87,14 +88,7 @@ export const HistoryGiftCard: React.FC<HistoryGiftCardProps> = ({
     isShared
 }) => {
     const cardRef = useRef<HTMLDivElement>(null);
-    const [copied, setCopied] = useState(false);
-
-    const handleCopy = () => {
-        navigator.clipboard.writeText(purchase.code);
-        setCopied(true);
-        toast.success('Code copied to clipboard!');
-        setTimeout(() => setCopied(false), 2000);
-    };
+    const [revealedCode, setRevealedCode] = useState<string | null>(null);
 
     const handleExport = () => {
         if (!cardRef.current) return;
@@ -104,7 +98,7 @@ export const HistoryGiftCard: React.FC<HistoryGiftCardProps> = ({
             .then((dataUrl) => {
                 const link = document.createElement('a');
                 link.href = dataUrl;
-                link.download = `giftcard-${purchase.code}.png`;
+                link.download = `giftcard-${purchase.id}.png`;
                 link.click();
             })
             .catch(() => toast.error('Failed to export gift card.'));
@@ -152,12 +146,22 @@ export const HistoryGiftCard: React.FC<HistoryGiftCardProps> = ({
                                     <p className="text-white/40 text-[7px] font-black uppercase tracking-[0.2em] mt-1">
                                         Verified • {purchase.template?.name || purchase.purchaseBusiness?.businessName || 'McomMall Premium'}
                                     </p>
+                                    {purchase.isGift && (
+                                        <p className="inline-flex max-w-full items-center gap-1 truncate rounded-full bg-amber-400/20 px-2 py-0.5 text-[7px] font-black uppercase tracking-wider text-amber-200">
+                                            Sent to {purchase.sentToName || purchase.recipientName || purchase.recipientEmail}
+                                            {purchase.deliveryStatus === 'PENDING' ? ' · Scheduled' : ''}
+                                        </p>
+                                    )}
                                 </div>
 
                                 {/* Integrated QR Code */}
                                 <div className="bg-white/10 backdrop-blur-md p-1.5 rounded-xl border border-white/10 shadow-2xl">
-                                    <div className="bg-white p-0.5 rounded-lg">
-                                        <QRCode value={purchase.code} size={42} />
+                                    <div className="bg-white p-0.5 rounded-lg flex h-[46px] w-[46px] items-center justify-center">
+                                        {revealedCode ? (
+                                            <QRCode value={revealedCode} size={42} />
+                                        ) : (
+                                            <span className="text-[6px] font-black uppercase tracking-wider text-slate-400 text-center leading-tight">Code<br/>hidden</span>
+                                        )}
                                     </div>
                                 </div>
                             </div>
@@ -170,11 +174,17 @@ export const HistoryGiftCard: React.FC<HistoryGiftCardProps> = ({
                                 <p className="text-3xl font-black text-white leading-none tracking-tighter drop-shadow-lg">
                                     {CURRENCY}{Number(purchase.currentBalance).toFixed(2)}
                                 </p>
-                                <div className="flex items-center gap-2 mt-3 bg-white/10 backdrop-blur-md px-2.5 py-1 rounded-lg border border-white/10">
-                                    <span className="text-white/90 font-mono text-[9px] tracking-[0.2em] font-bold">{purchase.code}</span>
-                                    <button onClick={handleCopy} className="text-white/60 hover:text-white transition-colors">
-                                        {copied ? <Check size={12} className="text-green-400" /> : <Copy size={12} />}
-                                    </button>
+                                <div className="flex items-center gap-1 mt-3 bg-white/10 backdrop-blur-md px-2.5 py-1 rounded-lg border border-white/10">
+                                    <InstrumentCode
+                                        kind="gift-card"
+                                        id={purchase.id}
+                                        maskedCode={purchase.maskedCode || purchase.code}
+                                        hasBalance={purchase.hasBalance}
+                                        onRevealedChange={setRevealedCode}
+                                        codeClassName="text-white/90 font-mono text-[9px] tracking-[0.2em] font-bold"
+                                        buttonClassName="text-white/70 hover:text-white transition-colors"
+                                        copyButtonClassName="text-white/70 hover:text-white transition-colors"
+                                    />
                                 </div>
                             </div>
                             <div className="text-right">
@@ -248,14 +258,7 @@ export const HistoryVoucher: React.FC<HistoryVoucherProps> = ({
     isShared
 }) => {
     const cardRef = useRef<HTMLDivElement>(null);
-    const [copied, setCopied] = useState(false);
-
-    const handleCopy = () => {
-        navigator.clipboard.writeText(voucher.code);
-        setCopied(true);
-        toast.success('Voucher code copied!');
-        setTimeout(() => setCopied(false), 2000);
-    };
+    const [revealedCode, setRevealedCode] = useState<string | null>(null);
 
     const handleExport = () => {
         if (!cardRef.current) return;
@@ -265,7 +268,7 @@ export const HistoryVoucher: React.FC<HistoryVoucherProps> = ({
             .then((dataUrl) => {
                 const link = document.createElement('a');
                 link.href = dataUrl;
-                link.download = `voucher-${voucher.code}.png`;
+                link.download = `voucher-${voucher.id}.png`;
                 link.click();
             })
             .catch(() => toast.error('Failed to export voucher.'));
@@ -320,20 +323,30 @@ export const HistoryVoucher: React.FC<HistoryVoucherProps> = ({
 
                                     {/* Integrated QR Code */}
                                     <div className="relative z-20 group/qr">
-                                        <div className="p-1.5 bg-gray-50 rounded-xl border border-gray-100 shadow-sm transition-transform hover:scale-110 cursor-zoom-in">
-                                            <QRCode value={voucher.code} size={42} />
+                                        <div className="p-1.5 bg-gray-50 rounded-xl border border-gray-100 shadow-sm transition-transform hover:scale-110 cursor-zoom-in flex h-[54px] w-[54px] items-center justify-center">
+                                            {revealedCode ? (
+                                                <QRCode value={revealedCode} size={42} />
+                                            ) : (
+                                                <span className="text-[6px] font-black uppercase tracking-wider text-slate-400 text-center leading-tight">Code<br/>hidden</span>
+                                            )}
                                         </div>
                                     </div>
                                 </div>
 
                                 <div className="relative z-10 pl-4 mt-1 mb-2">
                                     <h2 className="text-3xl font-black text-gray-900 tracking-tighter uppercase leading-none mb-2">VOUCHER</h2>
-                                    <p className="text-[9px] text-gray-400 font-mono uppercase tracking-[0.2em] mb-2 flex items-center gap-2">
-                                        {voucher.code}
-                                        <button onClick={handleCopy} className="text-gray-300 hover:text-red-600 transition-colors">
-                                            {copied ? <Check size={10} className="text-green-500" /> : <Copy size={10} />}
-                                        </button>
-                                    </p>
+                                    <div className="text-[9px] text-gray-400 font-mono uppercase tracking-[0.2em] mb-2 flex items-center gap-1">
+                                        <InstrumentCode
+                                            kind="voucher"
+                                            id={voucher.id}
+                                            maskedCode={voucher.maskedCode || voucher.code}
+                                            hasBalance={voucher.hasBalance}
+                                            onRevealedChange={setRevealedCode}
+                                            codeClassName="text-[9px] text-gray-500 font-mono uppercase tracking-[0.2em]"
+                                            buttonClassName="text-gray-400 hover:text-red-600 transition-colors"
+                                            copyButtonClassName="text-gray-400 hover:text-red-600 transition-colors"
+                                        />
+                                    </div>
                                     <p className="text-[9px] text-gray-500 font-medium leading-relaxed max-w-[200px]">
                                         {voucher.voucherProduct?.description || 'Official digital voucher for premium services.'}
                                     </p>

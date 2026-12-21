@@ -26,10 +26,15 @@ import { VoucherProductSearchDto } from './dto/voucher-product-search.dto';
 import { PageDto } from '../../common/dto/page.dto';
 import { VoucherProduct } from './entities/voucher-product.entity';
 import { ApiOperation } from '@nestjs/swagger';
+import { VerifyInstrumentCodeDto } from '../instrument-code-access/dto/verify-instrument-code.dto';
+import { EmailQueueService } from '../email/email-queue.service';
 
 @Controller('vouchers')
 export class VoucherConsumerController {
-  constructor(private readonly voucherService: VoucherService) {}
+  constructor(
+    private readonly voucherService: VoucherService,
+    private readonly emailQueueService: EmailQueueService,
+  ) {}
 
   @Public()
   @Get('products/business/:businessId')
@@ -61,6 +66,39 @@ export class VoucherConsumerController {
     @CurrentUser() user: User,
   ) {
     return this.voucherService.findMyVoucherById(id, user);
+  }
+
+  @Post(':id/reveal-code')
+  @UseGuards(JwtAuthGuard)
+  @ApiOperation({
+    summary:
+      'Request the full voucher code. Sends an email OTP when verification is required.',
+  })
+  async revealCode(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: User) {
+    return this.voucherService.requestVoucherCodeReveal(id, user);
+  }
+
+  @Post(':id/reveal-code/verify')
+  @UseGuards(JwtAuthGuard)
+  @ApiOperation({
+    summary: 'Verify the email OTP and return the full voucher code',
+  })
+  async verifyRevealCode(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: VerifyInstrumentCodeDto,
+    @CurrentUser() user: User,
+  ) {
+    return this.voucherService.verifyVoucherCodeReveal(id, user, dto.otp);
+  }
+
+  @Get(':id/transactions')
+  @UseGuards(JwtAuthGuard)
+  @ApiOperation({ summary: 'Get the spend/redemption log for a voucher' })
+  async getVoucherTransactions(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: User,
+  ) {
+    return this.voucherService.getTransactionsForVoucher(id, user);
   }
 
   @Get('shared-with-me')
@@ -203,7 +241,11 @@ export class VoucherConsumerController {
     if (secret !== CRON_SECRET) {
       throw new UnauthorizedException('Invalid secret');
     }
-    return this.voucherService.processScheduledDeliveries();
+    const [vouchers, queuedEmails] = await Promise.all([
+      this.voucherService.processScheduledDeliveries(),
+      this.emailQueueService.processPending(),
+    ]);
+    return { ...vouchers, queuedEmails };
   }
 
   @Get(':code')

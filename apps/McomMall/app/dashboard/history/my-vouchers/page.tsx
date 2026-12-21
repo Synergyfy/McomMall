@@ -4,7 +4,8 @@ import React from 'react';
 import { useGetMyVouchers, useGetIncomingVoucherShares, useAcceptVoucherShare, useDeclineVoucherShare, useGetVouchersSharedWithMe } from '@/service/hooks/useVoucherService';
 import { HistoryVoucher } from '@/app/dashboard/component/HistoryMarketingCards';
 import { useShareLink } from '@/lib/hooks/useShareLink';
-import { Loader2, Ticket, Terminal, Users, Check, X, Copy } from 'lucide-react';
+import { Loader2, Ticket, Terminal, Users, Check, X } from 'lucide-react';
+import InstrumentCode from '@/components/instruments/InstrumentCode';
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
@@ -111,18 +112,13 @@ export default function MyVouchersPage() {
                     </span>
                   </div>
                   <div className="mt-3 flex items-center gap-2 rounded-lg bg-slate-50 px-3 py-2">
-                    <code className="flex-1 truncate font-mono text-xs font-bold tracking-wider text-slate-700">{voucher.code}</code>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        navigator.clipboard.writeText(voucher.code);
-                        toast.success('Voucher code copied!');
-                      }}
-                      className="text-slate-500 hover:text-slate-900"
-                      aria-label="Copy voucher code"
-                    >
-                      <Copy className="h-4 w-4" />
-                    </button>
+                    <InstrumentCode
+                      kind="voucher"
+                      id={voucher.id}
+                      maskedCode={voucher.maskedCode || voucher.code}
+                      hasBalance={voucher.hasBalance}
+                      codeClassName="flex-1 truncate font-mono text-xs font-bold tracking-wider text-slate-700"
+                    />
                   </div>
                 </div>
               ))}

@@ -2419,13 +2419,13 @@ export class OrderService {
 
         // Post-commit side effects: dispatch emails & notifications asynchronously
         for (const gc of createdGiftCards) {
-          if (gc.deliveryStatus !== GiftCardDeliveryStatus.PENDING) {
-            this.giftCardService.sendGiftCardEmail(gc.id).catch((err) => {
+          this.giftCardService
+            .enqueueGiftCardEmail(gc)
+            .catch((err) => {
               this.logger.error(
-                `Failed to send gift card email for ${gc.id}: ${err.message}`,
+                `Failed to queue gift card email for ${gc.id}: ${err.message}`,
               );
             });
-          }
         }
 
         for (const bookingId of createdBookingIds) {

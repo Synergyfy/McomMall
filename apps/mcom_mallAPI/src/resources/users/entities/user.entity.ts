@@ -151,6 +151,22 @@ export class User extends AbstractBaseEntity {
   @Column({ nullable: true })
   centralUserId: string;
 
+  /** Timestamp of the last successful OTP verification for revealing a code. */
+  @Column({ name: 'instrument_code_verified_at', type: 'timestamptz', nullable: true })
+  instrumentCodeVerifiedAt?: Date | null;
+
+  @Column({ name: 'instrument_code_otp_hash', type: 'varchar', nullable: true })
+  instrumentCodeOtpHash?: string | null;
+
+  @Column({ name: 'instrument_code_otp_expires_at', type: 'timestamptz', nullable: true })
+  instrumentCodeOtpExpiresAt?: Date | null;
+
+  @Column({ name: 'instrument_code_otp_sent_at', type: 'timestamptz', nullable: true })
+  instrumentCodeOtpSentAt?: Date | null;
+
+  @Column({ name: 'instrument_code_otp_attempts', type: 'int', default: 0 })
+  instrumentCodeOtpAttempts?: number;
+
   @Column({ type: 'text', nullable: true })
   centralRefreshToken: string | null;
 

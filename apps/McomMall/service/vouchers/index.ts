@@ -11,6 +11,8 @@ import {
   InitiateVoucherPurchaseDto,
   VerifyVoucherPurchaseDto,
   RedeemVoucherDto,
+  VoucherCodeRevealResponse,
+  VoucherTransactionLog,
 } from './types';
 
 export const getVoucherProducts = async (): Promise<VoucherProduct[]> => {
@@ -69,6 +71,38 @@ export const getMyVouchers = async (): Promise<Voucher[]> => {
 
 export const getMyVoucherById = async (id: string): Promise<Voucher> => {
   const { data } = await api.get<Voucher>(`/vouchers/my-vouchers/${id}`);
+  return data;
+};
+
+export const requestVoucherCodeReveal = async (
+  id: string,
+): Promise<VoucherCodeRevealResponse> => {
+  const { data } = await api.post<VoucherCodeRevealResponse>(
+    `/vouchers/${id}/reveal-code`,
+  );
+  return data;
+};
+
+export const verifyVoucherCodeReveal = async ({
+  id,
+  otp,
+}: {
+  id: string;
+  otp: string;
+}): Promise<VoucherCodeRevealResponse> => {
+  const { data } = await api.post<VoucherCodeRevealResponse>(
+    `/vouchers/${id}/reveal-code/verify`,
+    { otp },
+  );
+  return data;
+};
+
+export const getVoucherTransactions = async (
+  id: string,
+): Promise<VoucherTransactionLog[]> => {
+  const { data } = await api.get<VoucherTransactionLog[]>(
+    `/vouchers/${id}/transactions`,
+  );
   return data;
 };
 

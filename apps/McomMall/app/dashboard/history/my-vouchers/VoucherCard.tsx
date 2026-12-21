@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { PlusCircle, Share2, Check } from "lucide-react";
 import { ReloadVoucherModal } from "./ReloadVoucherModal";
 import { useShareLink } from "@/lib/hooks/useShareLink";
+import InstrumentCode from "@/components/instruments/InstrumentCode";
 
 interface VoucherCardProps {
   voucher: Voucher;
@@ -38,6 +39,7 @@ export const VoucherCard: React.FC<VoucherCardProps> = ({ voucher }) => {
   const { copiedLink, handleShare } = useShareLink();
   const textColor = voucher.voucherProduct?.textColor || "#000000";
   const bgImage = voucher.voucherProduct?.backgroundImage;
+  const [revealedCode, setRevealedCode] = React.useState<string | null>(null);
 
   return (
     <div className="flex flex-col gap-4">
@@ -75,14 +77,29 @@ export const VoucherCard: React.FC<VoucherCardProps> = ({ voucher }) => {
                 </span>
               </div>
             </div>
-            <div className="bg-white p-1 rounded-md shadow-sm border border-gray-100 scale-75 origin-top-right">
-              <QRCode value={voucher.code} size={48} />
+            <div className="bg-white p-1 rounded-md shadow-sm border border-gray-100 scale-75 origin-top-right flex h-[56px] w-[56px] items-center justify-center">
+              {revealedCode ? (
+                <QRCode value={revealedCode} size={48} />
+              ) : (
+                <span className="text-[6px] font-black uppercase tracking-wider text-slate-400 text-center leading-tight">Code<br/>hidden</span>
+              )}
             </div>
           </div>
 
           <div className="relative z-10 pl-6 mt-1">
             <h2 className="text-3xl font-black text-gray-900 tracking-tighter uppercase leading-none mb-1">VOUCHER</h2>
-            <code className="text-[12px] font-black text-red-600 mb-2 uppercase tracking-tight block">{voucher.code}</code>
+            <div className="mb-2 block">
+              <InstrumentCode
+                kind="voucher"
+                id={voucher.id}
+                maskedCode={voucher.maskedCode || voucher.code}
+                hasBalance={voucher.hasBalance}
+                onRevealedChange={setRevealedCode}
+                codeClassName="text-[12px] font-black text-red-600 uppercase tracking-tight"
+                buttonClassName="text-gray-400 hover:text-red-600"
+                copyButtonClassName="text-gray-400 hover:text-red-600"
+              />
+            </div>
             <div className="space-y-0.5 mt-2">
               <p className="text-[8px] text-gray-500 font-bold uppercase tracking-wider">
                 Expires: {voucher.expiresAt ? new Date(voucher.expiresAt).toLocaleDateString() : "Never"}

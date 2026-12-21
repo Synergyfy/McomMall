@@ -9,7 +9,7 @@ import {
   useGetGiftCardsSharedWithMe,
 } from "@/service/gift-card/hook";
 import { MyPurchase } from "@/service/gift-card/types";
-import { Gift, Loader2, Terminal, Users, Check, X, Copy } from "lucide-react";
+import { Gift, Loader2, Terminal, Users, Check, X } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
@@ -21,6 +21,7 @@ const HistoryGiftCard = dynamic(() => import("@/app/dashboard/component/HistoryM
 });
 import ReloadModal from "./components/ReloadModal";
 import { useShareLink } from "@/lib/hooks/useShareLink";
+import InstrumentCode from "@/components/instruments/InstrumentCode";
 
 const GiftCardHistoryPage = () => {
   const { data: purchases, isPending, isError } = useGetMyPurchases();
@@ -156,20 +157,13 @@ const GiftCardHistoryPage = () => {
                     </span>
                   </div>
                   <div className="mt-3 flex items-center gap-2 rounded-lg bg-slate-50 px-3 py-2">
-                    <code className="flex-1 truncate font-mono text-xs font-bold tracking-wider text-slate-700">
-                      {card.code}
-                    </code>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        navigator.clipboard.writeText(card.code);
-                        toast.success("Gift card code copied!");
-                      }}
-                      className="text-slate-500 hover:text-slate-900"
-                      aria-label="Copy gift card code"
-                    >
-                      <Copy className="h-4 w-4" />
-                    </button>
+                    <InstrumentCode
+                      kind="gift-card"
+                      id={card.id}
+                      maskedCode={card.maskedCode || card.code}
+                      hasBalance={card.hasBalance}
+                      codeClassName="flex-1 truncate font-mono text-xs font-bold tracking-wider text-slate-700"
+                    />
                   </div>
                   <p className="mt-2 text-[11px] text-slate-400">
                     Use this code at checkout. Expires{" "}

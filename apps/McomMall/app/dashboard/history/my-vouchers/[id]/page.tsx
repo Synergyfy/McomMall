@@ -4,10 +4,9 @@ import React, { useRef, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { useSelector } from 'react-redux';
 import { RootState } from '@/service/store/store';
-import { useGetMyVoucherById, useInviteVoucherShare, useListVoucherShares, useRevokeVoucherShare } from '@/service/hooks/useVoucherService';
+import { useGetMyVoucherById, useInviteVoucherShare, useListVoucherShares, useRevokeVoucherShare, useGetVoucherTransactions } from '@/service/hooks/useVoucherService';
 import {
     ChevronLeft,
-    Copy,
     Check,
     Download,
     ShieldCheck,
@@ -22,6 +21,7 @@ import {
     Ticket,
     Tag,
 } from 'lucide-react';
+import InstrumentCode from '@/components/instruments/InstrumentCode';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { toast } from 'sonner';
@@ -64,6 +64,7 @@ export default function VoucherDetailPage() {
     const router = useRouter();
 
     const { myVoucher: voucher, isLoading, isError } = useGetMyVoucherById(id);
+    const { data: transactions = [] } = useGetVoucherTransactions(id);
     const { data: sharesData } = useListVoucherShares(id);
     const currentUserId = useSelector((state: RootState) => state.auth.userId);
     const canManageShares = Boolean(
@@ -99,16 +100,8 @@ export default function VoucherDetailPage() {
     };
 
     const cardRef = useRef<HTMLDivElement>(null);
-    const [copied, setCopied] = useState(false);
+    const [revealedCode, setRevealedCode] = useState<string | null>(null);
     const [isShared, setIsShared] = useState(false);
-
-    const handleCopy = () => {
-        if (!voucher) return;
-        navigator.clipboard.writeText(voucher.code);
-        setCopied(true);
-        toast.success('Code copied to clipboard!');
-        setTimeout(() => setCopied(false), 2000);
-    };
 
     const handleShare = async () => {
         if (!voucher) return;
@@ -139,7 +132,7 @@ export default function VoucherDetailPage() {
             .then((dataUrl) => {
                 const link = document.createElement('a');
                 link.href = dataUrl;
-                link.download = `voucher-${voucher?.code || 'mcom'}.png`;
+                link.download = `voucher-${voucher?.id || 'mcom'}.png`;
                 link.click();
             })
             .catch(() => toast.error('Failed to export voucher.'));
@@ -268,19 +261,29 @@ export default function VoucherDetailPage() {
                                             <p className="text-[8px] text-gray-400 font-bold tracking-widest pl-6 uppercase">Digital Marketing</p>
                                         </div>
                                         {/* QR */}
-                                        <div className="p-1.5 bg-gray-50 rounded-xl border border-gray-100 shadow-sm">
-                                            <QRCode value={voucher.code} size={46} />
+                                        <div className="p-1.5 bg-gray-50 rounded-xl border border-gray-100 shadow-sm flex h-[58px] w-[58px] items-center justify-center">
+                                            {revealedCode ? (
+                                                <QRCode value={revealedCode} size={46} />
+                                            ) : (
+                                                <span className="text-[6px] font-black uppercase tracking-wider text-slate-400 text-center leading-tight">Code<br/>hidden</span>
+                                            )}
                                         </div>
                                     </div>
 
                                     {/* Title */}
                                     <div className="relative z-10 pl-4 mt-1 mb-2">
                                         <h2 className="text-4xl font-black text-gray-900 tracking-tighter uppercase leading-none mb-2">VOUCHER</h2>
-                                        <div className="flex items-center gap-2 text-[9px] text-gray-400 font-mono uppercase tracking-[0.2em] mb-2">
-                                            {voucher.code}
-                                            <button onClick={handleCopy} className="text-gray-300 hover:text-red-600 transition-colors">
-                                                {copied ? <Check size={10} className="text-green-500" /> : <Copy size={10} />}
-                                            </button>
+                                        <div className="flex items-center gap-1 text-[9px] text-gray-400 font-mono uppercase tracking-[0.2em] mb-2">
+                                            <InstrumentCode
+                                                kind="voucher"
+                                                id={voucher.id}
+                                                maskedCode={voucher.maskedCode || voucher.code}
+                                                hasBalance={voucher.hasBalance}
+                                                onRevealedChange={setRevealedCode}
+                                                codeClassName="text-[9px] text-gray-500 font-mono uppercase tracking-[0.2em]"
+                                                buttonClassName="text-gray-400 hover:text-red-600 transition-colors"
+                                                copyButtonClassName="text-gray-400 hover:text-red-600 transition-colors"
+                                            />
                                         </div>
                                     </div>
 
@@ -494,6 +497,46 @@ export default function VoucherDetailPage() {
                                 <span className="text-red-500 text-[11px] font-black uppercase tracking-[0.2em]">Available Balance</span>
                                 <span className="text-red-600 font-black text-2xl tracking-tighter">{CURRENCY}{Number(voucher.balance).toFixed(2)}</span>
                             </div>
+                        </div>
+
+                        {/* Transaction log */}
+                        <div className="bg-white dark:bg-[#1a0f08] rounded-[2.5rem] p-8 md:p-10 border border-red-100/50 dark:border-red-900/20 space-y-4 shadow-sm">
+                            <div>
+                                <p className="text-[10px] font-black uppercase tracking-widest text-red-500">Activity log</p>
+                                <h2 className="text-xl font-black text-[#1c140d] dark:text-white mt-1">Every spend, reload and adjustment</h2>
+                            </div>
+                            {transactions.length === 0 ? (
+                                <p className="text-sm font-medium text-gray-500">No transactions yet.</p>
+                            ) : (
+                                <div className="space-y-3">
+                                    {transactions.map((tx: any) => (
+                                        <div key={tx.id} className="rounded-2xl border border-red-50 dark:border-red-900/20 p-4">
+                                            <div className="flex items-start justify-between gap-3">
+                                                <div className="min-w-0">
+                                                    <p className="text-xs font-black uppercase tracking-wider text-[#1c140d] dark:text-white">{String(tx.type).toUpperCase()}</p>
+                                                    <p className="mt-1 text-[11px] font-medium text-gray-500">
+                                                        {new Date(tx.createdAt).toLocaleString()}
+                                                    </p>
+                                                    {(tx.spentBy || tx.processedBy) && (
+                                                        <p className="mt-1 text-xs font-bold text-[#1c140d] dark:text-white/80">
+                                                            By {(tx.spentBy || tx.processedBy)?.name} ({(tx.spentBy || tx.processedBy)?.email})
+                                                        </p>
+                                                    )}
+                                                    {tx.business?.businessName && (
+                                                        <p className="text-[11px] text-gray-500">At {tx.business.businessName}</p>
+                                                    )}
+                                                    {tx.notes && (
+                                                        <p className="mt-1 text-[11px] text-gray-500">{tx.notes}</p>
+                                                    )}
+                                                </div>
+                                                <span className={`shrink-0 font-black ${['redemption', 'refund'].includes(String(tx.type)) ? 'text-red-600' : 'text-emerald-600'}`}>
+                                                    {['redemption', 'refund'].includes(String(tx.type)) ? '-' : '+'}{CURRENCY}{Math.abs(Number(tx.amount)).toFixed(2)}
+                                                </span>
+                                            </div>
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
                         </div>
                     </div>
 

@@ -24,6 +24,9 @@ import {
   getBusinessVoucherProducts,
   redeemVoucherManual,
   getSoldVouchers,
+  requestVoucherCodeReveal,
+  verifyVoucherCodeReveal,
+  getVoucherTransactions,
 } from '@/service/vouchers';
 import {
   CreateVoucherProductDto,
@@ -138,6 +141,27 @@ export const useGetMyVoucherById = (id: string, enabled: boolean = true) => {
   });
 
   return { myVoucher, isLoading, isError };
+};
+
+export const useRequestVoucherCodeReveal = () => {
+  return useMutation({
+    mutationFn: (id: string) => requestVoucherCodeReveal(id),
+  });
+};
+
+export const useVerifyVoucherCodeReveal = () => {
+  return useMutation({
+    mutationFn: ({ id, otp }: { id: string; otp: string }) =>
+      verifyVoucherCodeReveal({ id, otp }),
+  });
+};
+
+export const useGetVoucherTransactions = (id: string, enabled: boolean = true) => {
+  return useQuery({
+    queryKey: ['voucherTransactions', id],
+    queryFn: () => getVoucherTransactions(id),
+    enabled: !!id && enabled,
+  });
 };
 
 export const useGetMyVouchers = () => {

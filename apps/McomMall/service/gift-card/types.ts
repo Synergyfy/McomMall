@@ -136,6 +136,14 @@ export interface MyPurchase {
   };
   createdAt: string;
   isReloadable?: boolean;
+  maskedCode?: string;
+  codeMasked?: boolean;
+  hasBalance?: boolean;
+  isGift?: boolean;
+  sentToName?: string | null;
+  sentToEmail?: string | null;
+  deliveryStatus?: string;
+  deliveryDate?: string;
   shares?: GiftCardShare[];
   template?: {
     id: string;
@@ -177,10 +185,17 @@ export interface GiftCard {
   senderName?: string | null;
   personalMessage?: string | null;
   deliveryStatus: string;
+  deliveryDate?: string;
   isActive: boolean;
   createdAt: string;
   updatedAt: string;
   allowReloading?: boolean;
+  maskedCode?: string;
+  codeMasked?: boolean;
+  hasBalance?: boolean;
+  isGift?: boolean;
+  sentToName?: string | null;
+  sentToEmail?: string | null;
   shares?: GiftCardShare[];
   template?: GiftCardTemplate;
   purchaseBusiness?: {
@@ -285,4 +300,26 @@ export interface Transaction {
 export interface AdjustBalanceDto {
   amount: number;
   notes?: string;
+}
+
+export interface CodeRevealResponse {
+  code?: string;
+  maskedCode: string;
+  revealed: boolean;
+  requiresOtp: boolean;
+  emailHint?: string;
+  expiresInSeconds?: number;
+  message?: string;
+}
+
+export interface GiftCardTransactionLog {
+  id: string;
+  type: 'PURCHASE' | 'REDEEM' | 'REFUND' | 'RELOAD' | 'ADJUSTMENT' | 'EXPIRY';
+  amount: number;
+  notes?: string | null;
+  createdAt: string;
+  orderId?: string | null;
+  business?: { id: string; businessName: string } | null;
+  spentBy?: { id: string; name: string; email: string } | null;
+  processedBy?: { id: string; name: string; email: string } | null;
 }

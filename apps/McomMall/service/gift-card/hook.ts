@@ -22,6 +22,8 @@ import {
   SummaryStatisticsDto,
   Transaction,
   AdjustBalanceDto,
+  CodeRevealResponse,
+  GiftCardTransactionLog,
 } from './types';
 
 // API Functions
@@ -127,6 +129,49 @@ const adjustBalance = async ({ id, dto }: { id: string; dto: AdjustBalanceDto })
 const fetchPublicGiftCardDetails = async (code: string): Promise<GiftCard> => {
   const { data } = await api.get<GiftCard>(`/gift-cards/details/${code}`);
   return data;
+};
+
+const requestGiftCardCodeReveal = async (id: string): Promise<CodeRevealResponse> => {
+  const { data } = await api.post<CodeRevealResponse>(`/gift-cards/${id}/reveal-code`);
+  return data;
+};
+
+const verifyGiftCardCodeReveal = async ({
+  id,
+  otp,
+}: {
+  id: string;
+  otp: string;
+}): Promise<CodeRevealResponse> => {
+  const { data } = await api.post<CodeRevealResponse>(`/gift-cards/${id}/reveal-code/verify`, {
+    otp,
+  });
+  return data;
+};
+
+const fetchGiftCardTransactions = async (id: string): Promise<GiftCardTransactionLog[]> => {
+  const { data } = await api.get<GiftCardTransactionLog[]>(`/gift-cards/${id}/transactions`);
+  return data;
+};
+
+export const useRequestGiftCardCodeReveal = () => {
+  return useMutation<CodeRevealResponse, Error, string>({
+    mutationFn: requestGiftCardCodeReveal,
+  });
+};
+
+export const useVerifyGiftCardCodeReveal = () => {
+  return useMutation<CodeRevealResponse, Error, { id: string; otp: string }>({
+    mutationFn: verifyGiftCardCodeReveal,
+  });
+};
+
+export const useGetGiftCardTransactions = (id: string, enabled: boolean = true) => {
+  return useQuery<GiftCardTransactionLog[], Error>({
+    queryKey: ['giftCardTransactions', id],
+    queryFn: () => fetchGiftCardTransactions(id),
+    enabled: !!id && enabled,
+  });
 };
 
 

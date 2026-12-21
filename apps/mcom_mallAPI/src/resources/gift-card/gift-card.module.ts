@@ -28,6 +28,7 @@ import { CapabilityModule } from '../capability/capability.module';
 import { DigitalValueModule } from '../digital-value/digital-value.module';
 import { PartnerInstrumentsModule } from '../partner-instruments/partner-instruments.module';
 import { VoucherModule } from '../voucher/voucher.module';
+import { InstrumentCodeAccessModule } from '../instrument-code-access/instrument-code-access.module';
 
 @Module({
   imports: [
@@ -49,6 +50,7 @@ import { VoucherModule } from '../voucher/voucher.module';
       User,
     ]),
     EmailModule,
+    InstrumentCodeAccessModule,
     forwardRef(() => WalletModule),
     PaymentsModule,
     forwardRef(() => VoucherModule),
