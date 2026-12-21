@@ -12,6 +12,7 @@ import NewGiftCardFlow from '@/components/gift-card/NewGiftCardFlow';
 import { GiftCardTemplate, GiftCard } from '@/service/gift-card/types';
 import GiftCardCard from '@/components/marketplace/GiftCardCard';
 import { PromotionalItem } from '@/lib/listing-data';
+import { resolveCardImage } from '@/lib/card-image';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { useEffect } from 'react';
 import { useParams } from 'next/navigation';
@@ -78,18 +79,12 @@ export default function GiftCardPage() {
     const name = safeGC.name || safeGC.title || 'Gift Card';
     const description = safeGC.description || "No description available.";
 
-    const images = (safeGC.media && safeGC.media.length > 0)
-        ? safeGC.media
-        : (safeGC.imageUrl
-            ? [safeGC.imageUrl]
-            : (safeGC.backgroundImageUrl
-                ? [safeGC.backgroundImageUrl]
-                : (safeGC.image ? [safeGC.image] : ['/placeholder.png'])));
+    const cardImage = resolveCardImage(safeGC) || '/placeholder.png';
 
     const promotionalItemFormat: PromotionalItem = {
         id: displayGiftCard.id,
         title: name,
-        image: images[0] || '/placeholder.png',
+        image: cardImage,
         category: 'Gift Card',
         price: 0,
         items_left: 1,
@@ -97,6 +92,10 @@ export default function GiftCardPage() {
         bonusAmount: displayGiftCard.bonusAmount,
         bonusThreshold: displayGiftCard.bonusThreshold,
         link: '#',
+        backgroundImageUrl: safeGC.backgroundImageUrl ?? undefined,
+        backgroundColor: safeGC.backgroundColor ?? undefined,
+        textColor: safeGC.textColor ?? undefined,
+        logoUrl: safeGC.logoUrl ?? undefined,
     };
 
     return (

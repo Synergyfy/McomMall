@@ -121,6 +121,12 @@ export interface PromotionalItem {
   additionalGuestPrice?: number | string;
   expiryDays?: number;
   expiryDate?: string;
+  description?: string;
+  backgroundImageUrl?: string | null;
+  backgroundImage?: string | null;
+  backgroundColor?: string | null;
+  textColor?: string | null;
+  logoUrl?: string | null;
 }
 
 export const promotionalItems: PromotionalItem[] = [

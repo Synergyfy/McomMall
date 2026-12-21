@@ -1,5 +1,6 @@
 import {
   Injectable,
+  Logger,
   NotFoundException,
   BadRequestException,
 } from '@nestjs/common';
@@ -26,6 +27,8 @@ import { PlansService } from '../plans/services/plans.service';
 
 @Injectable()
 export class UsersService {
+  private readonly logger = new Logger(UsersService.name);
+
   constructor(
     @InjectRepository(User)
     private userRepository: Repository<User>,
@@ -135,8 +138,57 @@ export class UsersService {
       return savedUser;
     });
 
+    // Link any gift cards / vouchers that were sent to this email before the
+    // account existed so they appear on the new user's dashboard and can be
+    // spent immediately.
+    await this.reconcileInstrumentsForUser(createdUser);
 
     return createdUser;
+  }
+
+  /**
+   * Idempotently attach unlinked instrument shares / voucher recipients to a
+   * user account by email. Called when an account is created (including SSO
+   * provisioning) so gifts sent to a not-yet-registered email reconcile as
+   * soon as the recipient signs up.
+   */
+  private async reconcileInstrumentsForUser(user: User): Promise<void> {
+    const email = (user?.email || '').trim().toLowerCase();
+    if (!user?.id || !email) return;
+
+    const statements: Array<{ label: string; sql: string }> = [
+      {
+        label: 'gift card shares',
+        sql: `UPDATE "gift_card_shares"
+              SET "user_id" = $1, "updated_at" = now()
+              WHERE LOWER("email") = $2 AND "user_id" IS NULL`,
+      },
+      {
+        label: 'voucher shares',
+        sql: `UPDATE "voucher_shares"
+              SET "user_id" = $1, "updated_at" = now()
+              WHERE LOWER("email") = $2 AND "user_id" IS NULL`,
+      },
+      {
+        label: 'voucher recipients',
+        sql: `UPDATE "vouchers"
+              SET "recipientId" = $1
+              WHERE LOWER("recipientEmail") = $2 AND "recipientId" IS NULL`,
+      },
+    ];
+
+    for (const statement of statements) {
+      if (typeof (this.dataSource as any)?.query !== 'function') return;
+      try {
+        await this.dataSource.query(statement.sql, [user.id, email]);
+      } catch (error: any) {
+        this.logger.warn(
+          `Instrument reconciliation (${statement.label}) failed for ${email}: ${
+            error?.message || error
+          }`,
+        );
+      }
+    }
   }
 
   /**
@@ -175,7 +227,10 @@ export class UsersService {
       await this.userRepository.restore(user.id);
       user = await this.userRepository.findOne({ where: { id: user.id } });
     }
-    if (user) return user as User;
+    if (user) {
+      await this.reconcileInstrumentsForUser(user as User);
+      return user as User;
+    }
 
     const password = Math.random().toString(36).slice(-10) + 'Aa1!';
     try {
@@ -253,6 +308,7 @@ export class UsersService {
       return savedUser;
     });
 
+    await this.reconcileInstrumentsForUser(createdUser);
 
     return createdUser;
   }

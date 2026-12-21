@@ -1308,6 +1308,8 @@ export class OrderService {
         const coupon = await this.couponService.validateCoupon(
           createCheckoutDto.couponCode,
           user,
+          undefined,
+          Math.max(0, totalBeforeRedemption - rewardDiscountTotal),
         );
         couponIssuanceId = coupon.issuanceId ?? null;
         appliedCoupon = {
@@ -1487,6 +1489,10 @@ export class OrderService {
         const giftCard = await this.giftCardService.findActiveCardByCode(
           createCheckoutDto.giftCardCode,
         );
+        await this.giftCardService.assertCanRedeem(giftCard, {
+          businessId: businessContextId ?? undefined,
+          userId,
+        });
         appliedGiftCard = {
           id: giftCard.id,
           code: giftCard.code,
@@ -1568,6 +1574,9 @@ export class OrderService {
         ) {
           throw new BadRequestException('Voucher is invalid or expired.');
         }
+        await this.voucherService.assertCanRedeemVoucher(voucher, {
+          id: userId,
+        });
         if (
           (voucher.voucherProduct as any)?.usage === 'instore_only'
         ) {
@@ -2349,7 +2358,7 @@ export class OrderService {
               businessForPurchase,
               savedOrder,
               manager,
-              { skipEarningsCredit: true, skipEmail: true },
+              { skipEarningsCredit: true, skipEmail: true, buyerId: userId },
             );
             createdGiftCards.push(savedGc);
           }
@@ -2410,13 +2419,13 @@ export class OrderService {
 
         // Post-commit side effects: dispatch emails & notifications asynchronously
         for (const gc of createdGiftCards) {
-          if (gc.deliveryStatus !== GiftCardDeliveryStatus.PENDING) {
-            this.giftCardService.sendGiftCardEmail(gc.id).catch((err) => {
+          this.giftCardService
+            .enqueueGiftCardEmail(gc)
+            .catch((err) => {
               this.logger.error(
-                `Failed to send gift card email for ${gc.id}: ${err.message}`,
+                `Failed to queue gift card email for ${gc.id}: ${err.message}`,
               );
             });
-          }
         }
 
         for (const bookingId of createdBookingIds) {

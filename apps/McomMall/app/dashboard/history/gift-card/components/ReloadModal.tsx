@@ -44,7 +44,7 @@ const ReloadModal = ({ purchase, onClose }: ReloadModalProps) => {
     initiate: async () => {
       const { returnUrl, cancelUrl } = buildPayPalReturnUrls();
       return initiateReloadMutation.mutateAsync({
-        code: purchase.code,
+        code: purchase.id,
         reloadData: {
           amount: Number(amount),
           paymentProvider,
@@ -55,7 +55,7 @@ const ReloadModal = ({ purchase, onClose }: ReloadModalProps) => {
     },
     confirm: async (transactionId) => {
       return verifyReloadMutation.mutateAsync({
-        code: purchase.code,
+        code: purchase.id,
         verificationData: {
           paymentProvider,
           transactionId,
@@ -92,7 +92,7 @@ const ReloadModal = ({ purchase, onClose }: ReloadModalProps) => {
         toast.error('PayPal order could not be created.');
       } else {
         storePendingPayPalPurchase('gift-card-reload', {
-          code: purchase.code,
+          code: purchase.id,
           amount: Number(amount),
         });
       }

@@ -3,10 +3,13 @@ import {
   Get,
   Header,
   Post,
+  Delete,
   Body,
   Param,
   UseGuards,
   ParseUUIDPipe,
+  Query,
+  UnauthorizedException,
 } from '@nestjs/common';
 import { VoucherService } from './voucher.service';
 import { RedeemVoucherDto } from './dto/redeem-voucher.dto';
@@ -15,18 +18,23 @@ import { InitiateVoucherPurchaseDto } from './dto/initiate-voucher-purchase.dto'
 import { VerifyVoucherPurchaseDto } from './dto/verify-voucher-purchase.dto';
 import { InitiateReloadDto } from './dto/initiate-reload.dto';
 import { VerifyReloadDto } from './dto/verify-reload.dto';
+import { CreateVoucherShareDto } from './dto/create-voucher-share.dto';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { User } from '../users/entities/user.entity';
 import { Public } from '../../common/decorators/public.decorator';
 import { VoucherProductSearchDto } from './dto/voucher-product-search.dto';
 import { PageDto } from '../../common/dto/page.dto';
 import { VoucherProduct } from './entities/voucher-product.entity';
-import { Query } from '@nestjs/common';
 import { ApiOperation } from '@nestjs/swagger';
+import { VerifyInstrumentCodeDto } from '../instrument-code-access/dto/verify-instrument-code.dto';
+import { EmailQueueService } from '../email/email-queue.service';
 
 @Controller('vouchers')
 export class VoucherConsumerController {
-  constructor(private readonly voucherService: VoucherService) {}
+  constructor(
+    private readonly voucherService: VoucherService,
+    private readonly emailQueueService: EmailQueueService,
+  ) {}
 
   @Public()
   @Get('products/business/:businessId')
@@ -49,6 +57,104 @@ export class VoucherConsumerController {
   @UseGuards(JwtAuthGuard)
   async getMyVouchers(@CurrentUser() user: User) {
     return this.voucherService.findUserVouchers(user.id);
+  }
+
+  @Get('my-vouchers/:id')
+  @UseGuards(JwtAuthGuard)
+  async getMyVoucherById(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: User,
+  ) {
+    return this.voucherService.findMyVoucherById(id, user);
+  }
+
+  @Post(':id/reveal-code')
+  @UseGuards(JwtAuthGuard)
+  @ApiOperation({
+    summary:
+      'Request the full voucher code. Sends an email OTP when verification is required.',
+  })
+  async revealCode(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: User) {
+    return this.voucherService.requestVoucherCodeReveal(id, user);
+  }
+
+  @Post(':id/reveal-code/verify')
+  @UseGuards(JwtAuthGuard)
+  @ApiOperation({
+    summary: 'Verify the email OTP and return the full voucher code',
+  })
+  async verifyRevealCode(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: VerifyInstrumentCodeDto,
+    @CurrentUser() user: User,
+  ) {
+    return this.voucherService.verifyVoucherCodeReveal(id, user, dto.otp);
+  }
+
+  @Get(':id/transactions')
+  @UseGuards(JwtAuthGuard)
+  @ApiOperation({ summary: 'Get the spend/redemption log for a voucher' })
+  async getVoucherTransactions(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: User,
+  ) {
+    return this.voucherService.getTransactionsForVoucher(id, user);
+  }
+
+  @Get('shared-with-me')
+  @UseGuards(JwtAuthGuard)
+  async getSharedWithMe(@CurrentUser() user: User) {
+    return this.voucherService.findVouchersSharedWithMe(user);
+  }
+
+  @Get('shares/incoming')
+  @UseGuards(JwtAuthGuard)
+  async getIncomingShares(@CurrentUser() user: User) {
+    return this.voucherService.findIncomingVoucherShares(user);
+  }
+
+  @Post('shares/:shareId/accept')
+  @UseGuards(JwtAuthGuard)
+  async acceptShare(
+    @Param('shareId') shareId: string,
+    @CurrentUser() user: User,
+  ) {
+    return this.voucherService.acceptVoucherShare(shareId, user);
+  }
+
+  @Post('shares/:shareId/decline')
+  @UseGuards(JwtAuthGuard)
+  async declineShare(
+    @Param('shareId') shareId: string,
+    @CurrentUser() user: User,
+  ) {
+    return this.voucherService.declineVoucherShare(shareId, user);
+  }
+
+  @Get(':id/shares')
+  @UseGuards(JwtAuthGuard)
+  async listShares(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: User) {
+    return this.voucherService.listVoucherShares(id, user.id);
+  }
+
+  @Post(':id/shares')
+  @UseGuards(JwtAuthGuard)
+  async inviteShare(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: CreateVoucherShareDto,
+    @CurrentUser() user: User,
+  ) {
+    return this.voucherService.inviteVoucherShare(id, dto.email, user.id);
+  }
+
+  @Delete(':id/shares/:shareId')
+  @UseGuards(JwtAuthGuard)
+  async revokeShare(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('shareId') shareId: string,
+    @CurrentUser() user: User,
+  ) {
+    return this.voucherService.revokeVoucherShare(id, shareId, user.id);
   }
 
   @Post('initiate-purchase')
@@ -119,6 +225,27 @@ export class VoucherConsumerController {
     @CurrentUser() user: User,
   ) {
     return this.voucherService.getOwnedVoucherBalance(code, user);
+  }
+
+  @Get('delivery/process')
+  @Public()
+  @ApiOperation({
+    summary:
+      'Process scheduled voucher deliveries (to be called by a cron job)',
+  })
+  async processScheduledDeliveries(@Query('secret') secret: string) {
+    const CRON_SECRET = process.env.CRON_SECRET;
+    if (!CRON_SECRET) {
+      throw new UnauthorizedException('CRON_SECRET is not configured');
+    }
+    if (secret !== CRON_SECRET) {
+      throw new UnauthorizedException('Invalid secret');
+    }
+    const [vouchers, queuedEmails] = await Promise.all([
+      this.voucherService.processScheduledDeliveries(),
+      this.emailQueueService.processPending(),
+    ]);
+    return { ...vouchers, queuedEmails };
   }
 
   @Get(':code')

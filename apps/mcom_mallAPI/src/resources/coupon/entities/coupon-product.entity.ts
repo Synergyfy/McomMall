@@ -76,6 +76,7 @@ export class CouponProduct {
   @Column({ type: 'varchar', length: 255, nullable: true })
   backgroundImage: string;
 
+  @Expose()
   @Column({ type: 'varchar', length: 50, nullable: true })
   textColor: string;
 
@@ -101,6 +102,10 @@ export class CouponProduct {
   @Expose()
   @Column({ default: false })
   allowReloading: boolean;
+
+  @Expose()
+  @Column({ type: 'bigint', nullable: true, transformer: moneyTransformer })
+  maxReloadAmount?: number | null;
 
   @Expose()
   @Column({ type: 'bigint', nullable: true, transformer: moneyTransformer })

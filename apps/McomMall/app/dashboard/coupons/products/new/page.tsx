@@ -4,20 +4,77 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
-import { ArrowLeft } from 'lucide-react';
+import { ArrowLeft, ImagePlus, X } from 'lucide-react';
 import { useCreateCouponProduct } from '@/service/coupon-products/hooks';
+import { useImageCrop } from '@/components/media/ImageCropProvider';
 
 export default function NewCouponProductPage() {
   const router = useRouter();
   const create = useCreateCouponProduct();
+  const { cropImage } = useImageCrop();
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
-  const [fixedAmounts, setFixedAmounts] = useState('25,50,100');
+  const [fixedAmounts, setFixedAmounts] = useState<number[]>([25, 50, 100]);
+  const [fixedAmountInput, setFixedAmountInput] = useState('');
   const [allowCustomAmount, setAllowCustomAmount] = useState(false);
   const [minCustomAmount, setMinCustomAmount] = useState('10');
   const [maxCustomAmount, setMaxCustomAmount] = useState('500');
-  const [backgroundImage, setBackgroundImage] = useState('');
+  const [allowReloading, setAllowReloading] = useState(false);
+  const [maxReloadAmount, setMaxReloadAmount] = useState('500');
+  const [backgroundFile, setBackgroundFile] = useState<File | null>(null);
+  const [backgroundPreview, setBackgroundPreview] = useState<string | null>(null);
   const [textColor, setTextColor] = useState('#ffffff');
+  const [isUploading, setIsUploading] = useState(false);
+
+  const addFixedAmount = (raw?: string) => {
+    const candidate = (raw ?? fixedAmountInput).trim();
+    if (!candidate) return;
+    const value = Number(candidate);
+    if (!Number.isFinite(value) || value <= 0) {
+      setFixedAmountInput('');
+      return;
+    }
+    setFixedAmounts((prev) => (prev.includes(value) ? prev : [...prev, value]));
+    setFixedAmountInput('');
+  };
+
+  const handleFixedAmountKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === ',' || event.key === 'Enter') {
+      event.preventDefault();
+      addFixedAmount();
+    }
+  };
+
+  const handleFixedAmountChange = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const value = event.target.value;
+    if (!value.includes(',')) {
+      setFixedAmountInput(value);
+      return;
+    }
+    const parts = value.split(',');
+    const trailing = parts.pop() ?? '';
+    parts.forEach((part) => addFixedAmount(part));
+    setFixedAmountInput(trailing);
+  };
+
+  const handleBackgroundChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      toast.error('Please choose an image file.');
+      return;
+    }
+    const prepared = await cropImage(file, {
+      showAspectOptions: true,
+      title: 'Crop coupon background',
+      description: 'Choose a ratio or keep the full image.',
+      maxDimension: 2400,
+    });
+    if (!prepared) return;
+    setBackgroundFile(prepared);
+    setBackgroundPreview(URL.createObjectURL(prepared));
+  };
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -25,25 +82,61 @@ export default function NewCouponProductPage() {
       toast.error('Product name is required.');
       return;
     }
+    if (
+      allowReloading &&
+      (!Number.isFinite(Number(maxReloadAmount)) ||
+        Number(maxReloadAmount) <= 0)
+    ) {
+      toast.error('Maximum reload amount must be greater than £0.');
+      return;
+    }
+    let finalAmounts = [...fixedAmounts];
+    const pending = Number(fixedAmountInput.trim());
+    if (
+      fixedAmountInput.trim() &&
+      Number.isFinite(pending) &&
+      pending > 0 &&
+      !finalAmounts.includes(pending)
+    ) {
+      finalAmounts = [...finalAmounts, pending];
+    }
+
+    setIsUploading(true);
     try {
+      let backgroundImage: string | undefined;
+      if (backgroundFile) {
+        const uploadData = new FormData();
+        uploadData.append('file', backgroundFile);
+        const uploadResponse = await fetch('/api/upload/coupons', {
+          method: 'POST',
+          body: uploadData,
+        });
+        if (!uploadResponse.ok) {
+          throw new Error('Background image upload failed.');
+        }
+        const uploaded = await uploadResponse.json();
+        backgroundImage = uploaded.secure_url;
+      }
+
       await create.mutateAsync({
         name: name.trim(),
         description,
-        fixedAmounts: fixedAmounts
-          .split(',')
-          .map((value) => Number(value.trim()))
-          .filter((value) => Number.isFinite(value) && value > 0),
+        fixedAmounts: finalAmounts,
         allowCustomAmount,
         minCustomAmount: allowCustomAmount ? Number(minCustomAmount) : undefined,
         maxCustomAmount: allowCustomAmount ? Number(maxCustomAmount) : undefined,
         backgroundImage: backgroundImage || undefined,
         textColor,
+        allowReloading,
+        maxReloadAmount: allowReloading ? Number(maxReloadAmount) : undefined,
         isEnabled: true,
       } as any);
       toast.success('Coupon product submitted for admin approval.');
       router.push('/dashboard/coupons/products');
-    } catch {
-      toast.error('Could not create the coupon product.');
+    } catch (error: any) {
+      toast.error(error?.message || 'Could not create the coupon product.');
+    } finally {
+      setIsUploading(false);
     }
   };
 
@@ -85,13 +178,75 @@ export default function NewCouponProductPage() {
           </div>
           <div>
             <label className="text-xs font-semibold text-gray-500">
-              Fixed amounts (comma separated)
+              Background image
+            </label>
+            <p className="mt-0.5 text-[11px] text-gray-400">
+              Upload your own background artwork for this coupon template.
+            </p>
+            <label className="mt-2 flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-dashed border-gray-300 bg-gray-50 px-3 py-4 text-sm font-medium text-gray-600 hover:bg-gray-100">
+              <ImagePlus className="h-4 w-4" />
+              {backgroundFile ? 'Change background image' : 'Upload background image'}
+              <input
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={handleBackgroundChange}
+                disabled={isUploading}
+              />
+            </label>
+            {backgroundPreview && (
+              <div className="mt-3 relative">
+                <img
+                  src={backgroundPreview}
+                  alt="Coupon background preview"
+                  className="h-36 w-full rounded-lg object-cover"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setBackgroundFile(null);
+                    setBackgroundPreview(null);
+                  }}
+                  className="absolute right-2 top-2 rounded-full bg-black/60 p-1 text-white"
+                  aria-label="Remove background image"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            )}
+          </div>
+          <div>
+            <label className="text-xs font-semibold text-gray-500">
+              Fixed amounts
             </label>
             <input
-              value={fixedAmounts}
-              onChange={(event) => setFixedAmounts(event.target.value)}
+              value={fixedAmountInput}
+              onChange={handleFixedAmountChange}
+              onKeyDown={handleFixedAmountKeyDown}
+              onBlur={() => addFixedAmount()}
+              placeholder="Type an amount then press comma or Enter"
               className="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2 text-sm"
             />
+            <div className="mt-2 flex flex-wrap gap-2">
+              {fixedAmounts.map((amount) => (
+                <span
+                  key={amount}
+                  className="inline-flex items-center gap-1.5 rounded-full bg-orange-50 px-3 py-1 text-xs font-semibold text-orange-700"
+                >
+                  £{amount}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setFixedAmounts((prev) => prev.filter((value) => value !== amount))
+                    }
+                    className="rounded-full hover:bg-orange-100"
+                    aria-label={`Remove £${amount}`}
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </span>
+              ))}
+            </div>
           </div>
           <label className="flex items-center gap-2 text-sm text-gray-700">
             <input
@@ -129,16 +284,6 @@ export default function NewCouponProductPage() {
           )}
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className="text-xs font-semibold text-gray-500">
-                Background image URL
-              </label>
-              <input
-                value={backgroundImage}
-                onChange={(event) => setBackgroundImage(event.target.value)}
-                className="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2 text-sm"
-              />
-            </div>
-            <div>
               <label className="text-xs font-semibold text-gray-500">Text colour</label>
               <input
                 type="color"
@@ -147,13 +292,41 @@ export default function NewCouponProductPage() {
                 className="mt-1 h-10 w-full rounded-lg border border-gray-200"
               />
             </div>
+            <label className="flex items-center gap-2 text-sm text-gray-700">
+              <input
+                type="checkbox"
+                checked={allowReloading}
+                onChange={(event) => setAllowReloading(event.target.checked)}
+              />
+              Allow reloading
+            </label>
           </div>
+          {allowReloading && (
+            <div>
+              <label className="text-xs font-semibold text-gray-500">
+                Maximum reload amount (£)
+              </label>
+              <input
+                type="number"
+                min="0.01"
+                step="0.01"
+                value={maxReloadAmount}
+                onChange={(event) => setMaxReloadAmount(event.target.value)}
+                className="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2 text-sm"
+              />
+              <p className="mt-1 text-[11px] text-gray-400">
+                Maximum amount a customer can add in a single reload.
+              </p>
+            </div>
+          )}
           <button
             type="submit"
-            disabled={create.isPending}
+            disabled={create.isPending || isUploading}
             className="w-full rounded-lg bg-orange-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-orange-700 disabled:opacity-50"
           >
-            {create.isPending ? 'Creating…' : 'Create coupon product'}
+            {create.isPending || isUploading
+              ? 'Creating…'
+              : 'Create coupon product'}
           </button>
         </form>
       </div>

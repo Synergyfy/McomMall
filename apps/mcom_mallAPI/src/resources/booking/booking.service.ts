@@ -1739,16 +1739,11 @@ export class BookingService {
       ) {
         throw new BadRequestException('Voucher is invalid or expired.');
       }
-      const voucherOwnerId =
-        (voucher.owner as any)?.id ||
-        (voucher.buyer as any)?.id ||
-        (voucher as any).ownerId ||
-        (voucher as any).buyerId;
-      if (voucherOwnerId && voucherOwnerId !== booking.user?.id) {
-        throw new ForbiddenException(
-          'This voucher cannot be redeemed for this booking.',
-        );
-      }
+      await this.voucherService.assertCanRedeemVoucher(voucher, {
+        id: booking.user?.id,
+        email: booking.user?.email,
+        role: (booking.user as any)?.role,
+      });
       if (
         voucher.voucherProduct &&
         !voucher.voucherProduct.allowPartialRedemption &&
@@ -2329,7 +2324,12 @@ export class BookingService {
         // Consume any scoped instruments bound to this booking. Failures
         // propagate so the compensating refund path runs.
         if (booking.couponCode && Number(booking.couponDiscountApplied) > 0) {
-          await this.couponService.redeem(booking.couponCode, booking.user);
+          await this.couponService.redeem(
+            booking.couponCode,
+            booking.user,
+            undefined,
+            manager,
+          );
         }
         if (booking.giftCardCode && Number(booking.giftCardAmountApplied) > 0) {
           await this.giftCardService.consumeForBooking(

@@ -1,37 +1,124 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { MailerService } from '@nestjs-modules/mailer';
+import { ConfigService } from '@nestjs/config';
 import { User } from '../users/entities/user.entity';
+import {
+  accessPassCodeEmailHtml,
+  accessPassRevokedEmailHtml,
+  bookingNotificationEmailHtml,
+  codeRevealOtpHtml,
+  giftCardEmailHtml,
+  instrumentShareInviteHtml,
+  partnershipRequestEmailHtml,
+  voucherEmailHtml,
+  welcomeEmailHtml,
+} from './email-templates';
 
 type MailOptions = Parameters<MailerService['sendMail']>[0];
+
+interface HtmlMailOptions {
+  to: string;
+  subject: string;
+  html: string;
+  text?: string;
+}
 
 @Injectable()
 export class EmailService {
   private readonly logger = new Logger(EmailService.name);
-  constructor(private readonly mailerService: MailerService) {}
+
+  constructor(
+    private readonly mailerService: MailerService,
+    @Optional() private readonly configService?: ConfigService,
+  ) {}
+
+  private env(key: string): string | undefined {
+    const value =
+      this.configService?.get<string>(key) ?? process.env[key] ?? undefined;
+    return value?.trim() ? value.trim() : undefined;
+  }
+
+  private frontendUrl(): string {
+    return (
+      this.env('MALL_FRONTEND_URL') ||
+      this.env('FRONTEND_URL') ||
+      'http://localhost:3003'
+    ).replace(/\/$/, '');
+  }
+
+  private fromAddress(): string {
+    return (
+      this.env('SMTP_FROM') ||
+      this.env('EMAIL_FROM') ||
+      'Central Hub Solution <no-reply@centralhubsolution.com>'
+    );
+  }
+
+  private async sendViaResend(
+    apiKey: string,
+    options: HtmlMailOptions,
+  ): Promise<{ id?: string }> {
+    const response = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        from: this.fromAddress(),
+        to: [options.to],
+        subject: options.subject,
+        html: options.html,
+        ...(options.text ? { text: options.text } : {}),
+      }),
+    });
+
+    if (!response.ok) {
+      const body = await response.text().catch(() => '');
+      throw new Error(
+        `Resend API responded with ${response.status}: ${body.slice(0, 500)}`,
+      );
+    }
+
+    return (await response.json().catch(() => ({}))) as { id?: string };
+  }
 
   /**
-   * Emails are a best-effort side effect: a mail failure must never fail the
-   * business operation (partnership request, booking, …) that triggered it.
+   * Central delivery method. Uses Resend when RESEND_API_KEY is configured,
+   * otherwise falls back to the configured Nodemailer transport (which in
+   * local/dev logs the email via jsonTransport).
+   *
+   * `throwOnError` is used by queue workers so failures are retried.
    */
-  private async send(options: MailOptions, description: string) {
+  private async deliver(
+    options: HtmlMailOptions,
+    description: string,
+    throwOnError = false,
+  ) {
     try {
-      return await this.mailerService.sendMail(options);
+      const apiKey = this.env('RESEND_API_KEY');
+      if (apiKey) {
+        return await this.sendViaResend(apiKey, options);
+      }
+      return await this.mailerService.sendMail(options as MailOptions);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       this.logger.warn(`Failed to send ${description}: ${message}`);
+      if (throwOnError) throw error;
       return null;
     }
   }
 
+  /* ---------------------------------------------------------------------- */
+  /* Account / marketplace notifications                                    */
+  /* ---------------------------------------------------------------------- */
+
   async sendUserWelcomeEmail(user: User) {
-    await this.send(
+    await this.deliver(
       {
         to: user.email,
         subject: 'Welcome to McomMall!',
-        template: './welcome',
-        context: {
-          name: user.firstName,
-        },
+        html: welcomeEmailHtml({ name: user.firstName }),
       },
       `welcome email to ${user.email}`,
     );
@@ -42,23 +129,18 @@ export class EmailService {
     sender: User,
     itemDetails?: { baseItemName: string; plusItemName: string },
   ) {
-    const frontendUrl = (
-      process.env.MALL_FRONTEND_URL ||
-      process.env.FRONTEND_URL ||
-      'http://localhost:3003'
-    ).replace(/\/$/, '');
+    const frontendUrl = this.frontendUrl();
     const actionUrl = `${frontendUrl}/dashboard/marketing/my-partners`;
     const senderInitials =
       (sender.firstName?.[0] || 'U') + (sender.lastName?.[0] || '');
 
-    await this.send(
+    await this.deliver(
       {
         to: receiver.email,
         subject: itemDetails
           ? `Proposal: Connect ${itemDetails.baseItemName} + ${itemDetails.plusItemName}`
           : `New Partnership Request from ${sender.firstName}`,
-        template: './partnership-request',
-        context: {
+        html: partnershipRequestEmailHtml({
           receiverName: receiver.firstName,
           senderName: `${sender.firstName} ${sender.lastName}`,
           senderEmail: sender.email,
@@ -68,7 +150,7 @@ export class EmailService {
           plusItemName: itemDetails?.plusItemName,
           actionUrl,
           year: new Date().getFullYear(),
-        },
+        }),
       },
       `partnership request email to ${receiver.email}`,
     );
@@ -94,12 +176,11 @@ export class EmailService {
 
     const isPaid = !!booking.payment || !!booking.paymentIntentId;
 
-    await this.send(
+    await this.deliver(
       {
         to: receiver.email,
         subject,
-        template: './booking-notification',
-        context: {
+        html: bookingNotificationEmailHtml({
           receiverName: receiver.firstName,
           isOwner,
           serviceName: booking.service.name,
@@ -115,17 +196,149 @@ export class EmailService {
           status: booking.status,
           problemDescription: booking.problemDescription,
           year: new Date().getFullYear(),
-        },
+        }),
       },
       `booking notification to ${receiver.email}`,
     );
   }
 
+  /* ---------------------------------------------------------------------- */
+  /* Gift cards / vouchers / sharing                                        */
+  /* ---------------------------------------------------------------------- */
+
+  async sendGiftCardEmail(context: {
+    to: string;
+    recipientName?: string;
+    senderName?: string;
+    businessName?: string;
+    amount: number;
+    currency?: string;
+    code: string;
+    personalMessage?: string;
+    expiryDate?: string | Date | null;
+    htmlBody?: string | null;
+  }) {
+    const viewUrl = `${this.frontendUrl()}/dashboard/history/gift-card`;
+    const sender = context.senderName || context.businessName || 'MCOM Mall';
+    return this.deliver(
+      {
+        to: context.to,
+        subject: `You've received a gift card from ${sender}!`,
+        html: giftCardEmailHtml({
+          recipientName: context.recipientName,
+          senderName: context.senderName,
+          businessName: context.businessName,
+          amount: context.amount,
+          currency: context.currency,
+          code: context.code,
+          personalMessage: context.personalMessage,
+          expiryDate: context.expiryDate,
+          viewUrl,
+          customHtml: context.htmlBody,
+        }),
+      },
+      `gift card email to ${context.to}`,
+      true,
+    );
+  }
+
+  async sendVoucherEmail(context: {
+    to: string;
+    recipientName?: string;
+    senderName?: string;
+    businessName?: string;
+    voucherName?: string;
+    amount: number;
+    currency?: string;
+    code: string;
+    personalMessage?: string;
+    expiryDate?: string | Date | null;
+  }) {
+    const viewUrl = `${this.frontendUrl()}/dashboard/history/my-vouchers`;
+    const sender = context.senderName || context.businessName || 'MCOM Mall';
+    return this.deliver(
+      {
+        to: context.to,
+        subject: `You've received a voucher from ${sender}!`,
+        html: voucherEmailHtml({
+          recipientName: context.recipientName,
+          senderName: context.senderName,
+          businessName: context.businessName,
+          voucherName: context.voucherName,
+          amount: context.amount,
+          currency: context.currency,
+          code: context.code,
+          personalMessage: context.personalMessage,
+          expiryDate: context.expiryDate,
+          viewUrl,
+        }),
+      },
+      `voucher email to ${context.to}`,
+      true,
+    );
+  }
+
   /**
-   * Access-pass delivery is retried by a durable outbox, so these methods
-   * deliberately rethrow: the worker must see a failure to schedule a retry.
-   * The outbox worker is the only caller.
+   * Invite a friend to share a purchased gift card or voucher. Contains clear
+   * step-by-step instructions so the recipient knows exactly how to accept and
+   * spend from the instrument.
    */
+  async sendInstrumentShareInvite(context: {
+    to: string;
+    inviterName?: string;
+    inviterEmail?: string;
+    instrumentType: 'gift card' | 'voucher';
+    instrumentName?: string;
+    businessName?: string;
+    acceptUrl: string;
+  }) {
+    const inviter = context.inviterName?.trim() || 'A friend';
+    const label = context.instrumentType;
+    return this.deliver(
+      {
+        to: context.to,
+        subject: `${inviter} invited you to share a ${label}`,
+        html: instrumentShareInviteHtml({
+          inviterName: context.inviterName,
+          inviterEmail: context.inviterEmail,
+          instrumentType: context.instrumentType,
+          instrumentName: context.instrumentName,
+          businessName: context.businessName,
+          acceptUrl: context.acceptUrl,
+        }),
+      },
+      `${label} share invite email to ${context.to}`,
+      true,
+    );
+  }
+
+  async sendCodeRevealOtp(context: {
+    to: string;
+    name?: string;
+    otp: string;
+    expiresInMinutes: number;
+    instrumentLabel?: string;
+  }) {
+    return this.deliver(
+      {
+        to: context.to,
+        subject: `Your MCOM Mall verification code: ${context.otp}`,
+        html: codeRevealOtpHtml({
+          name: context.name,
+          otp: context.otp,
+          expiresInMinutes: context.expiresInMinutes,
+          instrumentLabel: context.instrumentLabel,
+        }),
+      },
+      `code reveal OTP email to ${context.to}`,
+      true,
+    );
+  }
+
+  /* ---------------------------------------------------------------------- */
+  /* Access passes (durable outbox retries rely on these throwing)          */
+  /* ---------------------------------------------------------------------- */
+
   async sendAccessPassCode(context: {
     recipientEmail: string;
     code: string;
@@ -135,23 +348,18 @@ export class EmailService {
     redemptionUrl?: string;
     recipientName?: string;
   }) {
-    try {
-      return await this.mailerService.sendMail({
+    return this.deliver(
+      {
         to: context.recipientEmail,
         subject: `Your ${context.planName} access pass`,
-        template: './access-pass-code',
-        context: {
+        html: accessPassCodeEmailHtml({
           ...context,
           year: new Date().getFullYear(),
-        },
-      });
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      this.logger.warn(
-        `Failed to send access-pass code to ${context.recipientEmail}: ${message}`,
-      );
-      throw error;
-    }
+        }),
+      },
+      `access-pass code to ${context.recipientEmail}`,
+      true,
+    );
   }
 
   async sendAccessPassRevoked(context: {
@@ -162,22 +370,17 @@ export class EmailService {
     recipientName?: string;
     supportUrl?: string;
   }) {
-    try {
-      return await this.mailerService.sendMail({
+    return this.deliver(
+      {
         to: context.recipientEmail,
         subject: `Your ${context.planName} access pass was revoked`,
-        template: './access-pass-revoked',
-        context: {
+        html: accessPassRevokedEmailHtml({
           ...context,
           year: new Date().getFullYear(),
-        },
-      });
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      this.logger.warn(
-        `Failed to send access-pass revocation to ${context.recipientEmail}: ${message}`,
-      );
-      throw error;
-    }
+        }),
+      },
+      `access-pass revocation to ${context.recipientEmail}`,
+      true,
+    );
   }
 }

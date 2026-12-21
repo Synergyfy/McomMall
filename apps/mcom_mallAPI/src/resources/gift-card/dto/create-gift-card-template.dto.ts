@@ -6,6 +6,7 @@ import {
   IsUrl,
   IsArray,
   IsNumber,
+  IsInt,
   IsBoolean,
   Min,
   ValidateIf,
@@ -89,6 +90,43 @@ export class CreateGiftCardTemplateDto {
   allowReloading?: boolean;
 
   @ApiProperty({
+    description: 'Whether shops can gift this card to someone else.',
+    default: false,
+  })
+  @IsBoolean()
+  @IsOptional()
+  allowGifting?: boolean;
+
+  @ApiProperty({
+    description:
+      'Whether the purchaser can share this card with friends after they accept.',
+    default: false,
+  })
+  @IsBoolean()
+  @IsOptional()
+  allowSharing?: boolean;
+
+  @ApiProperty({
+    description:
+      'Maximum amount allowed for a single reload. Required when allowReloading is enabled.',
+    required: false,
+  })
+  @IsNumber()
+  @Min(0.01)
+  @IsOptional()
+  maxReloadAmount?: number;
+
+  @ApiProperty({
+    description:
+      'Maximum number of friends that can be invited to share the gift card.',
+    required: false,
+  })
+  @IsInt()
+  @Min(1)
+  @IsOptional()
+  maxSharers?: number;
+
+  @ApiProperty({
     description: 'The threshold to trigger the bonus.',
     required: false,
   })
@@ -108,6 +146,7 @@ export class CreateGiftCardTemplateDto {
   @IsString()
   @IsOptional()
   logoUrl?: string;
+  // NOTE: merchant-created templates ignore this and use the business logo.
 
   @ApiProperty({
     required: false,

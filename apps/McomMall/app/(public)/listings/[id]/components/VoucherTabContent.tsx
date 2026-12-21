@@ -1,14 +1,13 @@
 'use client';
 
-import { useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { useGetBusinessVoucherProducts } from '@/service/hooks/useVoucherService';
-import { VoucherProduct, Voucher } from '@/service/vouchers/types';
+import { VoucherProduct } from '@/service/vouchers/types';
 import { Button } from '@/components/ui/button';
 import { CURRENCY, stripHtmlText } from '@/lib/utils';
-import VoucherPurchaseModal from './VoucherPurchaseModal';
-import VoucherPaymentSuccessModal from '@/components/VoucherPaymentSuccessModal';
 import { motion } from 'framer-motion';
 import { Ticket, Sparkles, Tag } from 'lucide-react';
+import { resolveCardImage } from '@/lib/card-image';
 
 interface VoucherTabContentProps {
   businessId: string;
@@ -22,11 +21,7 @@ export default function VoucherTabContent({
     isLoading,
     isError,
   } = useGetBusinessVoucherProducts(businessId);
-  
-  const [isPurchaseModalOpen, setIsPurchaseModalOpen] = useState(false);
-  const [isSuccessModalOpen, setIsSuccessModalOpen] = useState(false);
-  const [selectedProduct, setSelectedProduct] = useState<VoucherProduct | null>(null);
-  const [purchasedVoucher, setPurchasedVoucher] = useState<Voucher | null>(null);
+  const router = useRouter();
 
   if (isLoading) {
     return (
@@ -49,8 +44,7 @@ export default function VoucherTabContent({
   }
 
   const handleBuyNow = (product: VoucherProduct) => {
-    setSelectedProduct(product);
-    setIsPurchaseModalOpen(true);
+    router.push(`/vouchers/${product.id}`);
   };
 
   const isPurchasable = (product: VoucherProduct) =>
@@ -69,21 +63,39 @@ export default function VoucherTabContent({
   return (
     <>
       <div className="grid grid-cols-1 md:grid-cols-2 gap-10">
-        {voucherProducts.map((product) => (
+        {voucherProducts.map((product) => {
+          const backgroundImage = resolveCardImage(product);
+          return (
           <motion.div
             key={product.id}
             initial={false}
             animate={{ opacity: 1, y: 0 }}
             className="group relative aspect-[1.58/1]"
           >
-             <div className="absolute inset-0 bg-[#F5F5F5] rounded-[2.5rem] p-8 flex flex-col justify-between border-2 border-dashed border-gray-200 group-hover:border-[#f58220] transition-all overflow-hidden">
+             <div
+               className="absolute inset-0 bg-[#F5F5F5] rounded-[2.5rem] p-8 flex flex-col justify-between border-2 border-dashed border-gray-200 group-hover:border-[#f58220] transition-all overflow-hidden"
+               style={
+                 backgroundImage
+                   ? {
+                       backgroundImage: `linear-gradient(rgba(255,255,255,0.82), rgba(255,255,255,0.45)), url(${JSON.stringify(backgroundImage)})`,
+                       backgroundSize: 'cover',
+                       backgroundPosition: 'center',
+                     }
+                   : undefined
+               }
+             >
                 {/* Visual accents */}
                 <div className="absolute -top-10 -right-10 w-32 h-32 bg-orange-100 rounded-full blur-3xl opacity-50 group-hover:opacity-100 transition-opacity" />
                 
                 <div className="flex justify-between items-start">
                    <div>
                       <span className="text-[10px] font-black text-orange-500 uppercase tracking-[0.3em] mb-3 block">Official Voucher</span>
-                      <h3 className="text-2xl font-black text-gray-900 leading-tight">{product.name}</h3>
+                      <h3
+                        className="text-2xl font-black text-gray-900 leading-tight"
+                        style={product.textColor ? { color: product.textColor } : undefined}
+                      >
+                        {product.name}
+                      </h3>
                       <p className="text-gray-500 text-xs font-bold mt-2 max-w-[200px]">{stripHtmlText(product.description) || 'Valid for all services and products.'}</p>
                    </div>
                    <div className="p-4 bg-white rounded-3xl shadow-sm border border-gray-100 group-hover:scale-110 transition-transform">
@@ -115,26 +127,9 @@ export default function VoucherTabContent({
                 )}
              </div>
           </motion.div>
-        ))}
+          );
+        })}
       </div>
-
-      {selectedProduct && (
-        <VoucherPurchaseModal
-          product={selectedProduct}
-          isOpen={isPurchaseModalOpen}
-          onClose={() => setSelectedProduct(null)}
-          onPurchaseSuccess={(v) => { setSelectedProduct(null); setPurchasedVoucher(v); setIsSuccessModalOpen(true); }}
-        />
-      )}
-
-      {purchasedVoucher && (
-        <VoucherPaymentSuccessModal
-          isOpen={isSuccessModalOpen}
-          onClose={() => { setIsSuccessModalOpen(false); setPurchasedVoucher(null); }}
-          voucherCode={purchasedVoucher.code}
-          recipientEmail={purchasedVoucher.recipientEmail}
-        />
-      )}
     </>
   );
 }

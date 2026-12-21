@@ -33,9 +33,12 @@ export class PurchaseGiftCardDto {
   @IsPositive()
   amount: number;
 
-  @ApiProperty({ description: "The recipient's email address." })
+  @ApiProperty({
+    description: "The recipient's email address (optional, defaults to buyer).",
+  })
   @IsEmail()
-  recipientEmail: string;
+  @IsOptional()
+  recipientEmail?: string;
 
   @ApiProperty({
     description: "The recipient's name (optional).",

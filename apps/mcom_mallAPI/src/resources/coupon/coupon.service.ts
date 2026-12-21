@@ -13,7 +13,7 @@ import {
 } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, DataSource, In } from 'typeorm';
+import { Repository, DataSource, EntityManager, In } from 'typeorm';
 import * as crypto from 'crypto';
 
 import { Coupon } from './entities/coupon.entity';
@@ -311,7 +311,8 @@ export class CouponService {
     }
 
     if (existingCouponCode && existingCouponCode !== code) {
-      throw new BadRequestException('Stacking coupons is not allowed.');
+      const label = coupon.individualUseOnly ? 'individual-use coupon' : 'coupon';
+      throw new BadRequestException(`This ${label} cannot be combined with other coupons.`);
     }
 
     if (
@@ -323,6 +324,37 @@ export class CouponService {
     }
     if (coupon.status === CouponStatus.DRAFT) {
       throw new BadRequestException('Coupon is not yet active.');
+    }
+
+    const userEmail = (user?.email || '').trim().toLowerCase();
+    const allowedEmails = Array.isArray(coupon.allowedEmails)
+      ? coupon.allowedEmails
+          .map((email) => String(email || '').trim().toLowerCase())
+          .filter(Boolean)
+      : [];
+    if (allowedEmails.length > 0 && !allowedEmails.includes(userEmail)) {
+      throw new BadRequestException(
+        'This coupon is not available for your account.',
+      );
+    }
+
+    if (typeof subtotal === 'number' && Number.isFinite(subtotal)) {
+      if (
+        coupon.minSpend != null &&
+        subtotal < Number(coupon.minSpend)
+      ) {
+        throw new BadRequestException(
+          `This coupon requires a minimum order spend of £${Number(coupon.minSpend).toFixed(2)}.`,
+        );
+      }
+      if (
+        coupon.maxSpend != null &&
+        subtotal > Number(coupon.maxSpend)
+      ) {
+        throw new BadRequestException(
+          `This coupon is only valid for orders up to £${Number(coupon.maxSpend).toFixed(2)}.`,
+        );
+      }
     }
 
     const now = new Date();
@@ -474,6 +506,21 @@ export class CouponService {
       }
     }
 
+    const redeemedUserEmail = (user?.email || '').trim().toLowerCase();
+    const allowedEmails = Array.isArray(coupon.allowedEmails)
+      ? coupon.allowedEmails
+          .map((email) => String(email || '').trim().toLowerCase())
+          .filter(Boolean)
+      : [];
+    if (
+      allowedEmails.length > 0 &&
+      !allowedEmails.includes(redeemedUserEmail)
+    ) {
+      throw new BadRequestException(
+        'This coupon is not available for your account.',
+      );
+    }
+
     const now = new Date();
     if (
       coupon.status !== CouponStatus.ACTIVE &&
@@ -519,9 +566,10 @@ export class CouponService {
     code: string,
     user: User,
     order?: Order,
+    externalManager?: EntityManager,
   ): Promise<RedemptionLog> {
     let consumedCoupon: Coupon | null = null;
-    const log = await this.dataSource.transaction(async (manager) => {
+    const run = async (manager: EntityManager) => {
       const couponRepo = manager.getRepository(Coupon);
       const logRepo = manager.getRepository(RedemptionLog);
 
@@ -550,7 +598,11 @@ export class CouponService {
         status: RedemptionStatus.REDEEMED,
       });
       return await logRepo.save(redemptionLog);
-    });
+    };
+
+    const log = externalManager
+      ? await run(externalManager)
+      : await this.dataSource.transaction(run);
 
     if (consumedCoupon?.issuanceId) {
       this.eventEmitter?.emit(PARTNER_INSTRUMENT_CONSUMED_EVENT, {
@@ -1250,6 +1302,21 @@ export class CouponService {
     throw new BadRequestException('Invalid payment provider specified.');
   }
 
+  private validateReloadAmountLimit(
+    product: CouponProduct,
+    amount: number,
+  ): void {
+    if (
+      product.maxReloadAmount !== null &&
+      product.maxReloadAmount !== undefined &&
+      amount > Number(product.maxReloadAmount)
+    ) {
+      throw new BadRequestException(
+        `Maximum reload amount is £${Number(product.maxReloadAmount).toFixed(2)}.`,
+      );
+    }
+  }
+
   private validateCouponProductAmount(
     product: CouponProduct,
     amount: number,
@@ -1660,6 +1727,7 @@ export class CouponService {
     }
     const method = this.normalizeCouponPaymentMethod(dto.paymentMethod);
     this.validateCouponProductAmount(product, amount);
+    this.validateReloadAmountLimit(product, amount);
     const paymentMetadata = {
       reference: `coupon-reload-${coupon.id}-${userId}`,
       userId,
@@ -1758,6 +1826,7 @@ export class CouponService {
     if (!Number.isFinite(amount) || amount <= 0) {
       throw new BadRequestException('Enter a valid reload amount.');
     }
+    this.validateReloadAmountLimit(product, amount);
     const method = this.normalizeCouponPaymentMethod(dto.paymentProvider);
     const expectedSplits = this.paymentProviderService.buildSellerSplits(
       amount,
@@ -1854,17 +1923,29 @@ export class CouponService {
         manager,
       );
 
+      // Lock the coupon row before changing its balance so a reload and a
+      // redemption cannot overwrite each other.
+      const lockedCoupon = await manager.findOne(Coupon, {
+        where: { id: coupon.id },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!lockedCoupon) throw new NotFoundException('Coupon not found.');
+
+      const lockedMetadata = (lockedCoupon.metadata ?? {}) as Record<
+        string,
+        any
+      >;
       const currentBalance = Number(
-        metadata.balance ?? coupon.discountValue ?? 0,
+        lockedMetadata.balance ?? lockedCoupon.discountValue ?? 0,
       );
       const nextBalance = roundMoney(currentBalance + amount);
-      coupon.discountValue = nextBalance;
-      coupon.metadata = {
-        ...metadata,
+      lockedCoupon.discountValue = nextBalance;
+      lockedCoupon.metadata = {
+        ...lockedMetadata,
         balance: nextBalance,
         lastReloadAt: new Date().toISOString(),
       };
-      const saved = await couponRepo.save(coupon);
+      const saved = await couponRepo.save(lockedCoupon);
       return this.toCustomerCoupon(saved);
       });
     } catch (dbErr) {

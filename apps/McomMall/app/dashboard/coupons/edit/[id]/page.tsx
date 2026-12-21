@@ -11,7 +11,10 @@ import {
   CheckCircle,
   ChevronRight,
   CalendarIcon,
+  UploadCloud,
+  X,
 } from 'lucide-react';
+import { toast } from 'sonner';
 import { motion } from 'framer-motion';
 import { format } from 'date-fns';
 import {
@@ -55,6 +58,8 @@ import {
 } from '@/components/ui/tooltip';
 import { Calendar } from '@/components/ui/calendar';
 import { cn } from '@/lib/utils';
+import { useImageCrop } from '@/components/media/ImageCropProvider';
+import { CouponFormPreview } from '@/components/coupons/CouponFormPreview';
 
 interface FormData {
   title: string;
@@ -66,6 +71,11 @@ interface FormData {
   usageLimit: string;
   perUserLimit: string;
   businessId: string;
+  backgroundImageUrl: string;
+  individualUseOnly: boolean;
+  minSpend: string;
+  maxSpend: string;
+  allowedEmails: string;
 }
 
 interface FormErrors {
@@ -75,6 +85,11 @@ interface FormErrors {
   discountValue?: string;
   expiresAt?: string;
   businessId?: string;
+  minSpend?: string;
+  maxSpend?: string;
+  allowedEmails?: string;
+  usageLimit?: string;
+  perUserLimit?: string;
 }
 
 function EditCouponPage() {
@@ -85,10 +100,15 @@ function EditCouponPage() {
   const { coupon, isLoading: isLoadingCoupon } = useGetCoupon(id);
   const { data: listings } = useGetUserListings();
   const editCoupon = useEditCoupon();
+  const { cropImage } = useImageCrop();
 
   const [formData, setFormData] = useState<FormData | null>(null);
   const [errors, setErrors] = useState<FormErrors>({});
   const [isSuccess, setIsSuccess] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [backgroundFile, setBackgroundFile] = useState<File | null>(null);
+  const [backgroundPreview, setBackgroundPreview] = useState<string | null>(null);
+  const fileInputRef = React.useRef<HTMLInputElement>(null);
   const businessName = pickCentralBusiness(listings?.data)?.businessName;
 
   useEffect(() => {
@@ -103,9 +123,54 @@ function EditCouponPage() {
         usageLimit: coupon.usageLimit?.toString() || '',
         perUserLimit: coupon.perUserLimit?.toString() || '1',
         businessId: coupon.business?.id || '',
+        backgroundImageUrl: coupon.backgroundImageUrl || '',
+        individualUseOnly: Boolean(coupon.individualUseOnly),
+        minSpend:
+          coupon.minSpend != null ? String(coupon.minSpend) : '',
+        maxSpend:
+          coupon.maxSpend != null ? String(coupon.maxSpend) : '',
+        allowedEmails: Array.isArray(coupon.allowedEmails)
+          ? coupon.allowedEmails.join('\n')
+          : '',
       });
     }
   }, [coupon, formData]);
+
+  useEffect(() => {
+    if (!backgroundFile) {
+      setBackgroundPreview(null);
+      return;
+    }
+    const url = URL.createObjectURL(backgroundFile);
+    setBackgroundPreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [backgroundFile]);
+
+  const handleBackgroundFile = async (file: File | null) => {
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      toast.error('Please choose an image file.');
+      return;
+    }
+    const prepared = await cropImage(file, {
+      showAspectOptions: true,
+      title: 'Crop coupon background',
+      description: 'Choose a ratio or keep the full image.',
+      maxDimension: 2400,
+    });
+    if (!prepared) return;
+    setBackgroundFile(prepared);
+  };
+
+  const handleRemoveBackground = () => {
+    setBackgroundFile(null);
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+    }
+    setFormData(prev =>
+      prev ? { ...prev, backgroundImageUrl: '' } : prev
+    );
+  };
 
   // Attach the coupon to the user's single MCOM Central business.
   useEffect(() => {
@@ -120,10 +185,22 @@ function EditCouponPage() {
   ) => {
     const { name, value } = e.target;
     setFormData(prev => (prev ? { ...prev, [name]: value } : null));
+    if (errors[name as keyof FormErrors]) {
+      setErrors(prev => ({ ...prev, [name]: undefined }));
+    }
   };
 
   const handleSelectChange = (name: keyof FormData, value: string) => {
     setFormData(prev => (prev ? { ...prev, [name]: value } : null));
+    if (errors[name as keyof FormErrors]) {
+      setErrors(prev => ({ ...prev, [name]: undefined }));
+    }
+  };
+
+  const handleSwitchChange = (checked: boolean) => {
+    setFormData(prev =>
+      prev ? { ...prev, individualUseOnly: checked } : prev
+    );
   };
 
   const validateForm = (): FormErrors => {
@@ -140,12 +217,67 @@ function EditCouponPage() {
     }
     if (!formData.discountValue || parseFloat(formData.discountValue) <= 0) {
       newErrors.discountValue = 'Discount value must be greater than 0.';
+    } else if (
+      formData.discountType === DiscountType.PERCENTAGE &&
+      parseFloat(formData.discountValue) > 100
+    ) {
+      newErrors.discountValue = 'Percentage discount cannot exceed 100%.';
     }
     if (!formData.expiresAt) {
       newErrors.expiresAt = 'Expiry date is required.';
+    } else if (new Date(formData.expiresAt) <= new Date()) {
+      newErrors.expiresAt = 'Expiry date must be in the future.';
     }
     if (!formData.businessId) {
       newErrors.businessId = 'Your MCOM Central business is required.';
+    }
+    const minSpend = formData.minSpend ? Number(formData.minSpend) : null;
+    const maxSpend = formData.maxSpend ? Number(formData.maxSpend) : null;
+    if (
+      formData.minSpend &&
+      (!Number.isFinite(minSpend) || (minSpend as number) < 0)
+    ) {
+      newErrors.minSpend = 'Enter a valid minimum spend.';
+    }
+    if (
+      formData.maxSpend &&
+      (!Number.isFinite(maxSpend) || (maxSpend as number) < 0)
+    ) {
+      newErrors.maxSpend = 'Enter a valid maximum spend.';
+    }
+    if (
+      minSpend != null &&
+      maxSpend != null &&
+      Number.isFinite(minSpend) &&
+      Number.isFinite(maxSpend) &&
+      maxSpend < minSpend
+    ) {
+      newErrors.maxSpend = 'Maximum spend must be at least the minimum spend.';
+    }
+    if (formData.allowedEmails.trim()) {
+      const emails = formData.allowedEmails
+        .split(/[,\n]/)
+        .map(email => email.trim())
+        .filter(Boolean);
+      if (emails.some(email => !/^\S+@\S+\.\S+$/.test(email))) {
+        newErrors.allowedEmails =
+          'Enter valid email addresses separated by commas or new lines.';
+      }
+    }
+    if (
+      formData.usageLimit &&
+      (!Number.isInteger(Number(formData.usageLimit)) ||
+        Number(formData.usageLimit) <= 0)
+    ) {
+      newErrors.usageLimit = 'Usage limit must be a whole number greater than 0.';
+    }
+    if (
+      formData.perUserLimit &&
+      (!Number.isInteger(Number(formData.perUserLimit)) ||
+        Number(formData.perUserLimit) <= 0)
+    ) {
+      newErrors.perUserLimit =
+        'Per-user limit must be a whole number greater than 0.';
     }
     return newErrors;
   };
@@ -158,7 +290,22 @@ function EditCouponPage() {
     setErrors(validationErrors);
 
     if (Object.keys(validationErrors).length === 0) {
+      setIsSubmitting(true);
       try {
+        let backgroundImageUrl = formData.backgroundImageUrl || '';
+        if (backgroundFile) {
+          const uploadData = new FormData();
+          uploadData.append('file', backgroundFile);
+          const uploadResponse = await fetch('/api/upload/coupons', {
+            method: 'POST',
+            body: uploadData,
+          });
+          if (!uploadResponse.ok) {
+            throw new Error('Background image upload failed. Please try again.');
+          }
+          const uploaded = await uploadResponse.json();
+          backgroundImageUrl = uploaded.secure_url;
+        }
         const couponData: UpdateCouponDto = {
           title: formData.title,
           description: formData.description,
@@ -170,14 +317,29 @@ function EditCouponPage() {
           perUserLimit: formData.perUserLimit ? parseInt(formData.perUserLimit) : 1,
           businessId: formData.businessId,
           sourceType: CouponSourceType.BUSINESS,
+          backgroundImageUrl,
+          individualUseOnly: formData.individualUseOnly,
+          minSpend: formData.minSpend ? parseFloat(formData.minSpend) : undefined,
+          maxSpend: formData.maxSpend ? parseFloat(formData.maxSpend) : undefined,
+          allowedEmails: formData.allowedEmails.trim()
+            ? formData.allowedEmails
+                .split(/[,\n]/)
+                .map(email => email.trim())
+                .filter(Boolean)
+            : undefined,
         };
         await editCoupon(id, couponData);
         setIsSuccess(true);
       } catch (error) {
         console.error('Failed to update coupon:', error);
+        toast.error(
+          error instanceof Error
+            ? error.message
+            : 'Failed to update coupon. Please try again.'
+        );
+      } finally {
+        setIsSubmitting(false);
       }
-    } else {
-      console.log('Form has validation errors:', validationErrors);
     }
   };
 
@@ -254,6 +416,78 @@ function EditCouponPage() {
                   onChange={handleInputChange}
                 />
               </div>
+              <div className="grid gap-4 md:grid-cols-2 md:items-start">
+                <div className="grid gap-2">
+                  <Label>Coupon Background</Label>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="image/png, image/jpeg, image/gif"
+                    className="hidden"
+                    onChange={e => {
+                      handleBackgroundFile(e.target.files?.[0] ?? null);
+                      e.target.value = '';
+                    }}
+                  />
+                  {backgroundPreview || formData.backgroundImageUrl ? (
+                    <div className="relative overflow-hidden rounded-lg border-2 border-dashed border-gray-300">
+                      <img
+                        src={backgroundPreview || formData.backgroundImageUrl}
+                        alt="Coupon background preview"
+                        className="h-36 w-full object-cover"
+                      />
+                      <div className="absolute right-2 top-2 flex gap-1.5">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="secondary"
+                          onClick={() => fileInputRef.current?.click()}
+                        >
+                          Change
+                        </Button>
+                        <Button
+                          type="button"
+                          size="icon"
+                          variant="secondary"
+                          onClick={handleRemoveBackground}
+                          aria-label="Remove background image"
+                        >
+                          <X className="h-4 w-4" />
+                        </Button>
+                      </div>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      className="flex min-h-[144px] flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed border-gray-300 p-6 text-center text-gray-500 transition-colors hover:border-gray-400"
+                    >
+                      <UploadCloud className="h-10 w-10 text-gray-400" />
+                      <span className="text-sm font-medium">
+                        Click to upload a background image
+                      </span>
+                      <span className="text-xs">PNG, JPG or GIF</span>
+                    </button>
+                  )}
+                </div>
+                <div className="grid gap-2">
+                  <Label>Live preview</Label>
+                  <CouponFormPreview
+                    title={formData.title}
+                    code={formData.code}
+                    description={formData.description}
+                    discountType={formData.discountType || undefined}
+                    discountValue={formData.discountValue}
+                    expiresAt={formData.expiresAt}
+                    backgroundImage={
+                      backgroundPreview || formData.backgroundImageUrl || null
+                    }
+                    minSpend={formData.minSpend}
+                    maxSpend={formData.maxSpend}
+                    individualUseOnly={formData.individualUseOnly}
+                  />
+                </div>
+              </div>
               <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
                 <div className="grid gap-2">
                   <Label htmlFor="discountType">Discount type</Label>
@@ -287,7 +521,22 @@ function EditCouponPage() {
                     name="discountValue"
                     type="number"
                     value={formData.discountValue}
-                    onChange={handleInputChange}
+                    onChange={e => {
+                      if (formData.discountType === DiscountType.PERCENTAGE) {
+                        const value = Math.max(
+                          0,
+                          Math.min(100, Number(e.target.value))
+                        );
+                        setFormData(prev =>
+                          prev ? { ...prev, discountValue: value.toString() } : prev
+                        );
+                        if (errors.discountValue) {
+                          setErrors(prev => ({ ...prev, discountValue: undefined }));
+                        }
+                      } else {
+                        handleInputChange(e);
+                      }
+                    }}
                   />
                   {errors.discountValue && (
                     <p className="text-sm text-red-600 mt-1">
@@ -300,6 +549,7 @@ function EditCouponPage() {
                   <Popover>
                     <PopoverTrigger asChild>
                       <Button
+                        type="button"
                         variant={'outline'}
                         className={cn(
                           'w-full justify-start text-left font-normal h-12',
@@ -324,6 +574,11 @@ function EditCouponPage() {
                         }
                         onSelect={date => {
                           const newDate = date ? new Date(date) : new Date();
+                          const oldDate = formData.expiresAt
+                            ? new Date(formData.expiresAt)
+                            : new Date();
+                          newDate.setHours(oldDate.getHours());
+                          newDate.setMinutes(oldDate.getMinutes());
                           handleSelectChange(
                             'expiresAt',
                             newDate.toISOString()
@@ -350,6 +605,9 @@ function EditCouponPage() {
                 <Tag className="h-6 w-6 mr-3 text-gray-500" />
                 Usage restrictions
               </h2>
+              <p className="text-sm text-gray-500">
+                Set rules for how this coupon can be used.
+              </p>
             </CardHeader>
             <CardContent className="space-y-6">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-start">
@@ -359,6 +617,92 @@ function EditCouponPage() {
                     {businessName || 'Your MCOM Central business'}
                   </div>
                 </div>
+                <div className="grid gap-2">
+                  <Label
+                    htmlFor="individualUseOnly"
+                    className="flex items-center"
+                  >
+                    Individual use only{' '}
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <HelpCircle className="h-4 w-4 ml-1 text-gray-400" />
+                      </TooltipTrigger>
+                      <TooltipContent>
+                        <p>
+                          If enabled, this coupon cannot be used in conjunction
+                          with other coupons.
+                        </p>
+                      </TooltipContent>
+                    </Tooltip>
+                  </Label>
+                  <div className="flex items-center space-x-2 pt-2">
+                    <Switch
+                      id="individualUseOnly"
+                      checked={formData.individualUseOnly}
+                      onCheckedChange={handleSwitchChange}
+                    />
+                    <span className="text-base text-gray-600">
+                      This coupon cannot be used with other coupons.
+                    </span>
+                  </div>
+                </div>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <div className="grid gap-2">
+                  <Label htmlFor="minSpend">Minimum order spend (£)</Label>
+                  <p className="text-sm text-gray-500">
+                    Optional. Coupon only applies when the cart reaches this amount.
+                  </p>
+                  <Input
+                    id="minSpend"
+                    name="minSpend"
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    placeholder="No minimum"
+                    value={formData.minSpend}
+                    onChange={handleInputChange}
+                  />
+                  {errors.minSpend && (
+                    <p className="text-sm text-red-600">{errors.minSpend}</p>
+                  )}
+                </div>
+                <div className="grid gap-2">
+                  <Label htmlFor="maxSpend">Maximum order spend (£)</Label>
+                  <p className="text-sm text-gray-500">
+                    Optional. Coupon only applies up to this cart amount.
+                  </p>
+                  <Input
+                    id="maxSpend"
+                    name="maxSpend"
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    placeholder="No maximum"
+                    value={formData.maxSpend}
+                    onChange={handleInputChange}
+                  />
+                  {errors.maxSpend && (
+                    <p className="text-sm text-red-600">{errors.maxSpend}</p>
+                  )}
+                </div>
+              </div>
+              <div className="grid gap-2">
+                <Label htmlFor="allowedEmails">Allowed emails (optional)</Label>
+                <p className="text-sm text-gray-500">
+                  Restrict this coupon to specific customer emails. Separate multiple emails with commas or new lines.
+                </p>
+                <Textarea
+                  id="allowedEmails"
+                  name="allowedEmails"
+                  rows={3}
+                  placeholder="customer@example.com, vip@example.com"
+                  value={formData.allowedEmails}
+                  onChange={handleInputChange}
+                />
+                {errors.allowedEmails && (
+                  <p className="text-sm text-red-600">{errors.allowedEmails}</p>
+                )}
               </div>
             </CardContent>
           </Card>
@@ -379,20 +723,32 @@ function EditCouponPage() {
                 <Input
                   id="usageLimit"
                   name="usageLimit"
+                  type="number"
+                  min="1"
+                  step="1"
                   placeholder="Unlimited usage"
                   value={formData.usageLimit}
                   onChange={handleInputChange}
                 />
+                {errors.usageLimit && (
+                  <p className="text-sm text-red-600">{errors.usageLimit}</p>
+                )}
               </div>
               <div className="grid gap-2">
                 <Label htmlFor="perUserLimit">Usage limit per user</Label>
                 <Input
                   id="perUserLimit"
                   name="perUserLimit"
-                  placeholder="Unlimited usage"
+                  type="number"
+                  min="1"
+                  step="1"
+                  placeholder="1"
                   value={formData.perUserLimit}
                   onChange={handleInputChange}
                 />
+                {errors.perUserLimit && (
+                  <p className="text-sm text-red-600">{errors.perUserLimit}</p>
+                )}
               </div>
             </CardContent>
           </Card>
@@ -400,9 +756,11 @@ function EditCouponPage() {
           <div className="flex justify-end">
             <Button
               type="submit"
-              className="bg-orange-600 text-white hover:bg-orange-700 px-8 py-3 w-full sm:w-auto text-lg"
+              disabled={isSubmitting}
+              className="bg-orange-600 text-white hover:bg-orange-700 px-8 py-3 w-full sm:w-auto text-lg disabled:opacity-60"
             >
-              Save Changes <ArrowRight className="h-5 w-5 ml-2" />
+              {isSubmitting ? 'Saving…' : 'Save Changes'}{' '}
+              {!isSubmitting && <ArrowRight className="h-5 w-5 ml-2" />}
             </Button>
           </div>
         </form>

@@ -1,16 +1,18 @@
 "use client";
-import React from 'react';
+import React, { useState } from 'react';
 import { Button } from "@/components/ui/button";
 import { PlusCircle, Loader2, Zap, Terminal } from 'lucide-react';
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import { toast } from "sonner";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { useGetGiftCardTemplates, useDeleteGiftCardTemplate } from '@/service/gift-card/hook';
+import { useGetGiftCardTemplates, useSetGiftCardTemplateActive } from '@/service/gift-card/hook';
+import { GiftCardTemplate } from '@/service/gift-card/types';
 import { useCapability } from '@/components/capability/CapabilityProvider';
 import { UsageMeter } from '@/components/capability/UsageMeter';
 import { CapabilityLockedNotice } from '@/components/capability/CapabilityLockedNotice';
 import { QuotaLockedBadge } from '@/components/capability/QuotaLockedBadge';
+import { TemplateStatusDialog } from '@/components/templates/TemplateStatusDialog';
 
 const DashboardGiftCard = dynamic(() => import('@/app/dashboard/component/DashboardMarketingCards').then(mod => mod.DashboardGiftCard), {
   loading: () => <div className="aspect-[1.58/1] w-full bg-gray-100 animate-pulse rounded-[2rem]" />,
@@ -21,17 +23,34 @@ const GiftCardTemplatesPage = () => {
   const router = useRouter();
   const capability = useCapability('giftCards');
   const { data: templates, isPending, isError } = useGetGiftCardTemplates();
-  const { mutate: deleteTemplate } = useDeleteGiftCardTemplate();
+  const setTemplateActive = useSetGiftCardTemplateActive();
+  const [selectedTemplate, setSelectedTemplate] = useState<GiftCardTemplate | null>(null);
 
-  const handleDelete = (id: string) => {
-    deleteTemplate(id, {
-      onSuccess: () => {
-        toast.success("Template deleted successfully!");
-      },
-      onError: () => {
-        toast.error("Failed to delete template. Please try again.");
-      },
-    });
+  const handleToggleActive = (id: string) => {
+    const template = templates?.find((item) => item.id === id);
+    if (template) setSelectedTemplate(template);
+  };
+
+  const handleConfirmToggle = async () => {
+    if (!selectedTemplate) return;
+    const nextActive = !selectedTemplate.isActive;
+    try {
+      await setTemplateActive.mutateAsync({
+        id: selectedTemplate.id,
+        isActive: nextActive,
+      });
+      toast.success(
+        nextActive
+          ? 'Gift card template reactivated and available in the marketplace again.'
+          : 'Gift card template deactivated. Existing gift cards still work.',
+      );
+      setSelectedTemplate(null);
+    } catch (error: any) {
+      toast.error(
+        error?.message ||
+          `Failed to ${nextActive ? 'reactivate' : 'deactivate'} gift card template.`,
+      );
+    }
   };
 
   if (isPending) {
@@ -105,7 +124,7 @@ const GiftCardTemplatesPage = () => {
                 <DashboardGiftCard
                   template={template}
                   onEdit={(id) => router.push(`/dashboard/gift-card/templates/edit/${id}`)}
-                  onDelete={handleDelete}
+                  onToggleActive={handleToggleActive}
                 />
               </div>
             ))}
@@ -124,6 +143,18 @@ const GiftCardTemplatesPage = () => {
           </div>
         )}
       </main>
+
+      <TemplateStatusDialog
+        open={Boolean(selectedTemplate)}
+        onOpenChange={(open) => {
+          if (!open && !setTemplateActive.isPending) setSelectedTemplate(null);
+        }}
+        templateKind="gift card"
+        templateName={selectedTemplate?.name}
+        action={selectedTemplate?.isActive ? 'deactivate' : 'reactivate'}
+        isPending={setTemplateActive.isPending}
+        onProceed={handleConfirmToggle}
+      />
     </div>
   );
 };

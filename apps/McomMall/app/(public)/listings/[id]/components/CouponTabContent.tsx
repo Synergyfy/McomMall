@@ -11,6 +11,7 @@ import CouponPaymentSuccessModal from '@/components/CouponPaymentSuccessModal';
 import { motion } from 'framer-motion';
 import { Sparkles } from 'lucide-react';
 import { CouponTicketFull } from '@/components/ui/CouponTicketCard';
+import { resolveCardImage } from '@/lib/card-image';
 
 
 interface CouponTabContentProps {
@@ -71,6 +72,7 @@ export default function CouponTabContent({
               valueLabel={`${CURRENCY}${product.fixedAmounts?.[0] || '5'}`}
               validUntil="LIMITED TIME"
               footerText="mcommall.com"
+              backgroundImage={resolveCardImage(product)}
             >
               <Button
                 onClick={() => handleBuyNow(product)}

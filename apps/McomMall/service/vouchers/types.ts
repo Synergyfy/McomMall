@@ -13,6 +13,10 @@ export interface VoucherProduct {
   bonusThreshold?: number;
   bonusAmount?: number;
   allowReloading?: boolean;
+  allowGifting?: boolean;
+  allowSharing?: boolean;
+  maxReloadAmount?: number | null;
+  maxSharers?: number | null;
   backgroundImage?: string;
   textColor?: string;
   media?: string[] | null;
@@ -48,6 +52,49 @@ export interface RedeemVoucherDto {
   amount?: number;
 }
 
+export interface VoucherShare {
+  id: string;
+  voucherId?: string;
+  email: string;
+  userId?: string | null;
+  role: 'recipient' | 'shared';
+  status: 'pending' | 'accepted' | 'declined' | 'revoked';
+  invitedById?: string | null;
+  acceptedAt?: string | null;
+  createdAt?: string;
+  user?: {
+    id?: string;
+    firstName?: string;
+    lastName?: string;
+    email?: string;
+  } | null;
+}
+
+export interface IncomingVoucherShare {
+  id: string;
+  email: string;
+  role: 'recipient' | 'shared';
+  status: string;
+  createdAt: string;
+  voucher?: {
+    id: string;
+    balance: number;
+    status: string;
+    expiresAt?: string | null;
+    voucherProduct?: {
+      id: string;
+      name: string;
+      description?: string;
+      backgroundImage?: string | null;
+      textColor?: string | null;
+    } | null;
+    business?: {
+      id: string;
+      businessName: string;
+    } | null;
+  } | null;
+}
+
 export interface Voucher {
   id: string;
   code: string;
@@ -66,9 +113,45 @@ export interface Voucher {
   recipientEmail?: string;
   recipientName?: string;
   voucherProduct?: VoucherProduct;
+  buyer?: any;
+  owner?: any;
+  business?: any;
+  shares?: VoucherShare[];
   media?: string[] | null;
   user?: any;
   purchaseBusiness?: any;
+  maskedCode?: string;
+  codeMasked?: boolean;
+  hasBalance?: boolean;
+  deliveryDate?: string | null;
+  deliveryStatus?: string;
+  isGift?: boolean;
+  sentToName?: string | null;
+  sentToEmail?: string | null;
+}
+
+export interface VoucherCodeRevealResponse {
+  code?: string;
+  maskedCode: string;
+  revealed: boolean;
+  requiresOtp: boolean;
+  emailHint?: string;
+  expiresInSeconds?: number;
+  message?: string;
+}
+
+export interface VoucherTransactionLog {
+  id: string;
+  type: 'purchase' | 'reload' | 'redemption' | 'reversal' | 'refund';
+  amount: number;
+  balanceBefore: number;
+  balanceAfter: number;
+  notes?: string | null;
+  createdAt: string;
+  orderId?: string | null;
+  business?: { id: string; businessName: string } | null;
+  spentBy?: { id: string; name: string; email: string } | null;
+  processedBy?: { id: string; name: string; email: string } | null;
 }
 
 export interface CreateVoucherProductDto {
@@ -86,6 +169,10 @@ export interface CreateVoucherProductDto {
   bonusThreshold?: number;
   bonusAmount?: number;
   allowReloading?: boolean;
+  allowGifting?: boolean;
+  allowSharing?: boolean;
+  maxReloadAmount?: number;
+  maxSharers?: number;
   backgroundImage?: any;
   textColor?: string;
   voucherType?: string;

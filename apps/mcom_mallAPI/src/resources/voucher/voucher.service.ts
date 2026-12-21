@@ -12,16 +12,26 @@ import {
   forwardRef,
 } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
+import { Cron, CronExpression } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, DataSource, EntityManager } from 'typeorm';
+import { Repository, DataSource, EntityManager, In, LessThanOrEqual } from 'typeorm';
 import * as crypto from 'crypto';
 
 import { Voucher, VoucherStatus } from './entities/voucher.entity';
 import { VoucherProduct } from './entities/voucher-product.entity';
+import { VoucherShare } from './entities/voucher-share.entity';
 import {
   VoucherTransaction,
   TransactionType,
 } from './entities/voucher-transaction.entity';
+import {
+  InstrumentShareRole,
+  InstrumentShareStatus,
+} from '../../common/enums/instrument-share.enum';
+import { EmailService } from '../email/email.service';
+import { EmailQueueService } from '../email/email-queue.service';
+import { InstrumentCodeAccessService } from '../instrument-code-access/instrument-code-access.service';
+import { maskInstrumentForResponse } from '../../common/utils/instrument-code.util';
 
 import { CreateVoucherProductDto } from './dto/create-voucher-product.dto';
 import { UpdateVoucherProductDto } from './dto/update-voucher-product.dto';
@@ -85,6 +95,8 @@ export class VoucherService {
     private readonly voucherRepository: Repository<Voucher>,
     @InjectRepository(VoucherProduct)
     private readonly voucherProductRepository: Repository<VoucherProduct>,
+    @InjectRepository(VoucherShare)
+    private readonly voucherShareRepository: Repository<VoucherShare>,
     @InjectRepository(VoucherTransaction)
     private readonly voucherTransactionRepository: Repository<VoucherTransaction>,
     @InjectRepository(Business)
@@ -100,6 +112,9 @@ export class VoucherService {
     private readonly centralIntegrationService: CentralIntegrationService,
     @Inject(forwardRef(() => WalletService))
     private readonly walletService: WalletService,
+    private readonly emailService: EmailService,
+    private readonly emailQueueService: EmailQueueService,
+    private readonly instrumentCodeAccessService: InstrumentCodeAccessService,
     @Inject(forwardRef(() => CapabilityService))
     private readonly capabilityService: CapabilityService,
     private readonly quotaLockService: QuotaLockService,
@@ -146,10 +161,29 @@ export class VoucherService {
       ActionType.CREATE_VOUCHER,
     );
 
+    const allowReloading = createDto.allowReloading === true;
+    const allowSharing = createDto.allowSharing === true;
+    const maxReloadAmount = allowReloading
+      ? Number(createDto.maxReloadAmount) > 0
+        ? Number(createDto.maxReloadAmount)
+        : 500
+      : createDto.maxReloadAmount;
+    const maxSharers = allowSharing
+      ? Number.isInteger(Number(createDto.maxSharers)) &&
+        Number(createDto.maxSharers) >= 1
+        ? Math.floor(Number(createDto.maxSharers))
+        : 3
+      : createDto.maxSharers;
+
     const newProduct = this.voucherProductRepository.create({
       ...stripModerationFields({ ...createDto } as Record<string, any>),
       fixedAmounts,
       allowCustomAmount,
+      allowReloading,
+      allowGifting: createDto.allowGifting === true,
+      allowSharing,
+      maxReloadAmount,
+      maxSharers,
       // Merchant vouchers are stored-value products. Percentage/currency
       // discount products belong to the coupon/discount engine instead.
       valueType: createDto.valueType || 'fixed',
@@ -191,6 +225,18 @@ export class VoucherService {
       product,
       stripModerationFields({ ...updateDto } as Record<string, any>),
     );
+    if (
+      product.allowReloading &&
+      (!product.maxReloadAmount || Number(product.maxReloadAmount) <= 0)
+    ) {
+      product.maxReloadAmount = 500;
+    }
+    if (
+      product.allowSharing &&
+      (!product.maxSharers || Number(product.maxSharers) < 1)
+    ) {
+      product.maxSharers = 3;
+    }
 
     if (product.approvalStatus === ApprovalStatus.REJECTED) {
       resubmitForApproval(product);
@@ -251,6 +297,70 @@ export class VoucherService {
       );
     }
     return product;
+  }
+
+  private async enqueueVoucherDeliveryEmail(
+    voucher: Pick<Voucher, 'id' | 'recipientEmail' | 'deliveryDate' | 'status'>,
+    options?: { force?: boolean },
+  ): Promise<void> {
+    if (!voucher?.recipientEmail) return;
+    const isScheduled =
+      voucher.status === VoucherStatus.DISABLED &&
+      voucher.deliveryDate &&
+      new Date(voucher.deliveryDate).getTime() > Date.now();
+    const scheduledAt = isScheduled
+      ? new Date(voucher.deliveryDate)
+      : new Date();
+    await this.emailQueueService.enqueueVoucherDelivery({
+      voucherId: voucher.id,
+      recipientEmail: voucher.recipientEmail,
+      scheduledAt,
+      force: options?.force,
+    });
+  }
+
+  @Cron(CronExpression.EVERY_MINUTE)
+  async handleScheduledDeliveryCron(): Promise<void> {
+    try {
+      await this.processScheduledDeliveries();
+    } catch (err: any) {
+      this.logger.error(
+        `Scheduled voucher delivery sweep failed: ${err?.message || err}`,
+      );
+    }
+  }
+
+  async processScheduledDeliveries(): Promise<{
+    delivered: number;
+    failed: number;
+  }> {
+    const vouchersToDeliver = await this.voucherRepository.find({
+      where: {
+        status: VoucherStatus.DISABLED,
+        deliveryDate: LessThanOrEqual(new Date()),
+      },
+    });
+
+    let delivered = 0;
+    let failed = 0;
+    for (const voucher of vouchersToDeliver) {
+      try {
+        await this.enqueueVoucherDeliveryEmail({
+          ...voucher,
+          status: VoucherStatus.UNREDEEMED,
+        });
+        voucher.status = VoucherStatus.UNREDEEMED;
+        await this.voucherRepository.save(voucher);
+        delivered++;
+      } catch (error) {
+        failed++;
+        this.logger.error(
+          `Failed to activate scheduled voucher ${voucher.id}: ${(error as Error).message}`,
+        );
+      }
+    }
+
+    return { delivered, failed };
   }
 
   async findActiveVoucherProductsByBusiness(
@@ -332,11 +442,10 @@ export class VoucherService {
         'You are not authorized to delete this voucher product.',
       );
     }
+    // Deactivate instead of deleting so existing purchased vouchers remain valid.
     product.isEnabled = false;
-    product.status = 'archived';
-    const saved = await this.voucherProductRepository.save(product);
-    await this.capabilityService.recomputeQuotaLocks(ownerId);
-    return saved;
+    product.status = 'inactive';
+    return this.voucherProductRepository.save(product);
   }
 
   async updateVoucherProductStatus(
@@ -377,6 +486,237 @@ export class VoucherService {
       );
     }
     return user.centralUserId;
+  }
+
+  private normalizeEmail(value?: string | null): string {
+    return (value || '').trim().toLowerCase();
+  }
+
+  private async findUserByEmail(
+    email: string,
+    manager?: EntityManager,
+  ): Promise<User | null> {
+    const normalized = this.normalizeEmail(email);
+    if (!normalized) return null;
+    const repo =
+      manager && typeof manager.getRepository === 'function'
+        ? manager.getRepository(User)
+        : this.userRepository;
+    return repo
+      .createQueryBuilder('user')
+      .where('LOWER(user.email) = :email', { email: normalized })
+      .getOne();
+  }
+
+  private async getUserEmail(
+    userId?: string | null,
+    manager?: EntityManager,
+  ): Promise<string> {
+    if (!userId) return '';
+    try {
+      const repo =
+        manager && typeof manager.getRepository === 'function'
+          ? manager.getRepository(User)
+          : this.userRepository;
+      const user = await repo.findOne({ where: { id: userId } });
+      return this.normalizeEmail(user?.email);
+    } catch {
+      return '';
+    }
+  }
+
+  /**
+   * Resolve recipient for a voucher purchase and enforce gifting switch
+   * before payment is initiated/verified.
+   */
+  private async resolveVoucherRecipient(
+    product: VoucherProduct,
+    buyerId: string,
+    details: { recipientEmail?: string; recipientName?: string },
+    manager: EntityManager,
+  ): Promise<{
+    buyer: User;
+    buyerEmail: string;
+    recipientEmail: string;
+    recipientName?: string;
+    isGift: boolean;
+    recipientUser: User | null;
+  }> {
+    const buyer = await manager.findOne(User, { where: { id: buyerId } });
+    if (!buyer) throw new NotFoundException('User not found.');
+    const buyerEmail = this.normalizeEmail(buyer.email);
+    const hasExplicit = Boolean(details.recipientEmail?.trim());
+    const recipientEmail = hasExplicit
+      ? this.normalizeEmail(details.recipientEmail)
+      : buyerEmail;
+    if (!recipientEmail) {
+      throw new BadRequestException('Recipient email is required.');
+    }
+    const isGift = recipientEmail !== buyerEmail;
+    if (isGift && !product.allowGifting) {
+      throw new BadRequestException(
+        'This voucher product does not allow gifting to someone else.',
+      );
+    }
+    const buyerName =
+      `${buyer.firstName ?? ''} ${buyer.lastName ?? ''}`.trim() || buyer.name;
+    const recipientName =
+      details.recipientName?.trim() || (isGift ? undefined : buyerName);
+    const recipientUser = isGift
+      ? await this.findUserByEmail(recipientEmail, manager)
+      : buyer;
+    return {
+      buyer,
+      buyerEmail,
+      recipientEmail,
+      recipientName,
+      isGift,
+      recipientUser,
+    };
+  }
+
+  private async ensureRecipientShare(
+    manager: EntityManager,
+    voucherId: string,
+    recipientEmail: string,
+    invitedById: string | null,
+  ): Promise<void> {
+    const normalized = this.normalizeEmail(recipientEmail);
+    if (!normalized) return;
+    const repo =
+      manager && typeof manager.getRepository === 'function'
+        ? manager.getRepository(VoucherShare)
+        : this.voucherShareRepository;
+    if (!repo) return;
+    const recipientUser = await this.findUserByEmail(normalized, manager);
+    const existing = await repo.findOne({
+      where: { voucherId, email: normalized },
+    });
+    if (existing) {
+      existing.role = InstrumentShareRole.RECIPIENT;
+      existing.status = InstrumentShareStatus.ACCEPTED;
+      existing.acceptedAt = existing.acceptedAt ?? new Date();
+      existing.userId = recipientUser?.id ?? existing.userId ?? null;
+      existing.invitedById = invitedById ?? existing.invitedById ?? null;
+      existing.user = recipientUser ?? existing.user ?? null;
+      await repo.save(existing);
+      return;
+    }
+    await repo.save(
+      repo.create({
+        voucherId,
+        voucher: { id: voucherId } as Voucher,
+        email: normalized,
+        user: recipientUser ?? undefined,
+        userId: recipientUser?.id ?? null,
+        role: InstrumentShareRole.RECIPIENT,
+        status: InstrumentShareStatus.ACCEPTED,
+        invitedById,
+        acceptedAt: new Date(),
+      }),
+    );
+  }
+
+  private async loadSharesForVoucher(
+    voucherId: string,
+    manager?: EntityManager,
+  ): Promise<VoucherShare[]> {
+    try {
+      const repo =
+        manager && typeof manager.getRepository === 'function'
+          ? manager.getRepository(VoucherShare)
+          : this.voucherShareRepository;
+      if (!repo) return [];
+      return await repo.find({ where: { voucherId } });
+    } catch {
+      return [];
+    }
+  }
+
+  private evaluateVoucherAccess(
+    voucher: Voucher,
+    callerId: string | null | undefined,
+    callerEmail: string,
+    shares: VoucherShare[],
+  ): 'allowed' | 'pending' | 'none' {
+    const buyerId = voucher.buyer?.id ?? (voucher as any).buyerId ?? null;
+    const ownerId = voucher.owner?.id ?? (voucher as any).ownerId ?? null;
+    const recipientId =
+      voucher.recipient?.id ?? (voucher as any).recipientId ?? null;
+    if (callerId && (callerId === buyerId || callerId === ownerId || callerId === recipientId)) {
+      return 'allowed';
+    }
+    const email = this.normalizeEmail(callerEmail);
+    const matchingShares = shares.filter(
+      (share) =>
+        (callerId && share.userId === callerId) ||
+        (email && this.normalizeEmail(share.email) === email),
+    );
+    if (
+      matchingShares.some((share) => share.status === InstrumentShareStatus.ACCEPTED)
+    ) {
+      return 'allowed';
+    }
+    const recipientEmail = this.normalizeEmail(voucher.recipientEmail);
+    if (
+      recipientEmail &&
+      email &&
+      recipientEmail === email &&
+      !matchingShares.length
+    ) {
+      return 'allowed';
+    }
+    if (
+      matchingShares.some((share) => share.status === InstrumentShareStatus.PENDING)
+    ) {
+      return 'pending';
+    }
+    return 'none';
+  }
+
+  private async assertVoucherAccess(
+    voucher: Voucher,
+    context: {
+      userId?: string | null;
+      email?: string | null;
+      role?: string | null;
+    },
+    manager?: EntityManager,
+    preloadedShares?: VoucherShare[] | null,
+  ): Promise<void> {
+    if (context.role === UserRole.ADMIN) return;
+    const shares =
+      preloadedShares ?? (await this.loadSharesForVoucher(voucher.id, manager));
+    const email = this.normalizeEmail(
+      context.email || (await this.getUserEmail(context.userId, manager)),
+    );
+    const access = this.evaluateVoucherAccess(
+      voucher,
+      context.userId,
+      email,
+      shares,
+    );
+    if (access === 'allowed') return;
+    if (access === 'pending') {
+      throw new ForbiddenException(
+        'Please accept the voucher share invitation before using this voucher.',
+      );
+    }
+    throw new ForbiddenException(
+      'You are not authorized to redeem this voucher.',
+    );
+  }
+
+  /** Public pre-check used by checkout/booking quote validation. */
+  async assertCanRedeemVoucher(
+    voucher: Voucher,
+    caller: { id?: string | null; email?: string | null; role?: string | null },
+  ): Promise<void> {
+    await this.assertVoucherAccess(voucher, {
+      userId: caller?.id,
+      email: caller?.email,
+      role: caller?.role,
+    });
   }
 
   async initiateVoucherPurchase(
@@ -421,6 +761,22 @@ export class VoucherService {
     }
 
     this.validatePurchaseAmount(initiateDto.amount, product);
+    const purchaseRecipient = await this.resolveVoucherRecipient(
+      product,
+      userId,
+      {
+        recipientEmail: initiateDto.recipientEmail,
+        recipientName: initiateDto.recipientName,
+      },
+      this.dataSource.manager,
+    );
+    const purchaseDetails = {
+      ...initiateDto,
+      recipientEmail: purchaseRecipient.recipientEmail,
+      ...(purchaseRecipient.recipientName
+        ? { recipientName: purchaseRecipient.recipientName }
+        : {}),
+    };
 
     const currency = 'GBP'; // Or get from config/product
     const reference = `voucher-purchase-${product.id}-${userId}`;
@@ -444,7 +800,7 @@ export class VoucherService {
       localContext: {
         purpose: 'VOUCHER',
         userId,
-        purchaseDetails: { ...initiateDto },
+        purchaseDetails,
       },
     };
 
@@ -522,6 +878,17 @@ export class VoucherService {
       );
     }
 
+    // Fail fast before charging if gifting is not allowed for this product.
+    await this.resolveVoucherRecipient(
+      product,
+      userId,
+      {
+        recipientEmail: purchaseDetails.recipientEmail,
+        recipientName: purchaseDetails.recipientName,
+      },
+      this.dataSource.manager,
+    );
+
     const currency = 'GBP'; // Or get from config/product
     const centralUserId = await this.requireCentralUserId(userId);
     const seller = {
@@ -588,7 +955,7 @@ export class VoucherService {
     );
 
     try {
-      return await this.dataSource.transaction(async (manager) => {
+      const savedVoucher = await this.dataSource.transaction(async (manager) => {
         const orderRepo = manager.getRepository(Order);
         const paymentRepo = manager.getRepository(OrderPayment);
         const voucherRepo = manager.getRepository(Voucher);
@@ -653,6 +1020,16 @@ export class VoucherService {
 
         const user = await manager.findOne(User, { where: { id: userId } });
 
+        const purchaseRecipient = await this.resolveVoucherRecipient(
+          product,
+          userId,
+          {
+            recipientEmail: purchaseDetails.recipientEmail,
+            recipientName: purchaseDetails.recipientName,
+          },
+          manager,
+        );
+
         const deliveryDate = purchaseDetails.deliveryDate
           ? new Date(purchaseDetails.deliveryDate)
           : new Date();
@@ -678,6 +1055,8 @@ export class VoucherService {
             ownerId: userId,
             metadata: {
               ...purchaseDetails,
+              recipientEmail: purchaseRecipient.recipientEmail,
+              recipientName: purchaseRecipient.recipientName,
               voucherProductId: product.id,
             },
             expiryDate: expiresAt ? expiresAt.toISOString() : null,
@@ -696,15 +1075,25 @@ export class VoucherService {
           expiresAt,
           buyer: { id: userId } as User,
           owner: product.user,
+          recipient: purchaseRecipient.recipientUser ?? undefined,
           voucherProduct: product,
           order: savedOrder,
           deliveryDate,
-          recipientName: purchaseDetails.recipientName,
-          recipientEmail: purchaseDetails.recipientEmail,
+          recipientName: purchaseRecipient.recipientName,
+          recipientEmail: purchaseRecipient.recipientEmail,
           personalMessage: purchaseDetails.personalMessage,
         });
 
         const savedVoucher = await voucherRepo.save(newVoucher);
+
+        if (purchaseRecipient.isGift) {
+          await this.ensureRecipientShare(
+            manager,
+            savedVoucher.id,
+            purchaseRecipient.recipientEmail,
+            userId,
+          );
+        }
 
         await this.createTransaction(
           {
@@ -751,6 +1140,16 @@ export class VoucherService {
           transactionId: savedOrder.id,
         };
       });
+
+      // Enqueue after commit; the response is returned immediately while the
+      // worker sends now or at the scheduled delivery time.
+      await this.enqueueVoucherDeliveryEmail(savedVoucher).catch((err) => {
+        this.logger.error(
+          `Failed to enqueue voucher email for ${savedVoucher.id}: ${err.message}`,
+        );
+      });
+
+      return savedVoucher;
     } catch (dbErr) {
       // Concurrent webhook/browser completion may have already issued the
       // voucher for this payment — return it instead of refunding.
@@ -837,6 +1236,7 @@ export class VoucherService {
 
     const currency = 'GBP';
     this.validatePurchaseAmount(initiateDto.amount, product);
+    this.validateReloadAmountLimit(initiateDto.amount, product);
     const reference = `voucher-reload-${voucher.id}-${userId}`;
     const metadata = {
       reference,
@@ -945,6 +1345,7 @@ export class VoucherService {
 
     const currency = 'GBP';
     this.validatePurchaseAmount(amount, product);
+    this.validateReloadAmountLimit(amount, product);
     const centralUserId = await this.requireCentralUserId(userId);
     const reloadSeller = {
       userId: product.user.id,
@@ -972,7 +1373,7 @@ export class VoucherService {
       localContext: {
         purpose: 'VOUCHER_RELOAD',
         userId,
-        code,
+        code: voucher.code,
         amount,
       },
       idempotencyKey: this.paymentProviderService.buildWalletKey(
@@ -1015,6 +1416,20 @@ export class VoucherService {
       const paymentRepo = manager.getRepository(OrderPayment);
       const voucherRepo = manager.getRepository(Voucher);
 
+      // Lock the voucher balance before checking idempotency/funding so a
+      // concurrent reload and redemption cannot overwrite each other.
+      const lockedVoucher = await manager.findOne(Voucher, {
+        where: { id: voucher.id },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!lockedVoucher) throw new NotFoundException('Voucher not found.');
+      if (lockedVoucher.status === VoucherStatus.DISABLED) {
+        throw new BadRequestException('This voucher is currently disabled.');
+      }
+      if (lockedVoucher.expiresAt && new Date() > lockedVoucher.expiresAt) {
+        throw new BadRequestException('This voucher has expired.');
+      }
+
       // Idempotency check: only replay when this exact payment was used.
       const existingPayment = await paymentRepo.findOne({
         where: [
@@ -1023,7 +1438,7 @@ export class VoucherService {
         ],
       });
       if (existingPayment) {
-        return this.findVoucherByCode(code);
+        return lockedVoucher;
       }
 
       const newPayment = paymentRepo.create({
@@ -1062,7 +1477,7 @@ export class VoucherService {
       );
 
       try {
-        const dv = await this.digitalValueService.getByCode(code);
+        const dv = await this.digitalValueService.getByCode(voucher.code);
         await this.digitalValueService.fund(dv.id, { amount }, manager);
       } catch (e) {
         if (e instanceof NotFoundException) {
@@ -1074,9 +1489,12 @@ export class VoucherService {
 
       const user = await manager.findOne(User, { where: { id: userId } });
 
-      const balanceBefore = voucher.balance;
-      voucher.balance = parseFloat(voucher.balance.toString()) + amount;
-      const savedVoucher = await voucherRepo.save(voucher);
+      const balanceBefore = roundMoney(Number(lockedVoucher.balance));
+      lockedVoucher.balance = roundMoney(balanceBefore + Number(amount));
+      if (lockedVoucher.status === VoucherStatus.REDEEMED) {
+        lockedVoucher.status = VoucherStatus.UNREDEEMED;
+      }
+      const savedVoucher = await voucherRepo.save(lockedVoucher);
 
       await this.createTransaction(
         {
@@ -1084,23 +1502,26 @@ export class VoucherService {
           amount,
           type: TransactionType.RELOAD,
           balanceBefore,
-          balanceAfter: voucher.balance,
-          order: newOrder,
+          balanceAfter: Number(savedVoucher.balance),
+          order: savedOrder,
         },
         manager,
       );
 
       if (localEarningAmount > 0) {
-        await this.walletService.creditEarning({
-          userId: voucher.voucherProduct.user.id,
-          amount: localEarningAmount,
-          type: WalletTransactionType.EARNING_VOUCHER,
-          description: `Voucher reload - ${savedVoucher.code}`,
-        });
+        await this.walletService.creditEarning(
+          {
+            userId: voucher.voucherProduct.user.id,
+            amount: localEarningAmount,
+            type: WalletTransactionType.EARNING_VOUCHER,
+            description: `Voucher reload - ${savedVoucher.code}`,
+          },
+          manager,
+        );
       }
 
       // Process Cashback
-      if (user.email) {
+      if (user?.email) {
         try {
           await this.centralIntegrationService.processCashback(
             user.email,
@@ -1135,41 +1556,33 @@ export class VoucherService {
         throw new NotFoundException('Voucher not found.');
       }
 
-      // --- Authorization: owner/buyer/recipient, issuing merchant, or admin ---
-      if (requesterObj?.id) {
-        const callerId = requesterObj.id;
-        const callerRole = requesterObj.role;
-        const isAdmin = callerRole === UserRole.ADMIN;
-        const isOwner =
-          voucher.owner?.id === callerId ||
-          voucher.buyer?.id === callerId ||
-          (voucher as any).recipient?.id === callerId ||
-          (voucher as any).recipientId === callerId ||
-          (voucher as any).ownerId === callerId ||
-          (voucher as any).buyerId === callerId;
-        const merchantId =
-          (voucher.voucherProduct as any)?.user?.id ||
-          (voucher.voucherProduct as any)?.userId;
-        const isMerchant = !!merchantId && merchantId === callerId;
-
-        if (!isAdmin && !isOwner && !isMerchant) {
-          throw new ForbiddenException(
-            'You are not authorized to redeem this voucher.',
-          );
-        }
-      } else {
+      if (!requesterObj?.id) {
         // No caller context — deny by default to prevent anonymous code enumeration.
         throw new ForbiddenException(
           'Authentication context is required to redeem a voucher.',
         );
       }
 
+      await this.assertVoucherAccess(
+        voucher,
+        { userId: requesterObj.id, role: requesterObj.role },
+        manager,
+      );
+
       await this.validateVoucherForRedemption(voucher, manager);
 
       const product = voucher.voucherProduct;
-      const redemptionAmount = amount ?? voucher.balance;
+      const currentBalance = roundMoney(Number(voucher.balance));
+      const redemptionAmount = roundMoney(
+        amount !== undefined ? Number(amount) : currentBalance,
+      );
+      if (!Number.isFinite(redemptionAmount) || redemptionAmount <= 0) {
+        throw new BadRequestException(
+          'Redemption amount must be positive.',
+        );
+      }
 
-      if (redemptionAmount > voucher.balance) {
+      if (redemptionAmount > currentBalance) {
         throw new BadRequestException(
           'Redemption amount exceeds voucher balance.',
         );
@@ -1202,9 +1615,9 @@ export class VoucherService {
         }
       }
 
-      const balanceBefore = voucher.balance;
-      voucher.balance -= redemptionAmount;
-      const balanceAfter = voucher.balance;
+      const balanceBefore = currentBalance;
+      voucher.balance = roundMoney(balanceBefore - redemptionAmount);
+      const balanceAfter = Number(voucher.balance);
 
       voucher.status =
         balanceAfter === 0
@@ -1218,8 +1631,8 @@ export class VoucherService {
           type: TransactionType.REDEMPTION,
           balanceBefore,
           balanceAfter,
-          processedById: requesterObj?.id,
-          notes: 'Voucher redeemed.',
+          spentById: requesterObj?.id,
+          notes: `Spent on voucher redemption.`,
         },
         manager,
       );
@@ -1244,37 +1657,38 @@ export class VoucherService {
         throw new NotFoundException('Voucher not found.');
       }
 
-      // Authorization: only the voucher owner/buyer/recipient or the issuing
-      // merchant may redeem it against an order. Bearer use is denied.
+      // Authorization: buyer, recipient, issuer, accepted share, or admin.
+      // Pending share invitees are rejected with an explicit message.
       const callerId = (order as any)?.user?.id;
       if (!callerId) {
         throw new ForbiddenException(
           'Authentication context is required to redeem a voucher.',
         );
       }
-      const isOwner =
-        voucher.owner?.id === callerId ||
-        voucher.buyer?.id === callerId ||
-        (voucher as any).recipient?.id === callerId ||
-        (voucher as any).recipientId === callerId ||
-        (voucher as any).ownerId === callerId ||
-        (voucher as any).buyerId === callerId;
-      const merchantId =
-        (voucher.voucherProduct as any)?.user?.id ||
-        (voucher.voucherProduct as any)?.userId;
-      const isMerchant = !!merchantId && merchantId === callerId;
-      if (!isOwner && !isMerchant) {
-        throw new ForbiddenException(
-          'You are not authorized to redeem this voucher.',
+      await this.assertVoucherAccess(
+        voucher,
+        {
+          userId: callerId,
+          email: (order as any)?.user?.email,
+          role: (order as any)?.user?.role,
+        },
+        transactionalManager,
+      );
+
+      await this.validateVoucherForRedemption(voucher, transactionalManager);
+
+      const product = voucher.voucherProduct;
+      const currentBalance = roundMoney(Number(voucher.balance));
+      const redemptionAmount = roundMoney(
+        amount !== undefined ? Number(amount) : currentBalance,
+      );
+      if (!Number.isFinite(redemptionAmount) || redemptionAmount <= 0) {
+        throw new BadRequestException(
+          'Redemption amount must be positive.',
         );
       }
 
-      await this.validateVoucherForRedemption(voucher, manager);
-
-      const product = voucher.voucherProduct;
-      const redemptionAmount = amount ?? voucher.balance;
-
-      if (redemptionAmount > voucher.balance) {
+      if (redemptionAmount > currentBalance) {
         throw new BadRequestException(
           'Redemption amount exceeds voucher balance.',
         );
@@ -1297,7 +1711,7 @@ export class VoucherService {
             amount: redemptionAmount,
             merchantId: order.business ? order.business.id : undefined,
           },
-          manager,
+          transactionalManager,
         );
       } catch (e) {
         if (e instanceof NotFoundException) {
@@ -1307,9 +1721,9 @@ export class VoucherService {
         }
       }
 
-      const balanceBefore = voucher.balance;
-      voucher.balance -= redemptionAmount;
-      const balanceAfter = voucher.balance;
+      const balanceBefore = currentBalance;
+      voucher.balance = roundMoney(balanceBefore - redemptionAmount);
+      const balanceAfter = Number(voucher.balance);
 
       voucher.status =
         balanceAfter === 0
@@ -1323,10 +1737,12 @@ export class VoucherService {
           type: TransactionType.REDEMPTION,
           balanceBefore,
           balanceAfter,
-          notes: `Redeemed for order ${order.id}.`,
+          spentById: callerId,
+          businessId: order.business?.id ?? null,
+          notes: `Spent on order ${order.id}.`,
           order,
         },
-        manager,
+        transactionalManager,
       );
 
       return voucherRepo.save(voucher);
@@ -1347,10 +1763,505 @@ export class VoucherService {
   }
 
   async findUserVouchers(userId: string): Promise<Voucher[]> {
-    return this.voucherRepository.find({
-      where: [{ buyer: { id: userId } }, { recipient: { id: userId } }],
-      relations: ['owner', 'voucherProduct'],
+    const user = await this.userRepository.findOne({ where: { id: userId } });
+    const email = this.normalizeEmail(user?.email);
+
+    const qb = this.voucherRepository
+      .createQueryBuilder('voucher')
+      .leftJoinAndSelect('voucher.owner', 'owner')
+      .leftJoinAndSelect('voucher.buyer', 'buyer')
+      .leftJoinAndSelect('voucher.recipient', 'recipient')
+      .leftJoinAndSelect('voucher.voucherProduct', 'voucherProduct')
+      .leftJoinAndSelect('voucher.shares', 'shares')
+      .where('buyer.id = :userId', { userId })
+      .orWhere('recipient.id = :userId', { userId });
+
+    if (email) {
+      qb.orWhere('LOWER(voucher.recipientEmail) = :email', { email });
+      qb.orWhere(
+        `EXISTS (
+          SELECT 1 FROM "voucher_shares" vs
+          WHERE vs."voucher_id" = voucher.id
+            AND vs.status = :acceptedStatus
+            AND (vs."user_id" = :userId OR LOWER(vs.email) = :email)
+        )`,
+        { acceptedStatus: InstrumentShareStatus.ACCEPTED, userId, email },
+      );
+    } else {
+      qb.orWhere(
+        `EXISTS (
+          SELECT 1 FROM "voucher_shares" vs
+          WHERE vs."voucher_id" = voucher.id
+            AND vs.status = :acceptedStatus
+            AND vs."user_id" = :userId
+        )`,
+        { acceptedStatus: InstrumentShareStatus.ACCEPTED, userId },
+      );
+    }
+
+    const vouchers = await qb.orderBy('voucher.createdAt', 'DESC').getMany();
+    return vouchers.map(
+      (voucher) => maskInstrumentForResponse(voucher) as unknown as Voucher,
+    );
+  }
+
+  async findMyVoucherById(id: string, user: User): Promise<Voucher> {
+    const voucher = await this.voucherRepository.findOne({
+      where: { id },
+      relations: [
+        'owner',
+        'buyer',
+        'recipient',
+        'voucherProduct',
+        'voucherProduct.user',
+        'business',
+        'shares',
+      ],
     });
+    if (!voucher) {
+      throw new NotFoundException('Voucher not found.');
+    }
+    await this.assertVoucherAccess(
+      voucher,
+      { userId: user.id, email: user.email, role: (user as any).role },
+      undefined,
+      voucher.shares,
+    );
+    return maskInstrumentForResponse(voucher) as unknown as Voucher;
+  }
+
+  private async findVoucherForCodeAccess(
+    id: string,
+    user: Pick<User, 'id' | 'email'> & { role?: string },
+  ): Promise<Voucher> {
+    const voucher = await this.voucherRepository.findOne({
+      where: { id },
+      relations: [
+        'owner',
+        'buyer',
+        'recipient',
+        'voucherProduct',
+        'business',
+        'shares',
+      ],
+    });
+    if (!voucher) {
+      throw new NotFoundException('Voucher not found.');
+    }
+    await this.assertVoucherAccess(
+      voucher,
+      { userId: user.id, email: user.email, role: (user as any).role },
+      undefined,
+      voucher.shares,
+    );
+    return voucher;
+  }
+
+  async requestVoucherCodeReveal(id: string, user: User) {
+    const voucher = await this.findVoucherForCodeAccess(id, user);
+    return this.instrumentCodeAccessService.revealForUser(user, {
+      instrumentType: 'voucher',
+      instrumentId: voucher.id,
+      code: voucher.code,
+      balance: voucher.balance,
+      instrumentLabel: voucher.voucherProduct?.name || 'voucher',
+    });
+  }
+
+  async verifyVoucherCodeReveal(id: string, user: User, otp: string) {
+    const voucher = await this.findVoucherForCodeAccess(id, user);
+    return this.instrumentCodeAccessService.verifyOtpForUser(user, {
+      instrumentType: 'voucher',
+      instrumentId: voucher.id,
+      code: voucher.code,
+      balance: voucher.balance,
+      instrumentLabel: voucher.voucherProduct?.name || 'voucher',
+      otp,
+    });
+  }
+
+  async getTransactionsForVoucher(id: string, user: User) {
+    const voucher = await this.findVoucherForCodeAccess(id, user);
+    const transactions = await this.voucherTransactionRepository
+      .createQueryBuilder('transaction')
+      .leftJoinAndSelect('transaction.voucher', 'voucher')
+      .leftJoinAndSelect('transaction.spentBy', 'spentBy')
+      .leftJoinAndSelect('transaction.processedBy', 'processedBy')
+      .leftJoinAndSelect('transaction.business', 'business')
+      .leftJoinAndSelect('transaction.order', 'order')
+      .where('voucher.id = :id', { id: voucher.id })
+      .orderBy('transaction.createdAt', 'DESC')
+      .getMany();
+
+    return transactions.map((transaction) => ({
+      id: transaction.id,
+      type: transaction.type,
+      amount: Number(transaction.amount),
+      balanceBefore: Number(transaction.balanceBefore),
+      balanceAfter: Number(transaction.balanceAfter),
+      notes: transaction.notes,
+      createdAt: transaction.createdAt,
+      orderId: transaction.orderId ?? transaction.order?.id ?? null,
+      business: transaction.business
+        ? {
+            id: transaction.business.id,
+            businessName: transaction.business.businessName,
+          }
+        : null,
+      spentBy: transaction.spentBy
+        ? {
+            id: transaction.spentBy.id,
+            name:
+              `${transaction.spentBy.firstName ?? ''} ${
+                transaction.spentBy.lastName ?? ''
+              }`.trim() || transaction.spentBy.email,
+            email: transaction.spentBy.email,
+          }
+        : null,
+      processedBy: transaction.processedBy
+        ? {
+            id: transaction.processedBy.id,
+            name:
+              `${transaction.processedBy.firstName ?? ''} ${
+                transaction.processedBy.lastName ?? ''
+              }`.trim() || transaction.processedBy.email,
+            email: transaction.processedBy.email,
+          }
+        : null,
+    }));
+  }
+
+  // --- Gifting / Sharing ---
+
+  private async findVoucherForShareManagement(
+    voucherId: string,
+    userId: string,
+  ): Promise<Voucher> {
+    const voucher = await this.voucherRepository.findOne({
+      where: { id: voucherId },
+      relations: [
+        'voucherProduct',
+        'voucherProduct.user',
+        'buyer',
+        'recipient',
+        'business',
+      ],
+    });
+    if (!voucher) {
+      throw new NotFoundException('Voucher not found.');
+    }
+    const isBuyer =
+      voucher.buyer?.id === userId ||
+      (voucher as any).buyerId === userId;
+    if (!isBuyer) {
+      throw new ForbiddenException(
+        'You do not have permission to manage this voucher.',
+      );
+    }
+    return voucher;
+  }
+
+  async listVoucherShares(voucherId: string, userId: string) {
+    await this.findVoucherForShareManagement(voucherId, userId);
+    return this.voucherShareRepository.find({
+      where: { voucherId },
+      relations: ['user'],
+      order: { created_at: 'ASC' },
+    });
+  }
+
+  async inviteVoucherShare(voucherId: string, email: string, userId: string) {
+    const voucher = await this.findVoucherForShareManagement(voucherId, userId);
+    if (!voucher.voucherProduct?.allowSharing) {
+      throw new BadRequestException(
+        'Sharing is not enabled for this voucher product.',
+      );
+    }
+    const normalizedEmail = this.normalizeEmail(email);
+    if (!normalizedEmail) {
+      throw new BadRequestException('A valid email is required.');
+    }
+    const inviter = await this.userRepository.findOne({
+      where: { id: userId },
+    });
+    if (this.normalizeEmail(inviter?.email) === normalizedEmail) {
+      throw new BadRequestException('You cannot share a voucher with yourself.');
+    }
+    if (
+      this.normalizeEmail(voucher.recipientEmail) === normalizedEmail &&
+      voucher.buyer?.id === userId
+    ) {
+      throw new ConflictException('This person already has access.');
+    }
+
+    const invitedUser = await this.findUserByEmail(normalizedEmail);
+    let share = await this.voucherShareRepository.findOne({
+      where: { voucherId, email: normalizedEmail },
+    });
+    const alreadyCounted =
+      share &&
+      (share.status === InstrumentShareStatus.PENDING ||
+        share.status === InstrumentShareStatus.ACCEPTED);
+    if (!alreadyCounted) {
+      const maxSharers = voucher.voucherProduct?.maxSharers;
+      if (maxSharers != null) {
+        const activeShareCount = await this.voucherShareRepository.count({
+          where: {
+            voucherId,
+            role: InstrumentShareRole.SHARED,
+            status: In([
+              InstrumentShareStatus.PENDING,
+              InstrumentShareStatus.ACCEPTED,
+            ]),
+          },
+        });
+        if (activeShareCount >= Number(maxSharers)) {
+          throw new BadRequestException(
+            `Sharing limit reached. You can share this voucher with up to ${Number(maxSharers)} ${
+              Number(maxSharers) === 1 ? 'person' : 'people'
+            }.`,
+          );
+        }
+      }
+    }
+    if (share) {
+      if (share.status === InstrumentShareStatus.ACCEPTED) {
+        throw new ConflictException('This person already has access.');
+      }
+      if (share.role === InstrumentShareRole.RECIPIENT) {
+        throw new ConflictException('This person is already the gift recipient.');
+      }
+      share.status = InstrumentShareStatus.PENDING;
+      share.userId = invitedUser?.id ?? null;
+      share.user = invitedUser ?? undefined;
+      share.invitedById = userId;
+      share.acceptedAt = null;
+      share = await this.voucherShareRepository.save(share);
+    } else {
+      share = await this.voucherShareRepository.save(
+        this.voucherShareRepository.create({
+          voucherId,
+          voucher: { id: voucherId } as Voucher,
+          email: normalizedEmail,
+          userId: invitedUser?.id ?? null,
+          user: invitedUser ?? undefined,
+          role: InstrumentShareRole.SHARED,
+          status: InstrumentShareStatus.PENDING,
+          invitedById: userId,
+        }),
+      );
+    }
+
+    const frontendUrl = (
+      process.env.MALL_FRONTEND_URL ||
+      process.env.FRONTEND_URL ||
+      'http://localhost:3003'
+    ).replace(/\/$/, '');
+    const inviterName =
+      `${inviter?.firstName ?? ''} ${inviter?.lastName ?? ''}`.trim() ||
+      inviter?.email ||
+      'A friend';
+    const invitePayload = {
+      to: normalizedEmail,
+      inviterName,
+      inviterEmail: inviter?.email,
+      instrumentType: 'voucher' as const,
+      instrumentName: voucher.voucherProduct?.name,
+      businessName: voucher.business?.businessName,
+      acceptUrl: `${frontendUrl}/dashboard/history/my-vouchers`,
+    };
+    try {
+      if (this.emailQueueService) {
+        await this.emailQueueService.enqueueInstrumentShareInvite({
+          ...invitePayload,
+          dedupeKey: `share-invite:voucher:${share.id}:${Date.now()}`,
+        });
+      } else {
+        await this.emailService.sendInstrumentShareInvite(invitePayload);
+      }
+    } catch (err: any) {
+      this.logger.warn(
+        `Share invite email failed for voucher ${voucher.id}: ${err?.message}`,
+      );
+    }
+
+    return share;
+  }
+
+  private async findShareForRecipient(shareId: string, user: User) {
+    const share = await this.voucherShareRepository.findOne({
+      where: { id: shareId },
+      relations: ['voucher', 'voucher.voucherProduct', 'voucher.buyer'],
+    });
+    if (!share) {
+      throw new NotFoundException('Share invitation not found.');
+    }
+    const email = this.normalizeEmail(user.email);
+    const matches =
+      (share.userId && share.userId === user.id) ||
+      (email && this.normalizeEmail(share.email) === email);
+    if (!matches) {
+      throw new ForbiddenException(
+        'This share invitation belongs to another account.',
+      );
+    }
+    return share;
+  }
+
+  async acceptVoucherShare(shareId: string, user: User) {
+    const share = await this.findShareForRecipient(shareId, user);
+    if (share.status !== InstrumentShareStatus.PENDING) {
+      throw new BadRequestException(
+        'This share invitation is no longer pending.',
+      );
+    }
+    const voucher = share.voucher;
+    if (!voucher || voucher.status === VoucherStatus.DISABLED) {
+      throw new BadRequestException('This voucher is not active.');
+    }
+    if (voucher.expiresAt && new Date() > voucher.expiresAt) {
+      throw new BadRequestException('This voucher has expired.');
+    }
+    share.status = InstrumentShareStatus.ACCEPTED;
+    share.userId = user.id;
+    share.user = user;
+    share.acceptedAt = new Date();
+    const saved = await this.voucherShareRepository.save(share);
+    const maskedVoucher = maskInstrumentForResponse(voucher) as unknown as Voucher;
+    saved.voucher = maskedVoucher;
+    return {
+      share: saved,
+      voucher: maskedVoucher,
+    };
+  }
+
+  async declineVoucherShare(shareId: string, user: User) {
+    const share = await this.findShareForRecipient(shareId, user);
+    if (share.status !== InstrumentShareStatus.PENDING) {
+      throw new BadRequestException(
+        'This share invitation is no longer pending.',
+      );
+    }
+    share.status = InstrumentShareStatus.DECLINED;
+    share.userId = user.id;
+    const saved = await this.voucherShareRepository.save(share);
+    if (saved.voucher) {
+      saved.voucher = maskInstrumentForResponse(
+        saved.voucher,
+      ) as unknown as Voucher;
+    }
+    return saved;
+  }
+
+  async revokeVoucherShare(voucherId: string, shareId: string, userId: string) {
+    await this.findVoucherForShareManagement(voucherId, userId);
+    const share = await this.voucherShareRepository.findOne({
+      where: { id: shareId, voucherId },
+    });
+    if (!share) {
+      throw new NotFoundException('Share not found.');
+    }
+    share.status = InstrumentShareStatus.REVOKED;
+    return this.voucherShareRepository.save(share);
+  }
+
+  async findIncomingVoucherShares(user: User): Promise<any[]> {
+    const email = this.normalizeEmail(user.email);
+    if (!email) return [];
+    const shares = await this.voucherShareRepository
+      .createQueryBuilder('share')
+      .leftJoinAndSelect('share.voucher', 'voucher')
+      .leftJoinAndSelect('voucher.voucherProduct', 'voucherProduct')
+      .leftJoinAndSelect('voucher.business', 'business')
+      .where('LOWER(share.email) = :email', { email })
+      .andWhere('share.status = :status', {
+        status: InstrumentShareStatus.PENDING,
+      })
+      .orderBy('share.created_at', 'DESC')
+      .getMany();
+
+    return shares.map((share) => ({
+      id: share.id,
+      email: share.email,
+      role: share.role,
+      status: share.status,
+      createdAt: share.created_at,
+      voucher: share.voucher
+        ? {
+            id: share.voucher.id,
+            balance: Number(share.voucher.balance),
+            status: share.voucher.status,
+            expiresAt: share.voucher.expiresAt,
+            voucherProduct: share.voucher.voucherProduct
+              ? {
+                  id: share.voucher.voucherProduct.id,
+                  name: share.voucher.voucherProduct.name,
+                  description: share.voucher.voucherProduct.description,
+                  backgroundImage: share.voucher.voucherProduct.backgroundImage,
+                  textColor: share.voucher.voucherProduct.textColor,
+                }
+              : null,
+            business: share.voucher.business
+              ? {
+                  id: share.voucher.business.id,
+                  businessName: share.voucher.business.businessName,
+                }
+              : null,
+          }
+        : null,
+    }));
+  }
+
+  async findVouchersSharedWithMe(user: User): Promise<Voucher[]> {
+    const email = this.normalizeEmail(user.email);
+    const acceptedShares = await this.voucherShareRepository
+      .createQueryBuilder('share')
+      .leftJoinAndSelect('share.voucher', 'voucher')
+      .leftJoinAndSelect('voucher.voucherProduct', 'voucherProduct')
+      .leftJoinAndSelect('voucher.business', 'business')
+      .where('share.status = :status', {
+        status: InstrumentShareStatus.ACCEPTED,
+      })
+      .andWhere(
+        email
+          ? '(share.userId = :userId OR LOWER(share.email) = :email)'
+          : 'share.userId = :userId',
+        email ? { userId: user.id, email } : { userId: user.id },
+      )
+      .orderBy('share.created_at', 'DESC')
+      .getMany();
+
+    const vouchers: Voucher[] = [];
+    for (const share of acceptedShares) {
+      if (
+        share.voucher &&
+        !vouchers.some((existing) => existing.id === share.voucher.id)
+      ) {
+        vouchers.push(
+          maskInstrumentForResponse(share.voucher) as unknown as Voucher,
+        );
+      }
+    }
+
+    if (email) {
+      const legacyGifts = await this.voucherRepository
+        .createQueryBuilder('voucher')
+        .leftJoinAndSelect('voucher.voucherProduct', 'voucherProduct')
+        .leftJoinAndSelect('voucher.business', 'business')
+        .leftJoin('voucher.buyer', 'buyer')
+        .where('LOWER(voucher.recipientEmail) = :email', { email })
+        .andWhere('buyer.id IS NOT NULL')
+        .andWhere('buyer.id != :userId', { userId: user.id })
+        .getMany();
+      for (const voucher of legacyGifts) {
+        if (!vouchers.some((existing) => existing.id === voucher.id)) {
+          vouchers.push(
+            maskInstrumentForResponse(voucher) as unknown as Voucher,
+          );
+        }
+      }
+    }
+    return vouchers;
   }
 
   // --- Admin & Utility Methods ---
@@ -1360,9 +2271,13 @@ export class VoucherService {
       where: { code },
       relations: [
         'voucherProduct',
+        'voucherProduct.user',
         'transactions',
         'owner',
         'owner.businesses',
+        'buyer',
+        'recipient',
+        'business',
       ],
     });
     if (!voucher) {
@@ -1383,23 +2298,25 @@ export class VoucherService {
   async getOwnedVoucherBalance(code: string, user: User) {
     const voucher = await this.voucherRepository.findOne({
       where: { code },
-      relations: ['voucherProduct', 'owner'],
+      relations: ['voucherProduct', 'owner', 'buyer', 'recipient'],
     });
     if (!voucher) {
       throw new NotFoundException('Voucher not found.');
     }
 
-    const ownerMatch = Boolean(voucher.owner?.id && voucher.owner.id === user.id);
-    const emailMatch = Boolean(
-      voucher.recipientEmail &&
-        user.email &&
-        voucher.recipientEmail.trim().toLowerCase() ===
-          user.email.trim().toLowerCase(),
-    );
-    if (!ownerMatch && !emailMatch) {
-      throw new ForbiddenException(
-        'You do not have permission to view this voucher.',
-      );
+    try {
+      await this.assertVoucherAccess(voucher, {
+        userId: user.id,
+        email: user.email,
+        role: (user as any).role,
+      });
+    } catch (error) {
+      if (error instanceof ForbiddenException) {
+        throw new ForbiddenException(
+          'You do not have permission to view this voucher.',
+        );
+      }
+      throw error;
     }
 
     return {
@@ -1466,21 +2383,16 @@ export class VoucherService {
       });
       if (!voucher) throw new NotFoundException('Voucher not found.');
 
-      const isOwner =
-        voucher.owner?.id === input.userId ||
-        voucher.buyer?.id === input.userId ||
-        (voucher as any).recipient?.id === input.userId ||
-        (voucher as any).ownerId === input.userId ||
-        (voucher as any).buyerId === input.userId;
-      if (!isOwner) {
-        throw new ForbiddenException(
-          'You are not authorized to redeem this voucher.',
-        );
-      }
+      await this.assertVoucherAccess(
+        voucher,
+        { userId: input.userId },
+        transactionalManager,
+      );
 
       await this.validateVoucherForRedemption(voucher, transactionalManager);
 
-      if (amount > Number(voucher.balance)) {
+      const currentBalance = roundMoney(Number(voucher.balance));
+      if (amount > currentBalance) {
         throw new BadRequestException(
           'Redemption amount exceeds voucher balance.',
         );
@@ -1488,7 +2400,7 @@ export class VoucherService {
       if (
         voucher.voucherProduct &&
         !voucher.voucherProduct.allowPartialRedemption &&
-        amount < Number(voucher.balance)
+        amount < currentBalance
       ) {
         throw new BadRequestException(
           'This voucher does not allow partial redemption.',
@@ -1506,7 +2418,7 @@ export class VoucherService {
         if (!(e instanceof NotFoundException)) throw e;
       }
 
-      const balanceBefore = Number(voucher.balance);
+      const balanceBefore = currentBalance;
       voucher.balance = roundMoney(balanceBefore - amount);
       const balanceAfter = Number(voucher.balance);
       voucher.status =
@@ -1521,8 +2433,9 @@ export class VoucherService {
           type: TransactionType.REDEMPTION,
           balanceBefore,
           balanceAfter,
-          processedById: input.userId,
-          notes: `Redeemed for booking ${input.bookingId ?? ''}`.trim(),
+          spentById: input.userId,
+          businessId: input.businessId ?? null,
+          notes: `Spent on booking ${input.bookingId ?? ''}`.trim(),
         },
         transactionalManager,
       );
@@ -1566,8 +2479,11 @@ export class VoucherService {
 
       await this.validateVoucherForRedemption(voucher, manager);
 
-      const balanceBefore = voucher.balance;
-      const redemptionAmount = voucher.balance;
+      const balanceBefore = roundMoney(Number(voucher.balance));
+      const redemptionAmount = balanceBefore;
+      if (redemptionAmount <= 0) {
+        throw new BadRequestException('Voucher has no balance to redeem.');
+      }
 
       try {
         const dv = await this.digitalValueService.getByCode(code);
@@ -1588,7 +2504,7 @@ export class VoucherService {
       }
 
       voucher.balance = 0;
-      const balanceAfter = voucher.balance;
+      const balanceAfter = 0;
 
       await this.createTransaction(
         {
@@ -1598,6 +2514,8 @@ export class VoucherService {
           balanceBefore,
           balanceAfter,
           processedById: staffId,
+          spentById: staffId,
+          businessId: voucher.business?.id ?? voucher.businessId ?? null,
           notes: 'Manually marked as redeemed by staff.',
         },
         manager,
@@ -1845,8 +2763,12 @@ export class VoucherService {
   }
 
   private async findActiveVoucherByCode(code: string): Promise<Voucher> {
+    const isUuid =
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+        code,
+      );
     const voucher = await this.voucherRepository.findOne({
-      where: { code },
+      where: isUuid ? [{ code }, { id: code }] : { code },
       relations: [
         'voucherProduct',
         'voucherProduct.user',
@@ -2103,6 +3025,24 @@ export class VoucherService {
 
   // --- Private Helper Methods ---
 
+  private validateReloadAmountLimit(
+    amount: number,
+    product: VoucherProduct,
+  ): void {
+    if (!product.allowReloading) {
+      throw new BadRequestException('This voucher cannot be reloaded.');
+    }
+    if (
+      product.maxReloadAmount !== null &&
+      product.maxReloadAmount !== undefined &&
+      Number(amount) > Number(product.maxReloadAmount)
+    ) {
+      throw new BadRequestException(
+        `Maximum reload amount is £${Number(product.maxReloadAmount).toFixed(2)}.`,
+      );
+    }
+  }
+
   private validatePurchaseAmount(
     amount: number,
     product: VoucherProduct,
@@ -2217,6 +3157,8 @@ export class VoucherService {
       balanceBefore: number;
       balanceAfter: number;
       processedById?: string;
+      spentById?: string;
+      businessId?: string | null;
       notes?: string;
       order?: Order;
     },
@@ -2234,8 +3176,19 @@ export class VoucherService {
     }
 
     const transaction = transactionRepo.create({
-      ...options,
+      voucher: options.voucher,
+      voucherId: options.voucher?.id,
+      amount: options.amount,
+      type: options.type,
+      balanceBefore: options.balanceBefore,
+      balanceAfter: options.balanceAfter,
+      notes: options.notes,
+      order: options.order,
+      orderId: options.order?.id,
       processedBy,
+      processedById: options.processedById ?? null,
+      spentById: options.spentById ?? options.processedById ?? null,
+      businessId: options.businessId ?? null,
     });
 
     return transactionRepo.save(transaction);
@@ -2344,6 +3297,7 @@ export class VoucherService {
     const product = await this.voucherProductRepository.findOne({
       where: {
         id,
+        isEnabled: true,
         approvalStatus: ApprovalStatus.APPROVED,
         adminDisabled: false,
       },

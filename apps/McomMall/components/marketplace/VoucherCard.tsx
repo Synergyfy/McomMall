@@ -1,9 +1,10 @@
 'use client';
 
 import Link from 'next/link';
-import { Copy, Check, ShieldCheck, Tag, Clock, Sparkles } from 'lucide-react';
+import { Copy, Check, ShieldCheck, Tag, Clock } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { PromotionalItem } from '@/lib/listing-data';
+import { resolveCardImage } from '@/lib/card-image';
 import { useState } from 'react';
 import { motion } from 'framer-motion';
 import { CouponTicketSplit, CouponTicketFull } from '@/components/ui/CouponTicketCard';
@@ -14,25 +15,9 @@ interface VoucherCardProps {
     type?: 'vouchers' | 'coupons';
 }
 
-const VerticalRedRibbon = () => (
-    <div className="absolute top-0 left-[-5%] bottom-0 w-3 z-20 pointer-events-none">
-        <div className="w-full h-full bg-gradient-to-r from-red-500 via-red-600 to-red-800 shadow-[2px_0_10px_rgba(0,0,0,0.3)]" />
-    </div>
-);
-
-const RedBow = () => (
-    <div className="absolute top-1/2 left-[-5%] -translate-x-1/2 -translate-y-1/2 z-30 scale-[0.6] pointer-events-none">
-        <div className="relative w-24 h-16 flex items-center justify-center">
-            <div className="absolute -left-2 w-12 h-12 border-[4px] border-red-700 rounded-full bg-gradient-to-br from-red-500 to-red-900 rotate-[-15deg] shadow-lg" />
-            <div className="absolute -right-2 w-12 h-12 border-[4px] border-red-700 rounded-full bg-gradient-to-bl from-red-500 to-red-900 rotate-[15deg] shadow-lg" />
-            <div className="relative w-6 h-6 rounded-full bg-gradient-to-br from-red-400 via-red-600 to-red-800 border-2 border-red-500 z-10 shadow-xl" />
-        </div>
-    </div>
-);
-
 const VoucherWatermark = () => (
     <div className="absolute inset-0 flex items-center justify-center opacity-[0.03] pointer-events-none overflow-hidden">
-        <span className="text-[12rem] font-black uppercase rotate-[-15deg] select-none translate-x-12 translate-y-8 text-neutral-900">Voucher</span>
+        <span className="text-[6rem] sm:text-[8rem] font-black uppercase rotate-[-15deg] select-none translate-x-8 translate-y-4 text-neutral-900">Voucher</span>
     </div>
 );
 
@@ -45,6 +30,15 @@ export default function VoucherCard({ voucher, viewMode = 'grid', type = 'vouche
 
     const voucherCode = `SAVE${discountPercentage}`;
     const price = voucher.discountedPrice || voucher.price || 0;
+    const backgroundImage = resolveCardImage(voucher);
+    const rawTextColor = voucher.textColor?.trim();
+    const voucherTextColor =
+        rawTextColor && /^#[0-9a-f]{3,8}$/i.test(rawTextColor)
+            ? rawTextColor
+            : undefined;
+    const voucherDescription =
+        voucher.description ||
+        "Official marketplace voucher for premium services and products.";
 
     // Expiry calculation
     const getExpiryDisplay = () => {
@@ -111,6 +105,7 @@ export default function VoucherCard({ voucher, viewMode = 'grid', type = 'vouche
                         valueLabel={valueLabel}
                         validUntil={formattedExpiry}
                         footerText="mcommall.com"
+                        backgroundImage={backgroundImage}
                     >
                         <Button
                             variant="outline"
@@ -135,6 +130,8 @@ export default function VoucherCard({ voucher, viewMode = 'grid', type = 'vouche
                     footerText="mcommall.com"
                     barcodeId={voucherCode}
                     showStars
+                    backgroundImage={backgroundImage}
+                    textColor={voucherTextColor}
                 >
                     <Button
                         variant="outline"
@@ -150,78 +147,105 @@ export default function VoucherCard({ voucher, viewMode = 'grid', type = 'vouche
     }
 
     // --- VOUCHER DESIGN (Dashboard Style) ---
+    const isList = viewMode === 'list';
+
     return (
         <Link href={voucher.link || `/vouchers/${voucher.id}`} className="block h-full">
             <motion.div
-                whileHover={{ scale: 1.02 }}
+                whileHover={{ y: -3 }}
                 className={cn(
-                    "group relative bg-white rounded-[2rem] shadow-lg overflow-hidden border border-gray-100 flex transition-all duration-300 hover:shadow-2xl",
-                    viewMode === 'grid' ? "aspect-[1.58/1]" : "h-48"
+                    "group relative flex overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-md transition-shadow duration-300 hover:shadow-xl",
+                    isList ? "min-h-[176px]" : "h-full min-h-[160px]"
                 )}
             >
                 {/* Left Section (Dark) */}
-                <div className="w-[25%] bg-neutral-900 relative overflow-hidden flex flex-col items-center justify-center p-4">
-                    <div className="absolute inset-0 bg-gradient-to-b from-black/50 to-transparent opacity-50" />
+                <div className={cn(
+                    "relative flex shrink-0 flex-col items-center justify-center overflow-hidden bg-neutral-900",
+                    isList ? "w-32 p-4 sm:w-48" : "w-[26%] min-w-[64px] max-w-[88px] p-2.5"
+                )}>
+                    {backgroundImage && (
+                        <img
+                            src={backgroundImage}
+                            alt=""
+                            className="absolute inset-0 h-full w-full object-cover opacity-85"
+                        />
+                    )}
+                    <div className="absolute inset-0 bg-gradient-to-b from-black/40 via-black/50 to-black/88" />
 
                     {/* Value Badge */}
-                    <div className="relative z-40 bg-red-600 w-12 h-12 md:w-16 md:h-16 rounded-full border-4 border-white/20 flex flex-col items-center justify-center shadow-2xl translate-x-4">
-                        <span className="text-white text-[10px] md:text-xs font-black leading-none drop-shadow">{valueLabel}</span>
-                    </div>
-
-                    <div className="mt-auto relative z-40 translate-x-4 opacity-20">
-                        <ShieldCheck className="text-white" size={20} />
+                    <div className="relative z-10 flex flex-col items-center gap-2">
+                        <div className="flex h-11 w-11 sm:h-12 sm:w-12 items-center justify-center rounded-full border-[3px] border-white/20 bg-red-600 shadow-xl">
+                            <span className="text-[10px] sm:text-[11px] font-black leading-none text-white drop-shadow">{valueLabel}</span>
+                        </div>
+                        <div className="flex items-center gap-1 text-[7px] font-bold uppercase tracking-[0.16em] text-white/70">
+                            <ShieldCheck size={11} /> Secure
+                        </div>
                     </div>
                 </div>
 
                 {/* Right Section (Light) */}
-                <div className="flex-1 bg-white relative p-4 md:p-8 pl-12 md:pl-16 flex flex-col justify-center">
+                <div className={cn(
+                    "relative flex min-w-0 flex-1 flex-col justify-between overflow-hidden bg-white",
+                    isList ? "p-5 pl-6 sm:p-6 sm:pl-8" : "p-3 pl-3.5 sm:p-4"
+                )}>
+                    {backgroundImage && (
+                        <>
+                            <img
+                                src={backgroundImage}
+                                alt=""
+                                className="absolute inset-0 h-full w-full object-cover opacity-75"
+                            />
+                            <div className="absolute inset-0 bg-gradient-to-br from-white/90 via-white/65 to-white/35" />
+                        </>
+                    )}
                     <VoucherWatermark />
-                    <VerticalRedRibbon />
-                    <RedBow />
 
-                    <div className="relative z-10 flex justify-between items-start mb-2">
-                        <div>
-                            <div className="flex items-center gap-2 mb-1">
-                                <span className="text-[8px] md:text-[10px] font-black uppercase tracking-[0.2em] text-gray-900 line-clamp-1">
-                                    {voucher.title}
-                                </span>
-                            </div>
-                        </div>
-                        <Sparkles className="text-yellow-500 opacity-40" size={16} />
+                    <div className="relative z-10 flex items-start justify-between gap-2">
+                        <p className="min-w-0 flex-1 truncate text-[9px] font-black uppercase tracking-[0.14em] text-gray-500 sm:text-[10px]">
+                            {voucher.title}
+                        </p>
+                        <span className="hidden min-w-0 max-w-[55%] shrink-0 items-center gap-1 overflow-hidden rounded-full border border-orange-100 bg-orange-50 px-1.5 py-0.5 text-[8px] font-black uppercase tracking-wide text-orange-600 sm:flex">
+                            <Clock size={9} className="shrink-0" />
+                            <span className="truncate">{formattedExpiry}</span>
+                        </span>
                     </div>
 
-                    <div className="relative z-10 mt-1 mb-2">
-                        <h2 className="text-2xl md:text-4xl font-black text-gray-900 tracking-tighter uppercase leading-none mb-1">VOUCHER</h2>
-                        <p className="text-[8px] md:text-[10px] text-gray-500 font-medium leading-relaxed max-w-[200px] line-clamp-2">
-                            Official marketplace voucher for premium services and exclusive products.
+                    <div className="relative z-10 my-1 min-w-0">
+                        <h2
+                            className={cn(
+                                "font-black uppercase leading-none tracking-tight text-gray-900",
+                                isList ? "text-2xl sm:text-3xl" : "text-lg sm:text-xl"
+                            )}
+                            style={voucherTextColor ? { color: voucherTextColor } : undefined}
+                        >VOUCHER</h2>
+                        <p className={cn(
+                            "mt-1 line-clamp-2 font-medium leading-snug text-gray-600",
+                            isList ? "text-xs" : "hidden text-[9px] sm:block"
+                        )}>
+                            {voucherDescription}
                         </p>
                     </div>
 
-                    <div className="relative z-10 mt-2 flex items-center justify-between">
-                        <div className="px-3 py-1 md:px-6 md:py-2 border-2 border-gray-900 rounded-full">
-                            <span className="text-[7px] md:text-[9px] font-black uppercase tracking-widest text-gray-900">MCOMMALL</span>
-                        </div>
-
+                    <div className="relative z-10 flex items-center gap-2">
+                        {isList && (
+                            <span className="rounded-full border-2 border-gray-900 px-3 py-1 text-[8px] font-black uppercase tracking-widest text-gray-900">
+                                MCOMMALL
+                            </span>
+                        )}
                         <Button
                             variant="outline"
                             size="sm"
                             onClick={handleCopyCode}
-                            className="h-8 md:h-10 rounded-xl border-red-100 hover:border-red-600 hover:text-red-600 font-bold text-[10px] px-3 transition-colors"
+                            className={cn(
+                                "rounded-lg border-red-100 px-2 font-bold text-[10px] transition-colors hover:border-red-600 hover:text-red-600",
+                                isList ? "h-9 text-xs" : "h-8 w-full"
+                            )}
                         >
-                            {copied ? <Check size={14} className="mr-1" /> : <Tag size={14} className="mr-1" />}
-                            {copied ? 'COPIED' : `BUY FOR ${salePrice}`}
+                            {copied ? <Check size={13} className="mr-1 shrink-0" /> : <Tag size={13} className="mr-1 shrink-0" />}
+                            <span className="min-w-0 truncate">
+                                {copied ? 'COPIED' : <><span className="hidden sm:inline">BUY FOR </span>{salePrice}</>}
+                            </span>
                         </Button>
-                    </div>
-
-                </div>
-
-                {/* Expiry Badge - Moved to main container for global positioning */}
-                <div className="absolute bottom-4 right-4 z-40">
-                    <div className="bg-orange-50 px-2 py-0.5 rounded-md border border-orange-100 flex items-center gap-1 shadow-sm">
-                        <Clock size={10} className="text-orange-600" />
-                        <span className="text-[8px] font-black text-orange-600 uppercase tracking-widest leading-none">
-                            {formattedExpiry}
-                        </span>
                     </div>
                 </div>
             </motion.div>

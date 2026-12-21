@@ -3,14 +3,14 @@
 import React from 'react';
 import { CouponProduct } from '@/service/coupon-products/types';
 import { Button } from '@/components/ui/button';
-import { Edit, Trash2, ShieldCheck, Tag, Clock } from 'lucide-react';
+import { Edit, ShieldCheck, Tag, Clock, Power, PowerOff } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { motion } from 'framer-motion';
 import { CURRENCY, stripHtmlText } from '@/lib/utils';
 
 interface CouponProductCardProps {
   product: CouponProduct;
-  onDelete: (productId: string) => void;
+  onToggleActive: (productId: string) => void;
 }
 
 const VoucherBow = () => (
@@ -28,22 +28,33 @@ const VoucherBow = () => (
   </div>
 );
 
-export function CouponProductCard({ product, onDelete }: CouponProductCardProps) {
+export function CouponProductCard({ product, onToggleActive }: CouponProductCardProps) {
   const router = useRouter();
 
   const cardName = product.name || 'McomMall Coupon';
   const businessName = product.user?.businessName || 'McomMall Premium';
+  const hasBg = Boolean(product.backgroundImage);
 
   return (
     <div className="space-y-8">
       <motion.div
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
-        className="group relative aspect-[2.4/1] w-full transition-transform hover:scale-[1.01]"
+        className={`group relative aspect-[2.4/1] w-full transition-transform hover:scale-[1.01] ${!product.isEnabled ? 'opacity-75' : ''}`}
       >
         <div className="absolute inset-0 rounded-2xl overflow-hidden shadow-xl border border-gray-100 flex bg-white">
+          {product.backgroundImage && (
+            <>
+              <img
+                src={product.backgroundImage}
+                alt=""
+                className="absolute inset-0 h-full w-full object-cover"
+              />
+              <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/40 to-black/30" />
+            </>
+          )}
           {/* Left Black Section */}
-          <div className="w-[25%] bg-[#121212] relative flex items-center justify-center">
+          <div className={`w-[25%] relative flex items-center justify-center ${product.backgroundImage ? 'bg-black/55' : 'bg-[#121212]'}`}>
             <div className="w-20 h-20 rounded-full bg-red-600 shadow-2xl border-4 border-white/20 flex flex-col items-center justify-center text-white z-10">
               <span className="font-black text-2xl italic leading-none">{CURRENCY}{Math.floor(Number(product.fixedAmounts?.[0] || 0))}</span>
               <span className="text-[10px] font-bold uppercase tracking-tighter opacity-80 text-center">VALUE<br />START</span>
@@ -57,7 +68,7 @@ export function CouponProductCard({ product, onDelete }: CouponProductCardProps)
           <VoucherBow />
 
           {/* Right White Section */}
-          <div className="flex-1 bg-white relative p-6 pl-16 flex flex-col justify-between">
+          <div className={`flex-1 relative p-6 pl-16 flex flex-col justify-between ${product.backgroundImage ? 'bg-black/35 text-white' : 'bg-white'}`}>
             {/* Background Watermark */}
             <div className="absolute inset-0 flex items-center justify-center opacity-[0.04] pointer-events-none select-none">
               <span className="text-9xl font-black italic -rotate-12 scale-150">GIFT</span>
@@ -68,11 +79,11 @@ export function CouponProductCard({ product, onDelete }: CouponProductCardProps)
               <div className="flex items-center gap-2">
                 <div className="w-3.5 h-3.5 bg-red-600 rounded-sm shadow-sm" />
                 <div className="flex flex-col text-left">
-                  <span className="text-[11px] font-black text-gray-900 uppercase tracking-tight leading-none">{cardName}</span>
-                  <span className="text-[7.5px] font-bold text-gray-400 uppercase tracking-widest leading-none mt-0.5">{businessName}</span>
+                  <span className={`text-[11px] font-black uppercase tracking-tight leading-none ${hasBg ? 'text-white' : 'text-gray-900'}`}>{cardName}</span>
+                  <span className={`text-[7.5px] font-bold uppercase tracking-widest leading-none mt-0.5 ${hasBg ? 'text-white/75' : 'text-gray-400'}`}>{businessName}</span>
                 </div>
               </div>
-              <div className="p-1.5 rounded-lg bg-gray-50 text-gray-400 border border-gray-100 flex items-center gap-1">
+              <div className={`p-1.5 rounded-lg border flex items-center gap-1 ${hasBg ? 'bg-white/15 text-white border-white/20' : 'bg-gray-50 text-gray-400 border-gray-100'}`}>
                 <ShieldCheck size={12} />
                 <span className="text-[7px] font-black uppercase tracking-tighter">Verified</span>
               </div>
@@ -80,10 +91,13 @@ export function CouponProductCard({ product, onDelete }: CouponProductCardProps)
 
             {/* Main Title Area */}
             <div className="text-center py-0.5 relative z-10">
-              <h2 className="text-5xl font-black text-gray-900 tracking-[-0.06em] uppercase italic leading-[0.85]">
+              <h2
+                className={`text-5xl font-black tracking-[-0.06em] uppercase italic leading-[0.85] ${hasBg ? 'text-white' : 'text-gray-900'}`}
+                style={product.textColor ? { color: product.textColor } : undefined}
+              >
                 COUPON
               </h2>
-              <p className="text-[8px] text-gray-400 font-bold mt-1 max-w-[280px] mx-auto leading-relaxed uppercase tracking-wider line-clamp-2">
+              <p className={`text-[8px] font-bold mt-1 max-w-[280px] mx-auto leading-relaxed uppercase tracking-wider line-clamp-2 ${hasBg ? 'text-white/80' : 'text-gray-400'}`}>
                 {stripHtmlText(product.description) || 'This voucher is applicable for all premium services and products across our platform.'}
               </p>
             </div>
@@ -91,7 +105,7 @@ export function CouponProductCard({ product, onDelete }: CouponProductCardProps)
             {/* Bottom Info */}
             <div className="flex items-end justify-between relative z-10">
               <div className="flex flex-col gap-1">
-                <div className="px-5 py-1.5 rounded-full border-2 border-gray-900 text-gray-900 font-black uppercase tracking-[0.15em] text-[8px]">
+                <div className={`px-5 py-1.5 rounded-full border-2 font-black uppercase tracking-[0.15em] text-[8px] ${hasBg ? 'border-white text-white' : 'border-gray-900 text-gray-900'}`}>
                   PREVIEW ONLY
                 </div>
               </div>
@@ -138,11 +152,17 @@ export function CouponProductCard({ product, onDelete }: CouponProductCardProps)
           <Edit size={18} className="mr-2" /> Edit Template
         </Button>
         <Button
-          onClick={() => onDelete(product.id)}
+          onClick={() => onToggleActive(product.id)}
           variant="outline"
-          className="h-12 w-12 p-0 rounded-[1.25rem] border-gray-200 hover:border-red-600 hover:text-red-600 transition-all shadow-sm"
+          title={product.isEnabled ? 'Deactivate coupon template' : 'Reactivate coupon template'}
+          aria-label={product.isEnabled ? 'Deactivate coupon template' : 'Reactivate coupon template'}
+          className={`h-12 w-12 p-0 rounded-[1.25rem] border-gray-200 transition-all shadow-sm ${
+            product.isEnabled
+              ? 'hover:border-red-600 hover:text-red-600'
+              : 'text-emerald-600 hover:border-emerald-600 hover:text-emerald-700'
+          }`}
         >
-          <Trash2 size={18} />
+          {product.isEnabled ? <PowerOff size={18} /> : <Power size={18} />}
         </Button>
       </div>
     </div>

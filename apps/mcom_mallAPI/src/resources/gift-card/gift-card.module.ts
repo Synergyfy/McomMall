@@ -15,6 +15,8 @@ import { OrderPayment } from '../order/entities/order-payment.entity';
 import { GiftCardAsset } from './entities/gift-card-asset.entity';
 import { AssetCategory } from './entities/asset-category.entity';
 import { GiftCardTheme } from './entities/gift-card-theme.entity';
+import { GiftCardShare } from './entities/gift-card-share.entity';
+import { EmailModule } from '../email/email.module';
 import { WalletModule } from '../wallet/wallet.module';
 import { PaymentsModule } from '../payments/payments.module';
 import { GiftCardService } from './gift-card.service';
@@ -25,6 +27,8 @@ import { User } from '../users/entities/user.entity';
 import { CapabilityModule } from '../capability/capability.module';
 import { DigitalValueModule } from '../digital-value/digital-value.module';
 import { PartnerInstrumentsModule } from '../partner-instruments/partner-instruments.module';
+import { VoucherModule } from '../voucher/voucher.module';
+import { InstrumentCodeAccessModule } from '../instrument-code-access/instrument-code-access.module';
 
 @Module({
   imports: [
@@ -42,10 +46,14 @@ import { PartnerInstrumentsModule } from '../partner-instruments/partner-instrum
       GiftCardAsset,
       AssetCategory,
       GiftCardTheme,
+      GiftCardShare,
       User,
     ]),
+    EmailModule,
+    InstrumentCodeAccessModule,
     forwardRef(() => WalletModule),
     PaymentsModule,
+    forwardRef(() => VoucherModule),
   ],
   controllers: [
     GiftCardConsumerController,

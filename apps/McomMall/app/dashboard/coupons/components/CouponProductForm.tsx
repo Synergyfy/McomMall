@@ -32,6 +32,9 @@ const formSchema = z.object({
   minCustomAmount: z.coerce.number<number>().optional(),
   maxCustomAmount: z.coerce.number<number>().optional(),
   allowReloading: z.boolean().optional(),
+  maxReloadAmount: z.coerce.number<number>().min(0.01, {
+    message: 'Maximum reload amount must be greater than £0.',
+  }).optional(),
   bonusThreshold: z.coerce.number<number>().optional(),
   bonusAmount: z.coerce.number<number>().optional(),
   expiryDays: z.coerce.number<number>().optional(),
@@ -56,6 +59,7 @@ export function CouponProductForm({ couponProduct, onSubmit }: CouponProductForm
         minCustomAmount: 0,
         maxCustomAmount: 0,
         allowReloading: false,
+        maxReloadAmount: undefined,
         bonusThreshold: 0,
         bonusAmount: 0,
         expiryDays: 0,
@@ -69,6 +73,10 @@ export function CouponProductForm({ couponProduct, onSubmit }: CouponProductForm
       fixedAmounts: couponProduct.fixedAmounts ?? [],
       minCustomAmount: couponProduct.minCustomAmount ?? 0,
       maxCustomAmount: couponProduct.maxCustomAmount ?? 0,
+      allowReloading: couponProduct.allowReloading ?? false,
+      maxReloadAmount:
+        couponProduct.maxReloadAmount ??
+        (couponProduct.allowReloading ? 500 : undefined),
       bonusThreshold: couponProduct.bonusThreshold ?? 0,
       bonusAmount: couponProduct.bonusAmount ?? 0,
       expiryDays: couponProduct.expiryDays ?? 0,
@@ -85,6 +93,13 @@ export function CouponProductForm({ couponProduct, onSubmit }: CouponProductForm
   const [fixedAmountInput, setFixedAmountInput] = React.useState('');
   const fixedAmounts = form.watch('fixedAmounts') || [];
   const allowCustomAmount = form.watch('allowCustomAmount');
+  const allowReloading = form.watch('allowReloading');
+
+  React.useEffect(() => {
+    if (allowReloading && !form.getValues('maxReloadAmount')) {
+      form.setValue('maxReloadAmount', 500);
+    }
+  }, [allowReloading, form]);
   const [imagePreview, setImagePreview] = React.useState<string | null>(couponProduct?.backgroundImage || null);
 
   useEffect(() => {
@@ -108,7 +123,12 @@ export function CouponProductForm({ couponProduct, onSubmit }: CouponProductForm
   };
 
   function handleSubmit(values: z.infer<typeof formSchema>) {
-    onSubmit(values);
+    onSubmit({
+      ...values,
+      maxReloadAmount: values.allowReloading
+        ? values.maxReloadAmount
+        : undefined,
+    });
   }
 
   return (
@@ -224,6 +244,37 @@ export function CouponProductForm({ couponProduct, onSubmit }: CouponProductForm
             </FormItem>
           )}
         />
+        {allowReloading && (
+          <FormField
+            control={form.control}
+            name="maxReloadAmount"
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>Maximum Reload Amount (£)</FormLabel>
+                <FormControl>
+                  <Input
+                    type="number"
+                    min="0.01"
+                    step="0.01"
+                    placeholder="500"
+                    value={field.value ?? ''}
+                    onChange={(event) =>
+                      field.onChange(
+                        event.target.value === ''
+                          ? undefined
+                          : Number(event.target.value),
+                      )
+                    }
+                  />
+                </FormControl>
+                <p className="text-xs text-gray-500">
+                  Maximum amount a customer can add in a single reload.
+                </p>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+        )}
         <FormField
           control={form.control}
           name="bonusThreshold"

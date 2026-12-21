@@ -8,6 +8,8 @@ import {
   InitiatePurchaseResponse,
   GiftCard,
   MyPurchase,
+  GiftCardShare,
+  IncomingGiftCardShare,
   GiftCardBalanceResponse,
   InitiateReloadDto,
   InitiateReloadResponse,
@@ -20,6 +22,8 @@ import {
   SummaryStatisticsDto,
   Transaction,
   AdjustBalanceDto,
+  CodeRevealResponse,
+  GiftCardTransactionLog,
 } from './types';
 
 // API Functions
@@ -50,6 +54,20 @@ const addGiftCardTemplate = async (templateData: CreateGiftCardTemplateDto): Pro
 
 const updateGiftCardTemplate = async ({ id, templateData }: { id: string, templateData: Partial<CreateGiftCardTemplateDto> }): Promise<GiftCardTemplate> => {
   const { data } = await api.put<GiftCardTemplate>(`/merchant/gift-cards/templates/${id}`, templateData);
+  return data;
+};
+
+const setGiftCardTemplateActive = async ({
+  id,
+  isActive,
+}: {
+  id: string;
+  isActive: boolean;
+}): Promise<GiftCardTemplate> => {
+  const { data } = await api.patch<GiftCardTemplate>(
+    `/merchant/gift-cards/templates/${id}/status`,
+    { isActive },
+  );
   return data;
 };
 
@@ -111,6 +129,49 @@ const adjustBalance = async ({ id, dto }: { id: string; dto: AdjustBalanceDto })
 const fetchPublicGiftCardDetails = async (code: string): Promise<GiftCard> => {
   const { data } = await api.get<GiftCard>(`/gift-cards/details/${code}`);
   return data;
+};
+
+const requestGiftCardCodeReveal = async (id: string): Promise<CodeRevealResponse> => {
+  const { data } = await api.post<CodeRevealResponse>(`/gift-cards/${id}/reveal-code`);
+  return data;
+};
+
+const verifyGiftCardCodeReveal = async ({
+  id,
+  otp,
+}: {
+  id: string;
+  otp: string;
+}): Promise<CodeRevealResponse> => {
+  const { data } = await api.post<CodeRevealResponse>(`/gift-cards/${id}/reveal-code/verify`, {
+    otp,
+  });
+  return data;
+};
+
+const fetchGiftCardTransactions = async (id: string): Promise<GiftCardTransactionLog[]> => {
+  const { data } = await api.get<GiftCardTransactionLog[]>(`/gift-cards/${id}/transactions`);
+  return data;
+};
+
+export const useRequestGiftCardCodeReveal = () => {
+  return useMutation<CodeRevealResponse, Error, string>({
+    mutationFn: requestGiftCardCodeReveal,
+  });
+};
+
+export const useVerifyGiftCardCodeReveal = () => {
+  return useMutation<CodeRevealResponse, Error, { id: string; otp: string }>({
+    mutationFn: verifyGiftCardCodeReveal,
+  });
+};
+
+export const useGetGiftCardTransactions = (id: string, enabled: boolean = true) => {
+  return useQuery<GiftCardTransactionLog[], Error>({
+    queryKey: ['giftCardTransactions', id],
+    queryFn: () => fetchGiftCardTransactions(id),
+    enabled: !!id && enabled,
+  });
 };
 
 
@@ -233,6 +294,17 @@ export const useUpdateGiftCardTemplate = () => {
   });
 };
 
+export const useSetGiftCardTemplateActive = () => {
+  const queryClient = useQueryClient();
+  return useMutation<GiftCardTemplate, Error, { id: string; isActive: boolean }>({
+    mutationFn: setGiftCardTemplateActive,
+    onSuccess: (_data, variables) => {
+      queryClient.invalidateQueries({ queryKey: ['giftCardTemplates'] });
+      queryClient.invalidateQueries({ queryKey: ['giftCardTemplate', variables.id] });
+    },
+  });
+};
+
 export const useDeleteGiftCardTemplate = () => {
   const queryClient = useQueryClient();
   return useMutation<void, Error, string>({
@@ -259,11 +331,113 @@ const getMyPurchaseById = async (id: string): Promise<MyPurchase> => {
   return data;
 };
 
+const fetchIncomingGiftCardShares = async (): Promise<IncomingGiftCardShare[]> => {
+  const { data } = await api.get<IncomingGiftCardShare[]>('/gift-cards/shares/incoming');
+  return data;
+};
+
+const fetchGiftCardsSharedWithMe = async (): Promise<MyPurchase[]> => {
+  const { data } = await api.get<MyPurchase[]>('/gift-cards/shared-with-me');
+  return data;
+};
+
+const listGiftCardShares = async (id: string): Promise<GiftCardShare[]> => {
+  const { data } = await api.get<GiftCardShare[]>(`/gift-cards/${id}/shares`);
+  return data;
+};
+
+const inviteGiftCardShare = async ({ id, email }: { id: string; email: string }): Promise<GiftCardShare> => {
+  const { data } = await api.post<GiftCardShare>(`/gift-cards/${id}/shares`, { email });
+  return data;
+};
+
+const acceptGiftCardShare = async (shareId: string) => {
+  const { data } = await api.post(`/gift-cards/shares/${shareId}/accept`);
+  return data;
+};
+
+const declineGiftCardShare = async (shareId: string) => {
+  const { data } = await api.post(`/gift-cards/shares/${shareId}/decline`);
+  return data;
+};
+
+const revokeGiftCardShare = async ({ id, shareId }: { id: string; shareId: string }) => {
+  const { data } = await api.delete(`/gift-cards/${id}/shares/${shareId}`);
+  return data;
+};
+
 export const useGetMyPurchaseById = (id: string, enabled: boolean = true) => {
   return useQuery<MyPurchase, Error>({
     queryKey: ['myPurchase', id],
     queryFn: () => getMyPurchaseById(id),
     enabled: !!id && enabled,
+  });
+};
+
+export const useGetIncomingGiftCardShares = () => {
+  return useQuery<IncomingGiftCardShare[], Error>({
+    queryKey: ['incomingGiftCardShares'],
+    queryFn: fetchIncomingGiftCardShares,
+  });
+};
+
+export const useGetGiftCardsSharedWithMe = () => {
+  return useQuery<MyPurchase[], Error>({
+    queryKey: ['giftCardsSharedWithMe'],
+    queryFn: fetchGiftCardsSharedWithMe,
+  });
+};
+
+export const useListGiftCardShares = (id: string) => {
+  return useQuery<GiftCardShare[], Error>({
+    queryKey: ['giftCardShares', id],
+    queryFn: () => listGiftCardShares(id),
+    enabled: !!id,
+  });
+};
+
+export const useInviteGiftCardShare = () => {
+  const queryClient = useQueryClient();
+  return useMutation<GiftCardShare, Error, { id: string; email: string }>({
+    mutationFn: inviteGiftCardShare,
+    onSuccess: (_data, variables) => {
+      queryClient.invalidateQueries({ queryKey: ['giftCardShares', variables.id] });
+      queryClient.invalidateQueries({ queryKey: ['myPurchase', variables.id] });
+      queryClient.invalidateQueries({ queryKey: ['myPurchases'] });
+    },
+  });
+};
+
+export const useAcceptGiftCardShare = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: acceptGiftCardShare,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['incomingGiftCardShares'] });
+      queryClient.invalidateQueries({ queryKey: ['giftCardsSharedWithMe'] });
+      queryClient.invalidateQueries({ queryKey: ['myPurchases'] });
+    },
+  });
+};
+
+export const useDeclineGiftCardShare = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: declineGiftCardShare,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['incomingGiftCardShares'] });
+    },
+  });
+};
+
+export const useRevokeGiftCardShare = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: revokeGiftCardShare,
+    onSuccess: (_data, variables) => {
+      queryClient.invalidateQueries({ queryKey: ['giftCardShares', variables.id] });
+      queryClient.invalidateQueries({ queryKey: ['myPurchase', variables.id] });
+    },
   });
 };
 

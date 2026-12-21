@@ -1,11 +1,12 @@
 "use client";
 
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { MyPurchase } from "@/service/gift-card/types";
 import QRCode from "react-qr-code";
 import { Download } from "lucide-react";
 import * as htmlToImage from "html-to-image";
 import { toast } from "sonner";
+import InstrumentCode from "@/components/instruments/InstrumentCode";
 
 interface GiftCardProps {
   purchase: MyPurchase;
@@ -37,6 +38,7 @@ const GoldenBow = () => (
 
 const GiftCard = ({ purchase }: GiftCardProps) => {
   const cardRef = useRef<HTMLDivElement>(null);
+  const [revealedCode, setRevealedCode] = useState<string | null>(null);
 
   const formatGiftCardCode = (code: string) => {
     return code.replace(/(.{4})/g, "$1 ").trim();
@@ -71,7 +73,7 @@ const GiftCard = ({ purchase }: GiftCardProps) => {
       .then((dataUrl) => {
         const link = document.createElement("a");
         link.href = dataUrl;
-        link.download = `gift-card-${purchase.code}.png`;
+        link.download = `gift-card-${purchase.id}.png`;
         link.click();
       })
       .catch((error) => {
@@ -130,20 +132,31 @@ const GiftCard = ({ purchase }: GiftCardProps) => {
             {purchase.purchaseBusiness?.businessName}
           </p>
         </div>
-        <div className="bg-white/95 p-1 rounded-xl shadow-lg">
-          <QRCode
-            value={purchase.code}
-            size={56}
-            fgColor={purchase.template?.backgroundColor || "#000"}
-            bgColor="transparent"
-          />
+        <div className="bg-white/95 p-1 rounded-xl shadow-lg flex h-[64px] w-[64px] items-center justify-center">
+          {revealedCode ? (
+            <QRCode
+              value={revealedCode}
+              size={56}
+              fgColor={purchase.template?.backgroundColor || "#000"}
+              bgColor="transparent"
+            />
+          ) : (
+            <span className="text-[7px] font-black uppercase tracking-wider text-slate-400 text-center leading-tight">Code<br/>hidden</span>
+          )}
         </div>
       </div>
 
       <div className="text-center my-2 relative z-30">
-        <p className="font-mono text-xl tracking-widest text-yellow-500 drop-shadow">
-          {formatGiftCardCode(purchase.code)}
-        </p>
+        <InstrumentCode
+          kind="gift-card"
+          id={purchase.id}
+          maskedCode={purchase.maskedCode || purchase.code}
+          hasBalance={purchase.hasBalance}
+          onRevealedChange={setRevealedCode}
+          codeClassName="font-mono text-xl tracking-widest text-yellow-500 drop-shadow"
+          buttonClassName="text-white/80 hover:text-yellow-400"
+          copyButtonClassName="text-white/80 hover:text-yellow-400"
+        />
       </div>
 
       <div className="flex justify-between items-end relative z-30">

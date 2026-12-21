@@ -60,6 +60,11 @@ export class CreateCouponProductDto {
 
   @IsNumber()
   @IsOptional()
+  @Min(0.01)
+  maxReloadAmount?: number;
+
+  @IsNumber()
+  @IsOptional()
   @Min(0)
   bonusThreshold: number;
 

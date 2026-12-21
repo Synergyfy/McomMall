@@ -9,6 +9,7 @@ import {
   IsUUID,
   IsIn,
   Matches,
+  IsDateString,
 } from 'class-validator';
 import { PaymentMethod } from '../../order/entities/order-payment.entity';
 
@@ -28,9 +29,10 @@ export class InitiatePurchaseDto {
   @IsPositive()
   amount: number;
 
-  @ApiProperty({ description: "The recipient's email address." })
+  @ApiProperty({ description: "The recipient's email address (optional)." })
   @IsEmail()
-  recipientEmail: string;
+  @IsOptional()
+  recipientEmail?: string;
 
   @ApiProperty({
     description: "The recipient's name (optional).",
@@ -54,6 +56,14 @@ export class InitiatePurchaseDto {
   @IsString()
   @IsOptional()
   personalMessage?: string;
+
+  @ApiProperty({
+    description: 'The scheduled delivery date (optional, defaults to now).',
+    required: false,
+  })
+  @IsDateString()
+  @IsOptional()
+  deliveryDate?: string;
 
   @ApiProperty({
     description: 'The payment provider to use.',

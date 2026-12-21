@@ -14,8 +14,10 @@ import {
   Calendar as CalendarIcon,
 } from 'lucide-react';
 import { motion } from 'framer-motion';
+import { toast } from 'sonner';
 import { useAddCoupon } from '@/service/coupons/hook';
 import { DiscountType, CouponSourceType } from '@/service/coupons/types';
+import { CouponFormPreview } from '@/components/coupons/CouponFormPreview';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Calendar } from '@/components/ui/calendar';
@@ -83,6 +85,11 @@ interface FormErrors {
   discountValue?: string;
   expiresAt?: string;
   businessId?: string;
+  minSpend?: string;
+  maxSpend?: string;
+  allowedEmails?: string;
+  usageLimit?: string;
+  perUserLimit?: string;
 }
 
 export default function CouponForm() {
@@ -91,6 +98,8 @@ export default function CouponForm() {
   const createCoupon = useAddCoupon();
   const { data: listings } = useGetUserListings();
   const [isSuccess, setIsSuccess] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [backgroundPreview, setBackgroundPreview] = useState<string | null>(null);
 
   const [formData, setFormData] = useState<FormData>({
     title: '',
@@ -106,12 +115,22 @@ export default function CouponForm() {
     individualUseOnly: false,
     allowedEmails: '',
     usageLimit: '',
-    perUserLimit: '',
+    perUserLimit: '1',
   });
 
   const [errors, setErrors] = useState<FormErrors>({});
   const fileInputRef = useRef<HTMLInputElement>(null);
   const businessName = pickCentralBusiness(listings?.data)?.businessName;
+
+  useEffect(() => {
+    if (!formData.widgetBackground) {
+      setBackgroundPreview(null);
+      return;
+    }
+    const url = URL.createObjectURL(formData.widgetBackground);
+    setBackgroundPreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [formData.widgetBackground]);
 
   // Coupons belong to the user's single MCOM Central business.
   useEffect(() => {
@@ -126,10 +145,16 @@ export default function CouponForm() {
   ) => {
     const { name, value } = e.target;
     setFormData(prev => ({ ...prev, [name]: value }));
+    if (errors[name as keyof FormErrors]) {
+      setErrors(prev => ({ ...prev, [name]: undefined }));
+    }
   };
 
   const handleSelectChange = (name: keyof FormData, value: string) => {
     setFormData(prev => ({ ...prev, [name]: value }));
+    if (errors[name as keyof FormErrors]) {
+      setErrors(prev => ({ ...prev, [name]: undefined }));
+    }
   };
 
   const handleSwitchChange = (checked: boolean) => {
@@ -190,6 +215,11 @@ export default function CouponForm() {
     }
     if (!formData.discountValue || parseFloat(formData.discountValue) <= 0) {
       newErrors.discountValue = 'Discount value must be greater than 0.';
+    } else if (
+      formData.discountType === DiscountType.PERCENTAGE &&
+      parseFloat(formData.discountValue) > 100
+    ) {
+      newErrors.discountValue = 'Percentage discount cannot exceed 100%.';
     }
     if (!formData.expiresAt) {
       newErrors.expiresAt = 'Expiry date is required.';
@@ -198,6 +228,52 @@ export default function CouponForm() {
     }
     if (!formData.businessId) {
       newErrors.businessId = 'Your MCOM Central business is required.';
+    }
+    const minSpend = formData.minSpend ? Number(formData.minSpend) : null;
+    const maxSpend = formData.maxSpend ? Number(formData.maxSpend) : null;
+    if (
+      formData.minSpend &&
+      (!Number.isFinite(minSpend) || (minSpend as number) < 0)
+    ) {
+      newErrors.minSpend = 'Enter a valid minimum spend.';
+    }
+    if (
+      formData.maxSpend &&
+      (!Number.isFinite(maxSpend) || (maxSpend as number) < 0)
+    ) {
+      newErrors.maxSpend = 'Enter a valid maximum spend.';
+    }
+    if (
+      minSpend != null &&
+      maxSpend != null &&
+      Number.isFinite(minSpend) &&
+      Number.isFinite(maxSpend) &&
+      maxSpend < minSpend
+    ) {
+      newErrors.maxSpend = 'Maximum spend must be at least the minimum spend.';
+    }
+    if (formData.allowedEmails.trim()) {
+      const emails = formData.allowedEmails
+        .split(/[,\n]/)
+        .map(email => email.trim())
+        .filter(Boolean);
+      if (emails.some(email => !/^\S+@\S+\.\S+$/.test(email))) {
+        newErrors.allowedEmails = 'Enter valid email addresses separated by commas or new lines.';
+      }
+    }
+    if (
+      formData.usageLimit &&
+      (!Number.isInteger(Number(formData.usageLimit)) ||
+        Number(formData.usageLimit) <= 0)
+    ) {
+      newErrors.usageLimit = 'Usage limit must be a whole number greater than 0.';
+    }
+    if (
+      formData.perUserLimit &&
+      (!Number.isInteger(Number(formData.perUserLimit)) ||
+        Number(formData.perUserLimit) <= 0)
+    ) {
+      newErrors.perUserLimit = 'Per-user limit must be a whole number greater than 0.';
     }
     return newErrors;
   };
@@ -208,6 +284,7 @@ export default function CouponForm() {
     setErrors(validationErrors);
 
     if (Object.keys(validationErrors).length === 0) {
+      setIsSubmitting(true);
       try {
         let backgroundImageUrl: string | undefined;
         if (formData.widgetBackground) {
@@ -217,10 +294,11 @@ export default function CouponForm() {
             method: 'POST',
             body: uploadData,
           });
-          if (uploadResponse.ok) {
-            const uploaded = await uploadResponse.json();
-            backgroundImageUrl = uploaded.secure_url;
+          if (!uploadResponse.ok) {
+            throw new Error('Background image upload failed. Please try again.');
           }
+          const uploaded = await uploadResponse.json();
+          backgroundImageUrl = uploaded.secure_url;
         }
 
         await createCoupon({
@@ -245,9 +323,14 @@ export default function CouponForm() {
         setIsSuccess(true);
       } catch (error) {
         console.error('Failed to create coupon:', error);
+        toast.error(
+          error instanceof Error
+            ? error.message
+            : 'Failed to create coupon. Please try again.'
+        );
+      } finally {
+        setIsSubmitting(false);
       }
-    } else {
-      console.log('Form has validation errors:', validationErrors);
     }
   };
 
@@ -325,55 +408,74 @@ export default function CouponForm() {
                   onChange={handleInputChange}
                 />
               </div>
-              <div className="grid gap-2">
-                <Label>Upload Widget Background</Label>
-                <input
-                  type="file"
-                  ref={fileInputRef}
-                  onChange={e =>
-                    handleFileChange(e.target.files ? e.target.files[0] : null)
-                  }
-                  className="hidden"
-                  accept="image/png, image/jpeg, image/gif"
-                />
-                {formData.widgetBackground ? (
-                  <div className="border-2 border-dashed border-gray-300 rounded-lg p-4 flex items-center justify-between">
-                    <div className="flex items-center gap-3 overflow-hidden">
-                      <img
-                        src={URL.createObjectURL(formData.widgetBackground)}
-                        alt="Preview"
-                        className="h-16 w-16 object-cover rounded-md flex-shrink-0"
-                      />
-                      <span className="text-base text-gray-700 truncate">
-                        {formData.widgetBackground.name}
+              <div className="grid gap-4 md:grid-cols-2 md:items-start">
+                <div className="grid gap-2">
+                  <Label>Upload Widget Background</Label>
+                  <input
+                    type="file"
+                    ref={fileInputRef}
+                    onChange={e =>
+                      handleFileChange(e.target.files ? e.target.files[0] : null)
+                    }
+                    className="hidden"
+                    accept="image/png, image/jpeg, image/gif"
+                  />
+                  {formData.widgetBackground ? (
+                    <div className="border-2 border-dashed border-gray-300 rounded-lg p-4 flex items-center justify-between">
+                      <div className="flex items-center gap-3 overflow-hidden">
+                        {backgroundPreview && (
+                          <img
+                            src={backgroundPreview}
+                            alt="Preview"
+                            className="h-16 w-16 object-cover rounded-md flex-shrink-0"
+                          />
+                        )}
+                        <span className="text-base text-gray-700 truncate">
+                          {formData.widgetBackground.name}
+                        </span>
+                      </div>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        onClick={handleRemoveImage}
+                        className="flex-shrink-0"
+                      >
+                        <X className="h-5 w-5" />
+                      </Button>
+                    </div>
+                  ) : (
+                    <div
+                      className="border-2 border-dashed border-gray-300 rounded-lg p-8 flex flex-col items-center justify-center text-center text-gray-500 hover:border-gray-400 transition-colors cursor-pointer"
+                      onClick={handleUploadAreaClick}
+                      onDragOver={handleDragOver}
+                      onDrop={handleDrop}
+                    >
+                      <UploadCloud className="h-10 w-10 mb-3 text-gray-400" />
+                      <span className="text-base">
+                        Drag & drop or click to upload
+                      </span>
+                      <span className="text-sm mt-1">
+                        PNG, JPG, GIF up to 10MB
                       </span>
                     </div>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      onClick={handleRemoveImage}
-                      className="flex-shrink-0"
-                    >
-                      <X className="h-5 w-5" />
-                    </Button>
-                  </div>
-                ) : (
-                  <div
-                    className="border-2 border-dashed border-gray-300 rounded-lg p-10 flex flex-col items-center justify-center text-center text-gray-500 hover:border-gray-400 transition-colors cursor-pointer"
-                    onClick={handleUploadAreaClick}
-                    onDragOver={handleDragOver}
-                    onDrop={handleDrop}
-                  >
-                    <UploadCloud className="h-12 w-12 mb-3 text-gray-400" />
-                    <span className="text-base">
-                      Drag & drop or click to upload
-                    </span>
-                    <span className="text-sm mt-1">
-                      PNG, JPG, GIF up to 10MB
-                    </span>
-                  </div>
-                )}
+                  )}
+                </div>
+                <div className="grid gap-2">
+                  <Label>Live preview</Label>
+                  <CouponFormPreview
+                    title={formData.title}
+                    code={formData.code}
+                    description={formData.description}
+                    discountType={formData.discountType || undefined}
+                    discountValue={formData.discountValue}
+                    expiresAt={formData.expiresAt}
+                    backgroundImage={backgroundPreview}
+                    minSpend={formData.minSpend}
+                    maxSpend={formData.maxSpend}
+                    individualUseOnly={formData.individualUseOnly}
+                  />
+                </div>
               </div>
               <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
                 <div className="grid gap-2">
@@ -419,6 +521,9 @@ export default function CouponForm() {
                             ...prev,
                             discountValue: value.toString(),
                           }));
+                          if (errors.discountValue) {
+                            setErrors(prev => ({ ...prev, discountValue: undefined }));
+                          }
                         } else {
                           handleInputChange(e);
                         }
@@ -446,6 +551,7 @@ export default function CouponForm() {
                   <Popover>
                     <PopoverTrigger asChild>
                       <Button
+                        type="button"
                         variant={'outline'}
                         className={cn(
                           'w-full justify-start text-left font-normal h-12',
@@ -543,6 +649,63 @@ export default function CouponForm() {
                   </div>
                 </div>
               </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <div className="grid gap-2">
+                  <Label htmlFor="minSpend">Minimum order spend (£)</Label>
+                  <p className="text-sm text-gray-500">
+                    Optional. Coupon only applies when the cart reaches this amount.
+                  </p>
+                  <Input
+                    id="minSpend"
+                    name="minSpend"
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    placeholder="No minimum"
+                    value={formData.minSpend}
+                    onChange={handleInputChange}
+                  />
+                  {errors.minSpend && (
+                    <p className="text-sm text-red-600">{errors.minSpend}</p>
+                  )}
+                </div>
+                <div className="grid gap-2">
+                  <Label htmlFor="maxSpend">Maximum order spend (£)</Label>
+                  <p className="text-sm text-gray-500">
+                    Optional. Coupon only applies up to this cart amount.
+                  </p>
+                  <Input
+                    id="maxSpend"
+                    name="maxSpend"
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    placeholder="No maximum"
+                    value={formData.maxSpend}
+                    onChange={handleInputChange}
+                  />
+                  {errors.maxSpend && (
+                    <p className="text-sm text-red-600">{errors.maxSpend}</p>
+                  )}
+                </div>
+              </div>
+              <div className="grid gap-2">
+                <Label htmlFor="allowedEmails">Allowed emails (optional)</Label>
+                <p className="text-sm text-gray-500">
+                  Restrict this coupon to specific customer emails. Separate multiple emails with commas or new lines.
+                </p>
+                <Textarea
+                  id="allowedEmails"
+                  name="allowedEmails"
+                  rows={3}
+                  placeholder="customer@example.com, vip@example.com"
+                  value={formData.allowedEmails}
+                  onChange={handleInputChange}
+                />
+                {errors.allowedEmails && (
+                  <p className="text-sm text-red-600">{errors.allowedEmails}</p>
+                )}
+              </div>
             </CardContent>
           </Card>
 
@@ -568,10 +731,16 @@ export default function CouponForm() {
                 <Input
                   id="usageLimit"
                   name="usageLimit"
+                  type="number"
+                  min="1"
+                  step="1"
                   placeholder="Unlimited usage"
                   value={formData.usageLimit}
                   onChange={handleInputChange}
                 />
+                {errors.usageLimit && (
+                  <p className="text-sm text-red-600">{errors.usageLimit}</p>
+                )}
               </div>
               <div className="grid gap-2">
                 <Label htmlFor="perUserLimit">Usage limit per user</Label>
@@ -581,10 +750,16 @@ export default function CouponForm() {
                 <Input
                   id="perUserLimit"
                   name="perUserLimit"
-                  placeholder="Unlimited usage"
+                  type="number"
+                  min="1"
+                  step="1"
+                  placeholder="1"
                   value={formData.perUserLimit}
                   onChange={handleInputChange}
                 />
+                {errors.perUserLimit && (
+                  <p className="text-sm text-red-600">{errors.perUserLimit}</p>
+                )}
               </div>
             </CardContent>
           </Card>
@@ -593,9 +768,11 @@ export default function CouponForm() {
           <div className="flex justify-end">
             <Button
               type="submit"
-              className="bg-orange-600 text-white hover:bg-orange-700 px-8 py-3 w-full sm:w-auto text-lg"
+              disabled={isSubmitting}
+              className="bg-orange-600 text-white hover:bg-orange-700 px-8 py-3 w-full sm:w-auto text-lg disabled:opacity-60"
             >
-              Submit Coupon <ArrowRight className="h-5 w-5 ml-2" />
+              {isSubmitting ? 'Submitting…' : 'Submit Coupon'}{' '}
+              {!isSubmitting && <ArrowRight className="h-5 w-5 ml-2" />}
             </Button>
           </div>
         </form>

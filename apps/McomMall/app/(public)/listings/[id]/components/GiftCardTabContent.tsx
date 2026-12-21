@@ -5,6 +5,7 @@ import { GiftCardTemplate } from '@/service/gift-card/types';
 import { Button } from '@/components/ui/button';
 import { useRouter } from 'next/navigation';
 import { Gift, ShieldCheck } from 'lucide-react';
+import { resolveCardImage } from '@/lib/card-image';
 
 interface GiftCardTabContentProps {
   businessId: string;
@@ -40,19 +41,32 @@ export default function GiftCardTabContent({ businessId }: GiftCardTabContentPro
 
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-8">
-      {templates.map((template) => (
+      {templates.map((template) => {
+        const backgroundImage = resolveCardImage(template);
+        return (
         <div
           key={template.id}
           className="group relative aspect-[1.58/1] w-full transition-transform duration-300 hover:scale-[1.02]"
         >
           {/* The "Card" Body */}
           <div className="absolute inset-0 rounded-[2rem] overflow-hidden shadow-2xl transition-all duration-500 group-hover:scale-[1.02] group-hover:shadow-orange-500/10 border border-white/20">
-            <img
-              src={template.backgroundImageUrl || 'https://images.unsplash.com/photo-1556742044-3c52d6e88c62?auto=format&fit=crop&w=800&q=80'}
-              alt={template.name}
-              loading="lazy"
-              className="absolute inset-0 h-full w-full object-cover transition-transform duration-1000 group-hover:scale-110"
-            />
+            {backgroundImage ? (
+              <img
+                src={backgroundImage}
+                alt={template.name}
+                loading="lazy"
+                className="absolute inset-0 h-full w-full object-cover transition-transform duration-1000 group-hover:scale-110"
+              />
+            ) : (
+              <div
+                className="absolute inset-0 bg-gradient-to-br from-orange-500 via-amber-500 to-red-600"
+                style={
+                  template.backgroundColor
+                    ? { backgroundImage: 'none', backgroundColor: template.backgroundColor }
+                    : undefined
+                }
+              />
+            )}
 
             {/* Gradient Overlays */}
             <div className="absolute inset-0 bg-gradient-to-br from-black/40 via-transparent to-black/60" />
@@ -103,7 +117,8 @@ export default function GiftCardTabContent({ businessId }: GiftCardTabContentPro
             </div>
           </div>
         </div>
-      ))}
+        );
+      })}
     </div>
   );
 }

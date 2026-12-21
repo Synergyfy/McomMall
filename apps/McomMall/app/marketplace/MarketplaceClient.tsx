@@ -63,6 +63,7 @@ import {
   useGetPublicBusinesses,
   useResolveMarketplaceLocation,
 } from '@/service/marketplace/discovery';
+import { resolveCardImage } from '@/lib/card-image';
 import {
   SidebarBanner,
   PageMetaDto,
@@ -108,6 +109,10 @@ type MarketItem = {
   image?: string;
   url?: string;
   backgroundImage?: string | null;
+  backgroundImageUrl?: string | null;
+  backgroundColor?: string | null;
+  textColor?: string | null;
+  logoUrl?: string | null;
   media?: string[] | null;
   category?: string;
 };
@@ -711,13 +716,7 @@ export default function MarketplaceClient({
   const mapToDisplayItem = (item: MarketItem, type: string) => {
     const title = item.title || item.name || 'Untitled';
     let price = item.price || item.amount || item.fixedAmounts?.[0] || 0;
-    const image =
-      item.imageUrl ||
-      item.image ||
-      item.url ||
-      item.backgroundImage ||
-      (item.media && item.media[0]) ||
-      '/placeholder.png';
+    const image = resolveCardImage(item) || '/placeholder.png';
     const id = item.id;
     const category = item.category || type;
 
@@ -762,6 +761,12 @@ export default function MarketplaceClient({
         (item as any).expiry_date ||
         (item as any).expiresAt ||
         (item as any).expires_at,
+      backgroundImageUrl: item.backgroundImageUrl ?? undefined,
+      backgroundImage: item.backgroundImage ?? undefined,
+      backgroundColor: item.backgroundColor,
+      textColor: item.textColor,
+      logoUrl: item.logoUrl ?? undefined,
+      description: (item as any).description,
     } as PromotionalItem;
   };
 
@@ -1067,9 +1072,24 @@ export default function MarketplaceClient({
           )}
         </div>
         <div className="p-4 bg-white">
-          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3 md:gap-4">
+          <div
+            className={
+              type === 'gift-cards'
+                ? 'grid grid-cols-2 gap-3 md:grid-cols-3 md:gap-4 lg:grid-cols-4'
+                : type === 'vouchers' || type === 'coupons'
+                  ? 'grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3 md:gap-4 lg:grid-cols-4'
+                  : 'grid grid-cols-2 gap-3 md:grid-cols-3 md:gap-4 lg:grid-cols-4 xl:grid-cols-5'
+            }
+          >
             {displayItems
-              .slice(0, 5)
+              .slice(
+                0,
+                type === 'vouchers' ||
+                  type === 'gift-cards' ||
+                  type === 'coupons'
+                  ? 4
+                  : 5,
+              )
               .map((item) => renderItemCard(item, 'grid', type))}
           </div>
         </div>
@@ -1883,7 +1903,9 @@ export default function MarketplaceClient({
                   <div
                     className={
                       viewMode === 'grid'
-                        ? 'grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-4 gap-3 md:gap-4'
+                        ? listingType === 'vouchers' || listingType === 'coupons'
+                          ? 'grid grid-cols-1 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-4 gap-3 md:gap-4 sm:grid-cols-2'
+                          : 'grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-4 gap-3 md:gap-4'
                         : 'flex flex-col gap-4'
                     }
                   >

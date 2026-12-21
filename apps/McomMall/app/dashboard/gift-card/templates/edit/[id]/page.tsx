@@ -39,8 +39,6 @@ const EditGiftCardTemplatePage = () => {
   const [fixedAmountInput, setFixedAmountInput] = useState('');
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [imagePreview, setImagePreview] = useState<string | null>(null);
-  const [logoFile, setLogoFile] = useState<File | null>(null);
-  const [logoPreview, setLogoPreview] = useState<string | null>(null);
 
   // Spending Locations States & Data
   const { data: allListingsData } = useGetAllListings({ page: 1, limit: 100 });
@@ -99,20 +97,28 @@ const EditGiftCardTemplatePage = () => {
         minCustomAmount: template.minCustomAmount,
         maxCustomAmount: template.maxCustomAmount,
         allowReloading: template.allowReloading,
-        logoUrl: template.logoUrl || undefined,
+        allowGifting: template.allowGifting,
+        allowSharing: template.allowSharing,
+        maxReloadAmount:
+          template.maxReloadAmount ??
+          (template.allowReloading ? 500 : undefined),
+        maxSharers:
+          template.maxSharers ?? (template.allowSharing ? 3 : undefined),
       });
       if (template.backgroundImageUrl) {
         setImagePreview(template.backgroundImageUrl);
-      }
-      if (template.logoUrl) {
-        setLogoPreview(template.logoUrl);
       }
     }
   }, [template]);
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
     const { name, value } = e.target;
-    if (name === "minCustomAmount" || name === "maxCustomAmount") {
+    if (
+      name === 'minCustomAmount' ||
+      name === 'maxCustomAmount' ||
+      name === 'maxReloadAmount' ||
+      name === 'maxSharers'
+    ) {
       const parsedValue = parseFloat(value);
       setFormData((prev) => ({
         ...prev,
@@ -127,8 +133,28 @@ const EditGiftCardTemplatePage = () => {
     setFormData((prev) => ({ ...prev, [field]: hex }));
   };
 
-  const handleSwitchChange = (checked: boolean, field: 'allowCustomAmount' | 'allowReloading') => {
-    setFormData((prev) => ({ ...prev, [field]: checked }));
+  const handleSwitchChange = (
+    checked: boolean,
+    field: 'allowCustomAmount' | 'allowReloading' | 'allowGifting' | 'allowSharing',
+  ) => {
+    setFormData((prev) => {
+      const next = { ...prev, [field]: checked };
+      if (
+        field === 'allowReloading' &&
+        checked &&
+        (!prev.maxReloadAmount || prev.maxReloadAmount <= 0)
+      ) {
+        next.maxReloadAmount = 500;
+      }
+      if (
+        field === 'allowSharing' &&
+        checked &&
+        (!prev.maxSharers || prev.maxSharers < 1)
+      ) {
+        next.maxSharers = 3;
+      }
+      return next;
+    });
   };
 
   const handleImageChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -157,29 +183,6 @@ const EditGiftCardTemplatePage = () => {
       delete newErrors.backgroundImageUrl;
       return newErrors;
     });
-  };
-
-  const handleLogoChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) {
-      setLogoFile(null);
-      setLogoPreview(null);
-      setFormData(prev => ({ ...prev, logoUrl: '' }));
-      return;
-    }
-
-    const prepared = await cropImage(file, {
-      showAspectOptions: true,
-      title: 'Crop business logo',
-      description: 'Keep the full logo or crop to a tidy shape.',
-      maxDimension: 1200,
-    });
-    if (!prepared) return;
-
-    setLogoFile(prepared);
-    setLogoPreview(URL.createObjectURL(prepared));
-    setFormData(prev => ({ ...prev, logoUrl: URL.createObjectURL(prepared) }));
   };
 
   const handleFixedAmountKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -220,6 +223,18 @@ const EditGiftCardTemplatePage = () => {
       if (formData.minCustomAmount && formData.maxCustomAmount && formData.minCustomAmount >= formData.maxCustomAmount) {
         newErrors.maxCustomAmount = "Maximum amount must be greater than the minimum amount.";
       }
+    }
+    if (formData.allowReloading && (!formData.maxReloadAmount || formData.maxReloadAmount <= 0)) {
+      newErrors.maxReloadAmount = "Maximum reload amount must be greater than £0.";
+    }
+    if (
+      formData.allowSharing &&
+      (!formData.maxSharers ||
+        !Number.isInteger(formData.maxSharers) ||
+        formData.maxSharers < 1)
+    ) {
+      newErrors.maxSharers =
+        "Maximum number of people to share with must be a whole number of at least 1.";
     }
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
@@ -266,33 +281,6 @@ const EditGiftCardTemplatePage = () => {
       }
     } else {
       submissionData.backgroundImageUrl = template?.backgroundImageUrl || undefined;
-    }
-
-    if (logoFile) {
-      const uploadFormData = new FormData();
-      uploadFormData.append('file', logoFile);
-
-      try {
-        const response = await fetch('/api/upload/gift-card', {
-          method: 'POST',
-          body: uploadFormData,
-        });
-
-        if (!response.ok) {
-          throw new Error('Logo upload failed');
-        }
-
-        const result = await response.json();
-        submissionData.logoUrl = result.secure_url;
-
-      } catch (error) {
-        console.error("Logo upload error:", error);
-        toast.error("Logo upload failed. Please try again.");
-        setIsUploading(false);
-        return;
-      }
-    } else {
-      submissionData.logoUrl = template?.logoUrl || undefined;
     }
 
     updateTemplate({ id, templateData: submissionData }, {
@@ -431,13 +419,10 @@ const EditGiftCardTemplatePage = () => {
               </div>
 
               <div>
-                <Label htmlFor="logo">Business Logo (optional)</Label>
-                <Input id="logo" type="file" accept="image/*" onChange={handleLogoChange} className="mt-1" disabled={isUpdating || isUploading || isFetching} />
-                {logoPreview && (
-                  <div className="mt-4">
-                    <img src={logoPreview} alt="Logo preview" className="w-24 h-24 object-contain rounded-md border" />
-                  </div>
-                )}
+                <p className="text-xs text-gray-500">
+                  Your verified business logo is used automatically on this
+                  template.
+                </p>
               </div>
 
               <div>
@@ -483,6 +468,63 @@ const EditGiftCardTemplatePage = () => {
                 <Switch id="allowReloading" checked={!!formData.allowReloading} onCheckedChange={(checked) => handleSwitchChange(checked, 'allowReloading')} />
                 <Label htmlFor="allowReloading">Allow Reloading</Label>
               </div>
+
+              <div className="flex items-center space-x-2">
+                <Switch id="allowGifting" checked={!!formData.allowGifting} onCheckedChange={(checked) => handleSwitchChange(checked, 'allowGifting')} />
+                <Label htmlFor="allowGifting">Allow Gifting To Someone Else</Label>
+              </div>
+
+              <div className="flex items-center space-x-2">
+                <Switch id="allowSharing" checked={!!formData.allowSharing} onCheckedChange={(checked) => handleSwitchChange(checked, 'allowSharing')} />
+                <Label htmlFor="allowSharing">Allow Sharing With Friends</Label>
+              </div>
+
+              {(formData.allowReloading || formData.allowSharing) && (
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  {formData.allowReloading && (
+                    <div>
+                      <Label htmlFor="maxReloadAmount">Maximum Reload Amount (£)</Label>
+                      <Input
+                        id="maxReloadAmount"
+                        name="maxReloadAmount"
+                        type="number"
+                        min="0.01"
+                        step="0.01"
+                        value={formData.maxReloadAmount ?? ''}
+                        onChange={handleInputChange}
+                        className="mt-1"
+                      />
+                      <p className="mt-1 text-xs text-gray-500">
+                        Maximum amount a customer can add in one reload.
+                      </p>
+                      {errors.maxReloadAmount && (
+                        <p className="text-red-500 text-xs mt-1">{errors.maxReloadAmount}</p>
+                      )}
+                    </div>
+                  )}
+                  {formData.allowSharing && (
+                    <div>
+                      <Label htmlFor="maxSharers">Maximum People To Share With</Label>
+                      <Input
+                        id="maxSharers"
+                        name="maxSharers"
+                        type="number"
+                        min="1"
+                        step="1"
+                        value={formData.maxSharers ?? ''}
+                        onChange={handleInputChange}
+                        className="mt-1"
+                      />
+                      <p className="mt-1 text-xs text-gray-500">
+                        Maximum number of friends a buyer can invite to share this card.
+                      </p>
+                      {errors.maxSharers && (
+                        <p className="text-red-500 text-xs mt-1">{errors.maxSharers}</p>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
 
               {formData.allowCustomAmount && (
                 <div className="grid grid-cols-2 gap-4">

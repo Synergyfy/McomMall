@@ -14,6 +14,7 @@ import { CouponProduct } from '@/service/coupon-products/types';
 import { Coupon } from '@/service/my-coupons/types';
 import { useGetPublicCouponProductDetails, useGetPublicCouponDetails } from '@/service/coupon-products/hooks';
 import { PromotionalItem } from '@/lib/listing-data';
+import { resolveCardImage } from '@/lib/card-image';
 import VoucherCard from '@/components/marketplace/VoucherCard';
 
 export default function CouponPage() {
@@ -78,16 +79,13 @@ export default function CouponPage() {
 
     const codeDisplay = (displayCoupon as any).couponCode || (cachedItem ? 'Login to view code' : 'N/A');
 
-    const images = (displayCoupon as any).media && (displayCoupon as any).media.length > 0
-        ? (displayCoupon as any).media
-        : (displayCoupon.backgroundImage
-            ? [displayCoupon.backgroundImage]
-            : ((displayCoupon as any).imageUrl ? [(displayCoupon as any).imageUrl] : ['/placeholder.png']));
+    const cardImage = resolveCardImage(displayCoupon as any) || '/placeholder.png';
 
     const promotionalItemFormat: PromotionalItem = {
         id: displayCoupon?.id || '',
         title: title,
-        image: images[0] || '/placeholder.png',
+        description,
+        image: cardImage,
         category: 'Coupon',
         price: (displayCoupon as any)?.price || 0,
         items_left: 1,
@@ -95,7 +93,9 @@ export default function CouponPage() {
         bonusAmount: displayCoupon?.bonusAmount ?? undefined,
         bonusThreshold: displayCoupon?.bonusThreshold ?? undefined,
         link: '#',
-        expiryDate: displayCoupon?.expiryDays?.toString()
+        expiryDate: displayCoupon?.expiryDays?.toString(),
+        backgroundImage: (displayCoupon as any)?.backgroundImage ?? undefined,
+        textColor: (displayCoupon as any)?.textColor ?? undefined,
     };
 
     return (

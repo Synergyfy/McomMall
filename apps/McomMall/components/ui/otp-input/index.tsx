@@ -12,10 +12,11 @@ export default function OTPInput({ length = 6, value, onChange }: OTPInputProps)
   const inputsRef = useRef<(HTMLInputElement | null)[]>([]);
 
   useEffect(() => {
-    // Sync internal state with external value if it changes externally (e.g. paste)
-    if (value && value.length === length) {
-        setOtp(value.split(''));
-    }
+    // Sync internal state with external value if it changes externally (e.g.
+    // paste, reset when the dialog reopens).
+    const next = value ? value.split('').slice(0, length) : [];
+    while (next.length < length) next.push('');
+    setOtp(next);
   }, [value, length]);
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>, index: number) => {

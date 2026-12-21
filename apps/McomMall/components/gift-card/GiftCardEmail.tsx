@@ -11,9 +11,12 @@ interface GiftCardEmailProps {
     design: {
       assetUrl: string | null;
       customImage: string | null;
+      backgroundImageUrl?: string | null;
+      logoUrl?: string | null;
       title: string;
       titleColor: string;
       cardColor: string;
+      additionalContent?: string;
       redeemButtonText: string;
       redeemButtonColor: string;
       redeemButtonTextColor: string;
@@ -24,6 +27,8 @@ interface GiftCardEmailProps {
 
 const GiftCardEmail = ({ formData, isPlaceholder }: GiftCardEmailProps) => {
   const { design, amount, recipientName, personalMessage } = formData;
+  const backgroundImage =
+    design.customImage || design.assetUrl || design.backgroundImageUrl || null;
 
   const containerStyle: React.CSSProperties = {
     fontFamily: "Arial, sans-serif",
@@ -40,6 +45,11 @@ const GiftCardEmail = ({ formData, isPlaceholder }: GiftCardEmailProps) => {
 
   const cardStyle: React.CSSProperties = {
     backgroundColor: design.cardColor,
+    backgroundImage: backgroundImage
+      ? `linear-gradient(rgba(0,0,0,0.35), rgba(0,0,0,0.45)), url(${backgroundImage})`
+      : undefined,
+    backgroundSize: "cover",
+    backgroundPosition: "center",
     color: design.titleColor,
     borderRadius: "15px",
     padding: "20px",
@@ -69,19 +79,6 @@ const GiftCardEmail = ({ formData, isPlaceholder }: GiftCardEmailProps) => {
   return (
     <div style={containerStyle}>
       <div style={headerStyle}>
-        {design.customImage ? (
-          <img
-            src={design.customImage}
-            alt="Custom design"
-            style={{ maxWidth: "150px", borderRadius: "8px" }}
-          />
-        ) : design.assetUrl ? (
-          <img
-            src={design.assetUrl}
-            alt="Selected design"
-            style={{ maxWidth: "150px", borderRadius: "8px" }}
-          />
-        ) : null}
         <h1 style={{ color: design.titleColor }}>{design.title}</h1>
       </div>
 
@@ -90,14 +87,44 @@ const GiftCardEmail = ({ formData, isPlaceholder }: GiftCardEmailProps) => {
           style={{
             display: "flex",
             justifyContent: "space-between",
-            alignItems: "center",
+            alignItems: "flex-start",
+            gap: "12px",
           }}
         >
-          <h2 style={{ fontSize: "24px", fontWeight: "bold" }}>GIFT CARD</h2>
-          <span style={{ fontSize: "28px", fontWeight: "bold" }}>
-            {CURRENCY}
-            {amount}
-          </span>
+          <div>
+            <h2 style={{ fontSize: "24px", fontWeight: "bold" }}>GIFT CARD</h2>
+            {design.additionalContent && (
+              <p style={{ marginTop: "8px", fontSize: "12px", opacity: 0.85 }}>
+                {design.additionalContent}
+              </p>
+            )}
+          </div>
+          {design.logoUrl && (
+            <img
+              src={design.logoUrl}
+              alt=""
+              style={{
+                width: "40px",
+                height: "40px",
+                objectFit: "contain",
+                backgroundColor: "#ffffff",
+                borderRadius: "8px",
+                padding: "4px",
+                flexShrink: 0,
+              }}
+            />
+          )}
+        </div>
+        <div
+          style={{
+            marginTop: "12px",
+            textAlign: "right",
+            fontSize: "28px",
+            fontWeight: "bold",
+          }}
+        >
+          {CURRENCY}
+          {amount}
         </div>
         <div style={{ marginTop: "20px", textAlign: "center" }}>
           <p
