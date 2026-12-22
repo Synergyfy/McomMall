@@ -8,6 +8,7 @@ import {
   ArrowLeft,
   Check,
   ChevronsUpDown,
+  HelpCircle,
   ImagePlus,
   Info,
   X,
@@ -37,6 +38,11 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from '@/components/ui/popover';
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 
 type SpendingLocation = {
@@ -634,20 +640,48 @@ export function GiftCardTemplateForm({ template }: GiftCardTemplateFormProps) {
                 </span>
               </span>
             </label>
-            <label className="flex items-start gap-2 text-sm text-gray-700">
+            <div className="flex items-start gap-2 text-sm text-gray-700">
               <input
+                id="allowSharing"
                 type="checkbox"
                 className="mt-0.5"
                 checked={allowSharing}
                 onChange={(event) => setAllowSharing(event.target.checked)}
               />
               <span>
-                <span className="font-semibold">Allow sharing</span>
+                <span className="flex items-center gap-1.5">
+                  <label
+                    htmlFor="allowSharing"
+                    className="cursor-pointer font-semibold"
+                  >
+                    Allow sharing with friends and family
+                  </label>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <button
+                        type="button"
+                        aria-label="How sharing with friends and family works"
+                        className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-gray-400 transition-colors hover:text-orange-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-200"
+                      >
+                        <HelpCircle className="h-3.5 w-3.5" />
+                      </button>
+                    </TooltipTrigger>
+                    <TooltipContent
+                      side="top"
+                      className="max-w-64 px-3 py-2 text-xs leading-relaxed font-medium"
+                    >
+                      After a purchase, the card owner can invite friends and
+                      family by email from their gift card history. Invitees
+                      must accept before they can spend from the balance, and
+                      the owner can revoke access at any time.
+                    </TooltipContent>
+                  </Tooltip>
+                </span>
                 <span className="block text-[11px] text-gray-500">
-                  Buyers can invite friends who must accept first.
+                  Buyers can invite friends and family who must accept first.
                 </span>
               </span>
-            </label>
+            </div>
           </div>
 
           {(allowReloading || allowSharing) && (
@@ -684,8 +718,8 @@ export function GiftCardTemplateForm({ template }: GiftCardTemplateFormProps) {
                     className="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2 text-sm"
                   />
                   <p className="mt-1 text-[11px] text-gray-400">
-                    The maximum number of friends a buyer can invite to share
-                    this card.
+                    The maximum number of friends and family a buyer can invite
+                    to share this card.
                   </p>
                 </div>
               )}
