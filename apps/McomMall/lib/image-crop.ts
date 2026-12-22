@@ -193,6 +193,100 @@ export async function cropSourceToFile(
   });
 }
 
+export interface CompressImageOptions {
+  /** Target maximum output size in bytes. */
+  maxBytes: number;
+  /** Largest output side in pixels. Defaults to 1600. */
+  maxDimension?: number;
+  /** Starting JPEG quality between 0 and 1. Defaults to 0.85. */
+  quality?: number;
+  /** File name used for the compressed output. */
+  fileName?: string;
+}
+
+function canvasToJpegBlob(
+  canvas: HTMLCanvasElement,
+  quality: number,
+): Promise<Blob | null> {
+  return new Promise((resolve) => {
+    canvas.toBlob(resolve, 'image/jpeg', quality);
+  });
+}
+
+/**
+ * Resize and re-encode an image in the browser until it fits under `maxBytes`.
+ *
+ * Large phone photos (3–5 MB+) are normal inputs for gift-card artwork, but
+ * sending them raw to a VPS behind nginx (default 1 MB request limit) fails
+ * with 413. Compressing first keeps uploads and purchase payloads small.
+ */
+export async function compressImageToMaxBytes(
+  file: File,
+  options: CompressImageOptions,
+): Promise<File> {
+  const src = URL.createObjectURL(file);
+  try {
+    const image = await loadImageElement(src);
+    const maxDimension = options.maxDimension ?? 1600;
+    const naturalWidth = image.naturalWidth || maxDimension;
+    const naturalHeight = image.naturalHeight || maxDimension;
+    const initialScale = Math.min(
+      1,
+      maxDimension / Math.max(naturalWidth, naturalHeight),
+    );
+
+    let width = Math.max(1, Math.round(naturalWidth * initialScale));
+    let height = Math.max(1, Math.round(naturalHeight * initialScale));
+    let quality = options.quality ?? 0.85;
+    let blob: Blob | null = null;
+
+    for (let attempt = 0; attempt < 14; attempt += 1) {
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) throw new Error('Your browser could not process this image.');
+
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      // Flatten transparency onto white when re-encoding as JPEG.
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, width, height);
+      ctx.drawImage(image, 0, 0, width, height);
+
+      blob = await canvasToJpegBlob(canvas, quality);
+      if (blob && blob.size <= options.maxBytes) break;
+
+      if (quality > 0.5) {
+        quality = Math.max(0.5, quality - 0.1);
+      } else if (Math.max(width, height) > 640) {
+        width = Math.max(1, Math.round(width * 0.8));
+        height = Math.max(1, Math.round(height * 0.8));
+        quality = 0.7;
+      } else {
+        break;
+      }
+    }
+
+    if (!blob) throw new Error('Your browser could not process this image.');
+    if (blob.size > options.maxBytes) {
+      if (file.size <= options.maxBytes) return file;
+      throw new Error('This image could not be compressed below the upload limit.');
+    }
+
+    const base =
+      (options.fileName || file.name || 'image')
+        .replace(/\.[^.]+$/, '')
+        .trim() || 'image';
+    return new File([blob], `${base}.jpg`, {
+      type: 'image/jpeg',
+      lastModified: Date.now(),
+    });
+  } finally {
+    URL.revokeObjectURL(src);
+  }
+}
+
 /** Crop a local File into a new File. Falls back to the original on failure. */
 export async function cropFile(
   file: File,

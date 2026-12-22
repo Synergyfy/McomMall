@@ -22,6 +22,7 @@ export interface GiftCardTemplate {
   bonusAmount?: number;
   media?: string[] | null;
   logoUrl?: string | null;
+  businessName?: string | null;
   spendingLocations?: { id: string; label: string; type: string }[] | null;
   previewSvg?: string | null;
   approvalStatus?: 'pending' | 'approved' | 'rejected';

@@ -478,6 +478,7 @@ export class GiftCardService {
   ): Promise<{
     buyer: User;
     buyerEmail: string;
+    buyerName: string;
     recipientEmail: string;
     recipientName: string;
     isGift: boolean;
@@ -506,7 +507,7 @@ export class GiftCardService {
       'Recipient';
     const recipientName =
       details.recipientName?.trim() || (isGift ? 'Recipient' : buyerName);
-    return { buyer, buyerEmail, recipientEmail, recipientName, isGift };
+    return { buyer, buyerEmail, buyerName, recipientEmail, recipientName, isGift };
   }
 
   /** Public helper for callers that commit purchases outside this service. */
@@ -1030,6 +1031,16 @@ export class GiftCardService {
               : undefined,
             recipientEmail: purchaseRecipient.recipientEmail,
             recipientName: purchaseRecipient.recipientName,
+            senderName:
+              purchaseDetails.senderName?.trim() ||
+              (purchaseRecipient.isGift
+                ? purchaseRecipient.buyerName
+                : purchaseDetails.senderName),
+            senderEmail:
+              purchaseDetails.senderEmail?.trim() ||
+              (purchaseRecipient.isGift
+                ? purchaseRecipient.buyerEmail
+                : purchaseDetails.senderEmail),
             businessId: business.id,
           };
 
@@ -2067,6 +2078,9 @@ export class GiftCardService {
         if (!template.logoUrl) template.logoUrl = logoUrl;
       });
     }
+    templates.forEach((template) => {
+      template.businessName = business.businessName;
+    });
     const locked = await this.quotaLockService.getLockedIdSetForUser(ownerId, [
       'gift_card_template',
     ]);
@@ -2149,6 +2163,16 @@ export class GiftCardService {
         ...purchaseDto,
         recipientEmail: purchaseRecipient.recipientEmail,
         recipientName: purchaseRecipient.recipientName,
+        senderName:
+          purchaseDto.senderName?.trim() ||
+          (purchaseRecipient.isGift
+            ? purchaseRecipient.buyerName
+            : purchaseDto.senderName),
+        senderEmail:
+          purchaseDto.senderEmail?.trim() ||
+          (purchaseRecipient.isGift
+            ? purchaseRecipient.buyerEmail
+            : purchaseDto.senderEmail),
       };
 
       const dv = await this.digitalValueService.create(
@@ -2785,16 +2809,30 @@ export class GiftCardService {
   public async sendGiftCardEmail(giftCardId: string): Promise<void> {
     const giftCard = await this.giftCardRepository.findOne({
       where: { id: giftCardId },
-      relations: ['purchaseBusiness', 'template'],
+      relations: ['purchaseBusiness', 'template', 'purchaser'],
     });
     if (!giftCard) return;
     const recipientEmail = giftCard.recipientEmail;
     if (!recipientEmail) return;
 
+    const purchaserName =
+      `${giftCard.purchaser?.firstName ?? ''} ${giftCard.purchaser?.lastName ?? ''}`.trim() ||
+      giftCard.purchaser?.name ||
+      undefined;
+    const purchaserEmail = this.normalizeEmail(giftCard.purchaser?.email);
+    const isGiftCard = Boolean(
+      purchaserEmail &&
+        recipientEmail &&
+        purchaserEmail !== this.normalizeEmail(recipientEmail),
+    );
+
     await this.emailService.sendGiftCardEmail({
       to: recipientEmail,
       recipientName: giftCard.recipientName,
-      senderName: giftCard.senderName || giftCard.purchaseBusiness?.businessName,
+      senderName:
+        giftCard.senderName ||
+        (isGiftCard ? purchaserName : undefined) ||
+        giftCard.purchaseBusiness?.businessName,
       businessName: giftCard.purchaseBusiness?.businessName,
       amount: Number(giftCard.initialBalance),
       currency: giftCard.currency,
@@ -3625,6 +3663,7 @@ export class GiftCardService {
       template.logoUrl =
         business.logoUrl || template.owner?.profilePictureUrl || null;
     }
+    template.businessName = business.businessName;
     return template;
   }
 

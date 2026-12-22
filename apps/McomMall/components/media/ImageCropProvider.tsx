@@ -138,6 +138,8 @@ export function ImageCropProvider({
           cropShape={request.options.cropShape}
           title={request.options.title}
           description={request.options.description}
+          maxDimension={request.options.maxDimension}
+          quality={request.options.quality}
           onClose={() => settle(null)}
           onUseOriginal={
             request.options.allowOriginal === false

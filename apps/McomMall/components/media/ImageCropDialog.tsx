@@ -48,6 +48,10 @@ export interface ImageCropDialogProps {
   cropShape?: 'rect' | 'round';
   title?: string;
   description?: string;
+  /** Largest output side in pixels. Defaults to 2400. */
+  maxDimension?: number;
+  /** JPEG/WEBP quality between 0 and 1. Defaults to 0.9. */
+  quality?: number;
   /**
    * Called with the cropped file. The dialog closes itself after the file has
    * been produced, so callers can upload immediately afterwards.
@@ -78,6 +82,8 @@ export function ImageCropDialog({
   cropShape = 'rect',
   title = 'Crop image',
   description = 'Pinch or scroll to zoom, then drag to position the crop.',
+  maxDimension,
+  quality,
   onCrop,
   onUseOriginal,
   onClose,
@@ -149,6 +155,8 @@ export function ImageCropDialog({
       const file = await cropSourceToFile(src, pixels, {
         fileName,
         mimeType,
+        maxDimension,
+        quality,
         crossOrigin: /^https?:/i.test(src),
       });
       onCrop(file);

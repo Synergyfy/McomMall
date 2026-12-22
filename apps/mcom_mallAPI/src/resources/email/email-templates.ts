@@ -121,26 +121,72 @@ export function giftCardEmailHtml(context: {
       })
     : null;
 
-  let content = `
-    <p style="margin:0 0 16px;font-size:16px;line-height:1.7;color:#3f3329;">Hi ${escapeHtml(
-      context.recipientName || 'there',
-    )},</p>
-    <p style="margin:0 0 18px;font-size:16px;line-height:1.7;color:#3f3329;">
-      <strong>${escapeHtml(sender)}</strong> has sent you a gift card${
-        context.businessName ? ` from <strong>${escapeHtml(context.businessName)}</strong>` : ''
-      }.
-    </p>`;
+  const howToUse = infoPanel(
+    `<div style="font-size:14px;line-height:1.7;color:#3f3329;">
+      <strong>How to use it</strong>
+      <ol style="margin:8px 0 0;padding-left:20px;">
+        <li>Sign in to MCOM Mall (or create an account with this email address).</li>
+        <li>Open <strong>Dashboard → History → Gift Cards</strong>.</li>
+        <li>Reveal the code with the eye button and use it at checkout.</li>
+      </ol>
+      ${expiry ? `<p style="margin:12px 0 0;color:#8a7a6c;">Valid until <strong>${escapeHtml(expiry)}</strong>.</p>` : ''}
+    </div>`,
+    '#f8fafc',
+    '#e2e8f0',
+  );
+
+  let content = '';
 
   if (context.customHtml) {
     const custom = context.customHtml
       .replace(/GEN_GIFT_CARD_CODE/g, escapeHtml(context.code))
       .replace(/href="#"/g, `href="${escapeHtml(context.viewUrl || '#')}"`);
+    // Current purchase-flow HTML is the complete email body (greeting, card,
+    // recipient/sender details, personal message and CTA). Older stored HTML
+    // only contained the card block, so keep wrapping it with the intro.
+    const isCurrentCustomHtml = context.customHtml.includes(
+      'data-gift-card-email="true"',
+    );
+
+    if (!isCurrentCustomHtml) {
+      content += `
+        <p style="margin:0 0 16px;font-size:16px;line-height:1.7;color:#3f3329;">Hi ${escapeHtml(
+          context.recipientName || 'there',
+        )},</p>
+        <p style="margin:0 0 18px;font-size:16px;line-height:1.7;color:#3f3329;">
+          <strong>${escapeHtml(sender)}</strong> has sent you a gift card${
+            context.businessName ? ` from <strong>${escapeHtml(context.businessName)}</strong>` : ''
+          }.
+        </p>`;
+    }
+
     content += `<div style="margin:18px 0;">${custom}</div>`;
+
     if (!context.customHtml.includes('GEN_GIFT_CARD_CODE')) {
       content += codeBox(context.code, 'Gift card code');
     }
+
+    if (!isCurrentCustomHtml && context.personalMessage) {
+      content += infoPanel(
+        `<div style="font-size:11px;letter-spacing:2px;text-transform:uppercase;color:#c2410c;font-weight:800;margin-bottom:8px;">Personal message</div>
+         <div style="font-size:15px;line-height:1.7;color:#3f3329;font-style:italic;">&ldquo;${escapeHtml(
+           context.personalMessage,
+         )}&rdquo;</div>
+         <div style="margin-top:10px;font-size:12px;color:#8a7a6c;">— ${escapeHtml(sender)}</div>`,
+      );
+    }
+
+    content += howToUse;
   } else {
-    content += `
+    content = `
+      <p style="margin:0 0 16px;font-size:16px;line-height:1.7;color:#3f3329;">Hi ${escapeHtml(
+        context.recipientName || 'there',
+      )},</p>
+      <p style="margin:0 0 18px;font-size:16px;line-height:1.7;color:#3f3329;">
+        <strong>${escapeHtml(sender)}</strong> has sent you a gift card${
+          context.businessName ? ` from <strong>${escapeHtml(context.businessName)}</strong>` : ''
+        }.
+      </p>
       <div style="margin:24px 0;padding:28px 24px;border-radius:20px;background-color:#1c140d;background:linear-gradient(135deg,#1c140d 0%,#7c2d12 100%);text-align:center;color:#ffffff;">
         <div style="font-size:11px;letter-spacing:3px;text-transform:uppercase;color:rgba(255,255,255,0.65);font-weight:700;">Gift Card Value</div>
         <div style="margin-top:8px;font-size:40px;font-weight:800;color:#fbbf24;">${escapeHtml(amount)}</div>
@@ -149,37 +195,25 @@ export function giftCardEmailHtml(context: {
         )}</div>
       </div>
       ${codeBox(context.code, 'Gift card code')}`;
-  }
 
-  if (context.personalMessage) {
-    content += infoPanel(
-      `<div style="font-size:11px;letter-spacing:2px;text-transform:uppercase;color:#c2410c;font-weight:800;margin-bottom:8px;">Personal message</div>
-       <div style="font-size:15px;line-height:1.7;color:#3f3329;font-style:italic;">&ldquo;${escapeHtml(
-         context.personalMessage,
-       )}&rdquo;</div>
-       <div style="margin-top:10px;font-size:12px;color:#8a7a6c;">— ${escapeHtml(sender)}</div>`,
-    );
-  }
+    if (context.personalMessage) {
+      content += infoPanel(
+        `<div style="font-size:11px;letter-spacing:2px;text-transform:uppercase;color:#c2410c;font-weight:800;margin-bottom:8px;">Personal message</div>
+         <div style="font-size:15px;line-height:1.7;color:#3f3329;font-style:italic;">&ldquo;${escapeHtml(
+           context.personalMessage,
+         )}&rdquo;</div>
+         <div style="margin-top:10px;font-size:12px;color:#8a7a6c;">— ${escapeHtml(sender)}</div>`,
+      );
+    }
 
-  content += `
-    ${infoPanel(
-      `<div style="font-size:14px;line-height:1.7;color:#3f3329;">
-        <strong>How to use it</strong>
-        <ol style="margin:8px 0 0;padding-left:20px;">
-          <li>Sign in to MCOM Mall (or create an account with this email address).</li>
-          <li>Open <strong>Dashboard → History → Gift Cards</strong>.</li>
-          <li>Reveal the code with the eye button and use it at checkout.</li>
-        </ol>
-        ${expiry ? `<p style="margin:12px 0 0;color:#8a7a6c;">Valid until <strong>${escapeHtml(expiry)}</strong>.</p>` : ''}
-      </div>`,
-      '#f8fafc',
-      '#e2e8f0',
-    )}
-    ${
-      context.viewUrl
-        ? `<div style="margin-top:26px;text-align:center;">${emailButton('Open my gift card', context.viewUrl)}</div>`
-        : ''
-    }`;
+    content += `
+      ${howToUse}
+      ${
+        context.viewUrl
+          ? `<div style="margin-top:26px;text-align:center;">${emailButton('Open my gift card', context.viewUrl)}</div>`
+          : ''
+      }`;
+  }
 
   return renderEmailLayout({
     preheader: `${sender} sent you a ${amount} gift card`,
