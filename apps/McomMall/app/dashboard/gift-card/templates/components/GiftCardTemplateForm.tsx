@@ -23,6 +23,7 @@ import {
 import { useBusinessId } from '@/hooks/useBusinessId';
 import { useGetAllListings } from '@/service/listings/hook';
 import { useImageCrop } from '@/components/media/ImageCropProvider';
+import { compressImageToMaxBytes } from '@/lib/image-crop';
 import {
   Command,
   CommandEmpty,
@@ -195,15 +196,29 @@ export function GiftCardTemplateForm({ template }: GiftCardTemplateFormProps) {
       toast.error('Please choose an image file.');
       return;
     }
-    const prepared = await cropImage(file, {
-      showAspectOptions: true,
-      title: 'Crop gift card background',
-      description: 'Choose the card ratio or keep the full image.',
-      maxDimension: 2400,
-    });
-    if (!prepared) return;
-    setBackgroundFile(prepared);
-    setBackgroundPreview(URL.createObjectURL(prepared));
+    if (file.size > 10 * 1024 * 1024) {
+      toast.error('Please choose an image up to 10MB.');
+      return;
+    }
+    try {
+      const prepared = await cropImage(file, {
+        showAspectOptions: true,
+        title: 'Crop gift card background',
+        description: 'Choose the card ratio or keep the full image.',
+        maxDimension: 1600,
+        quality: 0.85,
+      });
+      if (!prepared) return;
+      const compressed = await compressImageToMaxBytes(prepared, {
+        maxBytes: 900 * 1024,
+        maxDimension: 1600,
+        quality: 0.85,
+      });
+      setBackgroundFile(compressed);
+      setBackgroundPreview(URL.createObjectURL(compressed));
+    } catch (error: any) {
+      toast.error(error?.message || 'Could not prepare that image.');
+    }
   };
 
   const handleSubmit = async (event: React.FormEvent) => {

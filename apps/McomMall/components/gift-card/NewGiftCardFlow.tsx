@@ -2,12 +2,14 @@
 
 import { useState, ChangeEvent, useMemo, useEffect } from "react";
 import ReactDOMServer from "react-dom/server";
+import { toast } from "sonner";
 import { GiftCardTemplate } from "@/service/gift-card/types";
 import NewGiftCardPreview from "./NewGiftCardPreview";
 import Accordion from "./Accordion";
-import { Gift, UploadCloud, User } from "lucide-react";
+import { Gift, Loader2, UploadCloud, User } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { resolveCardImage } from "@/lib/card-image";
+import { compressImageToMaxBytes } from "@/lib/image-crop";
 import GiftCardEmail from "./GiftCardEmail";
 import { useGetGiftCardAssets } from "@/service/hooks/useGiftCardService";
 import { AssetCategory, InitiatePurchaseDto } from "@/service/gift-cards/types";
@@ -43,6 +45,7 @@ const NewGiftCardFlow = ({ template }: NewGiftCardFlowProps) => {
   const [showSuccessAnimation, setShowSuccessAnimation] = useState(false);
   const [purchaseDetails, setPurchaseDetails] = useState<Omit<InitiatePurchaseDto, "paymentProvider"> | null>(null);
   const [customAmountInput, setCustomAmountInput] = useState('');
+  const [isUploadingCustomImage, setIsUploadingCustomImage] = useState(false);
 
   const [formData, setFormData] = useState({
     recipientType: "myself" as "myself" | "someoneElse",
@@ -82,6 +85,16 @@ const NewGiftCardFlow = ({ template }: NewGiftCardFlowProps) => {
   const tomorrow = new Date();
   tomorrow.setDate(tomorrow.getDate() + 1);
   const minDeliveryDate = formatDateInput(tomorrow);
+  const effectiveSenderName = isGift
+    ? formData.senderName.trim() || selfName
+    : selfName || formData.senderName.trim();
+
+  useEffect(() => {
+    if (!selfName) return;
+    setFormData((prev) =>
+      prev.senderName ? prev : { ...prev, senderName: selfName }
+    );
+  }, [selfName]);
 
   const effectiveRecipientName = isGift
     ? formData.recipientName
@@ -244,29 +257,63 @@ const NewGiftCardFlow = ({ template }: NewGiftCardFlowProps) => {
     e.target.value = '';
     if (!file) return;
     if (!file.type.startsWith('image/')) {
+      toast.error('Please choose an image file.');
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      toast.error('Please choose an image up to 10MB.');
       return;
     }
 
-    const prepared = await cropImage(file, {
-      showAspectOptions: true,
-      title: 'Crop gift card image',
-      description: 'Choose a ratio or keep the full image, then tap “Crop & use”.',
-      maxDimension: 2400,
-    });
-    if (!prepared) return;
+    try {
+      const prepared = await cropImage(file, {
+        showAspectOptions: true,
+        title: 'Crop gift card image',
+        description: 'Choose a ratio or keep the full image, then tap “Crop & use”.',
+        maxDimension: 1600,
+        quality: 0.85,
+      });
+      if (!prepared) return;
 
-    const reader = new FileReader();
-    reader.onloadend = () => {
+      setIsUploadingCustomImage(true);
+
+      // Keep the upload comfortably under nginx's default 1 MB request limit
+      // even when the customer starts with a 3–5 MB photo.
+      const compressed = await compressImageToMaxBytes(prepared, {
+        maxBytes: 900 * 1024,
+        maxDimension: 1600,
+        quality: 0.85,
+      });
+
+      const uploadFormData = new FormData();
+      uploadFormData.append('file', compressed);
+      const response = await fetch('/api/upload/gift-card', {
+        method: 'POST',
+        body: uploadFormData,
+      });
+      if (!response.ok) {
+        const payload = await response.json().catch(() => null);
+        throw new Error(payload?.error || 'Could not upload your gift card image.');
+      }
+      const uploaded = await response.json();
+      const imageUrl = uploaded.secure_url || uploaded.url;
+      if (!imageUrl) {
+        throw new Error('The image upload did not return a URL.');
+      }
+
       setFormData((prev) => ({
         ...prev,
         design: {
           ...prev.design,
-          customImage: reader.result as string,
+          customImage: imageUrl,
           assetUrl: null,
         },
       }));
-    };
-    reader.readAsDataURL(prepared);
+    } catch (error: any) {
+      toast.error(error?.message || 'Could not upload your gift card image.');
+    } finally {
+      setIsUploadingCustomImage(false);
+    }
   };
 
   const handleSave = () => {
@@ -276,9 +323,13 @@ const NewGiftCardFlow = ({ template }: NewGiftCardFlowProps) => {
         ...formData,
         recipientName: effectiveRecipientName,
         recipientEmail: effectiveRecipientEmail,
+        senderName: effectiveSenderName,
+        businessName: template.businessName,
+        isGift,
+        expiryPeriodDays: template.expiryPeriodDays,
       };
       const emailHtml = ReactDOMServer.renderToStaticMarkup(
-        <GiftCardEmail formData={emailFormData} isPlaceholder={true} />
+        <GiftCardEmail formData={emailFormData} embedCodeToken />
       );
 
       const selectedAsset = assets?.find(asset => asset.url === formData.design.assetUrl);
@@ -290,7 +341,8 @@ const NewGiftCardFlow = ({ template }: NewGiftCardFlowProps) => {
         recipientName: effectiveRecipientName,
         ...(isGift
           ? {
-              senderName: formData.senderName,
+              senderName: effectiveSenderName,
+              senderEmail: selfEmail || undefined,
               personalMessage: formData.personalMessage,
               ...(formData.delivery.type === "scheduled" &&
               formData.delivery.date
@@ -745,25 +797,54 @@ const NewGiftCardFlow = ({ template }: NewGiftCardFlowProps) => {
                     <div className="mt-2 flex flex-col items-center justify-center w-full h-32 border-2 border-dashed rounded-lg cursor-pointer bg-gray-50 hover:bg-gray-100">
                       <label
                         htmlFor="customImageUpload"
-                        className="flex flex-col items-center justify-center w-full h-full cursor-pointer"
+                        className={cn(
+                          "flex flex-col items-center justify-center w-full h-full cursor-pointer",
+                          isUploadingCustomImage && "cursor-wait opacity-70"
+                        )}
                       >
-                        <UploadCloud className="w-8 h-8 mb-2 text-gray-500" />
-                        <p className="mb-2 text-sm text-gray-500">
-                          <span className="font-semibold">Click to upload</span>{" "}
-                          or drag and drop
-                        </p>
-                        <p className="text-xs text-gray-500">
-                          SVG, PNG, JPG or GIF
-                        </p>
+                        {isUploadingCustomImage ? (
+                          <>
+                            <Loader2 className="w-8 h-8 mb-2 text-orange-600 animate-spin" />
+                            <p className="text-sm text-gray-600">
+                              Uploading your image…
+                            </p>
+                          </>
+                        ) : (
+                          <>
+                            <UploadCloud className="w-8 h-8 mb-2 text-gray-500" />
+                            <p className="mb-2 text-sm text-gray-500">
+                              <span className="font-semibold">Click to upload</span>{" "}
+                              or drag and drop
+                            </p>
+                            <p className="text-xs text-gray-500">
+                              SVG, PNG, JPG or GIF · up to 10MB
+                            </p>
+                          </>
+                        )}
                         <input
                           id="customImageUpload"
                           type="file"
                           className="hidden"
                           onChange={handleCustomImageUpload}
                           accept="image/*"
+                          disabled={isUploadingCustomImage}
                         />
                       </label>
                     </div>
+                    {formData.design.customImage && !isUploadingCustomImage && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setFormData((prev) => ({
+                            ...prev,
+                            design: { ...prev.design, customImage: null },
+                          }))
+                        }
+                        className="mt-2 text-xs font-medium text-red-600 hover:text-red-700"
+                      >
+                        Remove custom image
+                      </button>
+                    )}
                   </div>
                 </div>
               </div>
@@ -944,9 +1025,12 @@ const NewGiftCardFlow = ({ template }: NewGiftCardFlowProps) => {
                 <div className="pt-4">
                   <button
                     onClick={handleSave}
-                    className="w-full bg-orange-600 text-white font-bold py-3 px-4 rounded-md hover:bg-orange-700 transition-colors"
+                    disabled={isUploadingCustomImage}
+                    className="w-full bg-orange-600 text-white font-bold py-3 px-4 rounded-md hover:bg-orange-700 transition-colors disabled:cursor-not-allowed disabled:opacity-60"
                   >
-                    Save and Continue
+                    {isUploadingCustomImage
+                      ? "Uploading image…"
+                      : "Save and Continue"}
                   </button>
                 </div>
               </div>
@@ -959,7 +1043,11 @@ const NewGiftCardFlow = ({ template }: NewGiftCardFlowProps) => {
                 ...formData,
                 isGift,
                 expiryPeriodDays: template.expiryPeriodDays,
-                recipientName: effectiveRecipientName || "You",
+                senderName: isGift
+                  ? effectiveSenderName
+                  : template.businessName || "MCOM Mall",
+                businessName: template.businessName,
+                recipientName: effectiveRecipientName || "",
                 recipientEmail: effectiveRecipientEmail || "",
               }}
             />

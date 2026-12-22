@@ -135,6 +135,10 @@ export class GiftCardTemplate extends AbstractBaseEntity {
   @JoinColumn({ name: 'ownerId' })
   owner: User;
 
+  /** Read-only storefront name attached by public template endpoints. */
+  @Expose()
+  businessName?: string;
+
   @Expose()
   @Column()
   ownerId: string;

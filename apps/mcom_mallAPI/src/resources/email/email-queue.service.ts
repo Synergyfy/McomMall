@@ -300,7 +300,7 @@ export class EmailQueueService {
 
     const card = await this.giftCardRepository.findOne({
       where: { id: giftCardId },
-      relations: ['purchaseBusiness', 'template'],
+      relations: ['purchaseBusiness', 'template', 'purchaser'],
     });
     if (!card) {
       this.logger.warn(
@@ -312,10 +312,25 @@ export class EmailQueueService {
     const recipientEmail = card.recipientEmail || row.recipientEmail;
     if (!recipientEmail) return;
 
+    const purchaserName =
+      `${card.purchaser?.firstName ?? ''} ${card.purchaser?.lastName ?? ''}`.trim() ||
+      card.purchaser?.name ||
+      undefined;
+    const purchaserEmail = card.purchaser?.email?.trim().toLowerCase();
+    const recipientEmailNormalized = recipientEmail.trim().toLowerCase();
+    const isGiftCard = Boolean(
+      purchaserEmail &&
+        recipientEmailNormalized &&
+        purchaserEmail !== recipientEmailNormalized,
+    );
+
     await this.emailService.sendGiftCardEmail({
       to: recipientEmail,
       recipientName: card.recipientName,
-      senderName: card.senderName || card.purchaseBusiness?.businessName,
+      senderName:
+        card.senderName ||
+        (isGiftCard ? purchaserName : undefined) ||
+        card.purchaseBusiness?.businessName,
       businessName: card.purchaseBusiness?.businessName,
       amount: Number(card.initialBalance),
       currency: card.currency,
