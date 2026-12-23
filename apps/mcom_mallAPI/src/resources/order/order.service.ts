@@ -86,6 +86,8 @@ import { QuoteCheckoutDto } from './dto/quote-checkout.dto';
 import { UserRole } from '../../common/role.enum';
 import { randomUUID } from 'crypto';
 import { McomPaymentIntent } from '../payments/entities/mcom-payment-intent.entity';
+import { EmailQueueService } from '../email/email-queue.service';
+import { InstrumentCodeAccessService } from '../instrument-code-access/instrument-code-access.service';
 import {
   McomPayIntent,
   McomPaySplit,
@@ -292,6 +294,8 @@ export class OrderService {
     private readonly partnerCallbacks: PartnerCallbackService,
     private readonly moneyEngineService: MoneyEngineService,
     private readonly featureFlags: FeatureFlagsService,
+    private readonly emailQueueService: EmailQueueService,
+    private readonly instrumentCodeAccessService: InstrumentCodeAccessService,
   ) {}
 
   private validateBusinessAndOwner(business: Business) {
@@ -2064,6 +2068,18 @@ export class OrderService {
             manager,
             totalWithShipping,
           );
+          if (appliedGiftCard?.id) {
+            await this.instrumentCodeAccessService?.markCheckoutUsed?.(
+              {
+                instrumentType: 'gift_card',
+                instrumentId: appliedGiftCard.id,
+                requesterId: userId,
+                orderId: savedOrder.id,
+                amount: giftCardAmountToApply,
+              },
+              manager,
+            );
+          }
         }
 
         if (createCheckoutDto.voucherCode && voucherAmountToApply > 0) {
@@ -2075,6 +2091,18 @@ export class OrderService {
             savedOrder,
             manager,
           );
+          if (appliedVoucher?.id) {
+            await this.instrumentCodeAccessService?.markCheckoutUsed?.(
+              {
+                instrumentType: 'voucher',
+                instrumentId: appliedVoucher.id,
+                requesterId: userId,
+                orderId: savedOrder.id,
+                amount: voucherAmountToApply,
+              },
+              manager,
+            );
+          }
         }
 
         if (
@@ -2436,6 +2464,21 @@ export class OrderService {
                 `Failed to send booking notifications for ${bookingId}: ${err.message}`,
               );
             });
+        }
+
+        // Invoice + receipt email for every completed checkout (deduped per
+        // order so webhook/browser retries never send duplicates).
+        try {
+          await this.emailQueueService?.enqueueOrderReceipt?.({
+            orderId: savedOrder.id,
+            to: savedOrder.user?.email || user?.email,
+          });
+        } catch (err: any) {
+          this.logger.error(
+            `Failed to queue order receipt email for ${savedOrder.id}: ${
+              err?.message || err
+            }`,
+          );
         }
 
         return savedOrder;

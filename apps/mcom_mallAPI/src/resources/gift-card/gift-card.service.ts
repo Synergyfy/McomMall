@@ -38,7 +38,10 @@ import {
 } from '../../common/enums/instrument-share.enum';
 import { EmailService } from '../email/email.service';
 import { EmailQueueService } from '../email/email-queue.service';
-import { InstrumentCodeAccessService } from '../instrument-code-access/instrument-code-access.service';
+import {
+  InstrumentCodeAccessService,
+  CheckoutOtpChallenge,
+} from '../instrument-code-access/instrument-code-access.service';
 import { maskInstrumentForResponse } from '../../common/utils/instrument-code.util';
 import {
   applySellerLocationFilter,
@@ -111,6 +114,10 @@ const generateNanoId = customAlphabet(
   '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ',
   16,
 );
+
+export type GiftCardCheckoutBalanceResult =
+  | (CheckBalanceResponseDto & { requiresOtp: false })
+  | CheckoutOtpChallenge;
 
 @Injectable()
 export class GiftCardService {
@@ -653,6 +660,24 @@ export class GiftCardService {
     return 'none';
   }
 
+  private async hasCheckoutOtpVerification(
+    giftCardId: string,
+    userId?: string | null,
+  ): Promise<boolean> {
+    if (!userId) return false;
+    try {
+      return Boolean(
+        await this.instrumentCodeAccessService?.hasValidCheckoutVerification?.(
+          'gift_card',
+          giftCardId,
+          userId,
+        ),
+      );
+    } catch {
+      return false;
+    }
+  }
+
   private async assertShareMembership(
     giftCard: Pick<GiftCard, 'id' | 'ownerId' | 'purchaserId' | 'recipientEmail'>,
     context: { userId?: string | null },
@@ -667,6 +692,9 @@ export class GiftCardService {
       shares,
     );
     if (access === 'allowed') return;
+    if (await this.hasCheckoutOtpVerification(giftCard.id, context.userId)) {
+      return;
+    }
     if (access === 'pending') {
       throw new ForbiddenException(
         'Please accept the share invitation before using this gift card.',
@@ -2262,6 +2290,138 @@ export class GiftCardService {
     };
   }
 
+  private toCheckoutBalanceResponse(
+    giftCard: GiftCard,
+  ): CheckBalanceResponseDto & { requiresOtp: false } {
+    return {
+      requiresOtp: false,
+      currentBalance: this.toMoney(giftCard.currentBalance),
+      currency: giftCard.currency,
+      expiryDate: giftCard.expiryDate,
+      initialBalance: this.toMoney(giftCard.initialBalance),
+    };
+  }
+
+  private async loadGiftCardForCheckout(code: string): Promise<GiftCard> {
+    const active = await this.findActiveCardByCode(code);
+    const full = await this.giftCardRepository.findOne({
+      where: { id: active.id },
+      relations: ['template', 'shares', 'purchaser', 'purchaseBusiness'],
+    });
+    return full ?? active;
+  }
+
+  /**
+   * Who should receive the checkout authorisation OTP for a card that does
+   * not belong to the shopper? The buyer/account holder comes first, then the
+   * registered recipient email, then the stored owner.
+   */
+  private async resolveGiftCardOtpRecipient(
+    giftCard: GiftCard,
+  ): Promise<{ userId?: string | null; email: string; name?: string }> {
+    const userRepo = this.giftCardRepository.manager.getRepository(User);
+
+    if (giftCard.purchaserId) {
+      const purchaser =
+        giftCard.purchaser ??
+        (await userRepo.findOne({ where: { id: giftCard.purchaserId } }));
+      if (purchaser?.email) {
+        return {
+          userId: purchaser.id,
+          email: purchaser.email,
+          name:
+            `${purchaser.firstName ?? ''} ${purchaser.lastName ?? ''}`.trim() ||
+            purchaser.email,
+        };
+      }
+    }
+
+    if (giftCard.recipientEmail) {
+      const recipientUser = await this.findUserByEmail(giftCard.recipientEmail);
+      return {
+        userId: recipientUser?.id ?? null,
+        email: giftCard.recipientEmail,
+        name:
+          giftCard.recipientName ||
+          `${recipientUser?.firstName ?? ''} ${recipientUser?.lastName ?? ''}`.trim() ||
+          recipientUser?.email ||
+          giftCard.recipientEmail,
+      };
+    }
+
+    if (giftCard.ownerId) {
+      const owner = await userRepo.findOne({
+        where: { id: giftCard.ownerId },
+      });
+      if (owner?.email) {
+        return {
+          userId: owner.id,
+          email: owner.email,
+          name:
+            `${owner.firstName ?? ''} ${owner.lastName ?? ''}`.trim() ||
+            owner.email,
+        };
+      }
+    }
+
+    throw new BadRequestException(
+      'No owner email is registered for this gift card.',
+    );
+  }
+
+  /**
+   * Checkout balance lookup with ownership guard.
+   *
+   * If the signed-in shopper is entitled to the card (buyer, recipient,
+   * accepted share) the balance is returned immediately. Otherwise an OTP is
+   * sent to the card's owner and the caller must verify it before the balance
+   * is revealed or the card can be applied.
+   */
+  async requestGiftCardCheckoutBalance(
+    code: string,
+    user: Pick<User, 'id' | 'email' | 'firstName' | 'lastName'>,
+  ): Promise<GiftCardCheckoutBalanceResult> {
+    const giftCard = await this.loadGiftCardForCheckout(code);
+    const shares = giftCard.shares ?? (await this.loadSharesForCard(giftCard.id));
+    const userEmail =
+      this.normalizeEmail(user.email) || (await this.getUserEmail(user.id));
+    const access = this.evaluateShareAccess(
+      giftCard,
+      user.id,
+      userEmail,
+      shares,
+    );
+    if (access === 'allowed') {
+      return this.toCheckoutBalanceResponse(giftCard);
+    }
+
+    const recipient = await this.resolveGiftCardOtpRecipient(giftCard);
+    return this.instrumentCodeAccessService.requestCheckoutOtp({
+      instrumentType: 'gift_card',
+      instrumentId: giftCard.id,
+      requester: user,
+      ownerId: recipient.userId ?? null,
+      ownerEmail: recipient.email,
+      ownerName: recipient.name,
+      instrumentLabel: giftCard.template?.name || 'gift card',
+    });
+  }
+
+  async verifyGiftCardCheckoutBalance(
+    code: string,
+    otp: string,
+    user: Pick<User, 'id'>,
+  ): Promise<CheckBalanceResponseDto & { requiresOtp: false }> {
+    const giftCard = await this.loadGiftCardForCheckout(code);
+    await this.instrumentCodeAccessService.verifyCheckoutOtp({
+      instrumentType: 'gift_card',
+      instrumentId: giftCard.id,
+      requesterId: user.id,
+      otp,
+    });
+    return this.toCheckoutBalanceResponse(giftCard);
+  }
+
   async getTransactionHistory(code: string): Promise<GiftCardTransaction[]> {
     const giftCard = await this.findActiveCardByCode(code);
     return this.transactionRepository.find({
@@ -2704,9 +2864,9 @@ export class GiftCardService {
 
   /**
    * Shared checkout/booking rule:
-   *  - templated or business-bound card → caller's business must own it.
-   *    If the card has gifting/sharing grants, the spender must also be the
-   *    buyer, gift recipient, or an accepted share member.
+   *  - templated or business-bound card → caller's business must own it and
+   *    the spender must be the buyer, gift recipient or an accepted share
+   *    member (or have a valid owner-approved checkout OTP).
    *  - platform/system card → owner/buyer/accepted share only.
    */
   private async assertRedemptionOwnership(
@@ -2724,30 +2884,31 @@ export class GiftCardService {
         );
       }
       await this.assertIssuerIsLive(context.businessId, [...ids]);
-      if (shares.length > 0) {
-        await this.assertShareMembership(giftCard, context, manager);
-      }
+      // Even at the issuing business, the spender must be the buyer,
+      // recipient or an accepted share — or have passed the owner OTP guard.
+      await this.assertShareMembership(giftCard, context, manager);
       return;
     }
 
-    const userEmail = shares.length
-      ? await this.getUserEmail(context.userId, manager)
-      : '';
+    const userEmail = await this.getUserEmail(context.userId, manager);
     const access = this.evaluateShareAccess(
       giftCard,
       context.userId,
       userEmail,
       shares,
     );
-    if (access === 'pending') {
-      throw new ForbiddenException(
-        'Please accept the share invitation before using this gift card.',
-      );
-    }
     if (access !== 'allowed') {
-      throw new ForbiddenException(
-        'This gift card cannot be redeemed for this order.',
-      );
+      if (await this.hasCheckoutOtpVerification(giftCard.id, context.userId)) {
+        // Owner-approved via checkout OTP; continue to the liveness check.
+      } else if (access === 'pending') {
+        throw new ForbiddenException(
+          'Please accept the share invitation before using this gift card.',
+        );
+      } else {
+        throw new ForbiddenException(
+          'This gift card cannot be redeemed for this order.',
+        );
+      }
     }
 
     const userRepo =

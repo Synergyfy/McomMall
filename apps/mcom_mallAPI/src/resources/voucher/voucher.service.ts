@@ -30,7 +30,10 @@ import {
 } from '../../common/enums/instrument-share.enum';
 import { EmailService } from '../email/email.service';
 import { EmailQueueService } from '../email/email-queue.service';
-import { InstrumentCodeAccessService } from '../instrument-code-access/instrument-code-access.service';
+import {
+  InstrumentCodeAccessService,
+  CheckoutOtpChallenge,
+} from '../instrument-code-access/instrument-code-access.service';
 import { maskInstrumentForResponse } from '../../common/utils/instrument-code.util';
 
 import { CreateVoucherProductDto } from './dto/create-voucher-product.dto';
@@ -697,6 +700,19 @@ export class VoucherService {
       shares,
     );
     if (access === 'allowed') return;
+    if (context.userId) {
+      try {
+        const otpAuthorized =
+          await this.instrumentCodeAccessService?.hasValidCheckoutVerification?.(
+            'voucher',
+            voucher.id,
+            context.userId,
+          );
+        if (otpAuthorized) return;
+      } catch {
+        // Fall through to the normal access error.
+      }
+    }
     if (access === 'pending') {
       throw new ForbiddenException(
         'Please accept the voucher share invitation before using this voucher.',
@@ -2319,6 +2335,10 @@ export class VoucherService {
       throw error;
     }
 
+    return this.toVoucherBalancePayload(voucher);
+  }
+
+  private toVoucherBalancePayload(voucher: Voucher) {
     return {
       code: voucher.code,
       status: voucher.status,
@@ -2328,6 +2348,189 @@ export class VoucherService {
       expiresAt: voucher.expiresAt,
       allowPartialRedemption:
         voucher.voucherProduct?.allowPartialRedemption ?? true,
+    };
+  }
+
+  private async loadVoucherForCheckout(code: string): Promise<Voucher> {
+    const voucher = await this.voucherRepository.findOne({
+      where: { code },
+      relations: [
+        'voucherProduct',
+        'owner',
+        'owner.businesses',
+        'buyer',
+        'recipient',
+        'business',
+        'shares',
+      ],
+    });
+    if (!voucher) {
+      throw new NotFoundException('Voucher not found.');
+    }
+    if (
+      voucher.status === VoucherStatus.REDEEMED ||
+      voucher.status === VoucherStatus.DISABLED ||
+      (voucher.expiresAt && new Date() > voucher.expiresAt)
+    ) {
+      throw new BadRequestException('Voucher is invalid or expired.');
+    }
+    return voucher;
+  }
+
+  /**
+   * Who receives the checkout authorisation OTP when the voucher does not
+   * belong to the shopper? Prefer the buyer, then the recipient, then the
+   * stored owner account.
+   */
+  private async resolveVoucherOtpRecipient(
+    voucher: Voucher,
+  ): Promise<{ userId?: string | null; email: string; name?: string }> {
+    const buyer = voucher.buyer as User | undefined;
+    if (buyer?.email) {
+      return {
+        userId: buyer.id,
+        email: buyer.email,
+        name:
+          `${buyer.firstName ?? ''} ${buyer.lastName ?? ''}`.trim() ||
+          buyer.email,
+      };
+    }
+    const buyerId = (voucher as any).buyerId;
+    if (buyerId) {
+      const loadedBuyer = await this.userRepository.findOne({
+        where: { id: buyerId },
+      });
+      if (loadedBuyer?.email) {
+        return {
+          userId: loadedBuyer.id,
+          email: loadedBuyer.email,
+          name:
+            `${loadedBuyer.firstName ?? ''} ${loadedBuyer.lastName ?? ''}`.trim() ||
+            loadedBuyer.email,
+        };
+      }
+    }
+
+    const recipient = voucher.recipient as User | undefined;
+    if (recipient?.email) {
+      return {
+        userId: recipient.id,
+        email: recipient.email,
+        name:
+          `${recipient.firstName ?? ''} ${recipient.lastName ?? ''}`.trim() ||
+          recipient.email,
+      };
+    }
+    if (voucher.recipientEmail) {
+      const recipientUser = await this.findUserByEmail(voucher.recipientEmail);
+      return {
+        userId: recipientUser?.id ?? null,
+        email: voucher.recipientEmail,
+        name:
+          voucher.recipientName ||
+          `${recipientUser?.firstName ?? ''} ${recipientUser?.lastName ?? ''}`.trim() ||
+          recipientUser?.email ||
+          voucher.recipientEmail,
+      };
+    }
+
+    const owner = voucher.owner as User | undefined;
+    if (owner?.email) {
+      return {
+        userId: owner.id,
+        email: owner.email,
+        name:
+          `${owner.firstName ?? ''} ${owner.lastName ?? ''}`.trim() ||
+          owner.email,
+      };
+    }
+    const ownerId = (voucher as any).ownerId;
+    if (ownerId) {
+      const loadedOwner = await this.userRepository.findOne({
+        where: { id: ownerId },
+      });
+      if (loadedOwner?.email) {
+        return {
+          userId: loadedOwner.id,
+          email: loadedOwner.email,
+          name:
+            `${loadedOwner.firstName ?? ''} ${loadedOwner.lastName ?? ''}`.trim() ||
+            loadedOwner.email,
+        };
+      }
+    }
+
+    throw new BadRequestException(
+      'No owner email is registered for this voucher.',
+    );
+  }
+
+  /**
+   * Checkout balance lookup with ownership guard.
+   *
+   * Entitled shoppers (buyer, recipient, accepted share) get the balance
+   * immediately. Everyone else triggers an OTP to the voucher owner and must
+   * verify it before the balance is returned and the voucher can be applied.
+   */
+  async requestVoucherCheckoutBalance(
+    code: string,
+    user: Pick<User, 'id' | 'email' | 'firstName' | 'lastName'> & {
+      role?: string | null;
+    },
+  ): Promise<
+    | (ReturnType<VoucherService['toVoucherBalancePayload']> & {
+        requiresOtp: false;
+      })
+    | CheckoutOtpChallenge
+  > {
+    const voucher = await this.loadVoucherForCheckout(code);
+    const shares =
+      (voucher.shares as VoucherShare[] | undefined) ??
+      (await this.loadSharesForVoucher(voucher.id));
+    const email =
+      this.normalizeEmail(user.email) || (await this.getUserEmail(user.id));
+    const access =
+      user.role === UserRole.ADMIN
+        ? 'allowed'
+        : this.evaluateVoucherAccess(voucher, user.id, email, shares);
+    if (access === 'allowed') {
+      return {
+        requiresOtp: false,
+        ...this.toVoucherBalancePayload(voucher),
+      };
+    }
+
+    const recipient = await this.resolveVoucherOtpRecipient(voucher);
+    return this.instrumentCodeAccessService.requestCheckoutOtp({
+      instrumentType: 'voucher',
+      instrumentId: voucher.id,
+      requester: user,
+      ownerId: recipient.userId ?? null,
+      ownerEmail: recipient.email,
+      ownerName: recipient.name,
+      instrumentLabel: voucher.voucherProduct?.name || 'voucher',
+    });
+  }
+
+  async verifyVoucherCheckoutBalance(
+    code: string,
+    otp: string,
+    user: Pick<User, 'id'>,
+  ): Promise<
+    ReturnType<VoucherService['toVoucherBalancePayload']> & {
+      requiresOtp: false;
+    }
+  > {
+    const voucher = await this.loadVoucherForCheckout(code);
+    await this.instrumentCodeAccessService.verifyCheckoutOtp({
+      instrumentType: 'voucher',
+      instrumentId: voucher.id,
+      requesterId: user.id,
+      otp,
+    });
+    return {
+      requiresOtp: false,
+      ...this.toVoucherBalancePayload(voucher),
     };
   }
 

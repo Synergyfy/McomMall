@@ -36,6 +36,8 @@ import { GiftCardTemplateSearchDto } from './dto/gift-card-template-search.dto';
 import { PageDto } from '../../common/dto/page.dto';
 import { GiftCardTemplate } from './entities/gift-card-template.entity';
 import { VerifyInstrumentCodeDto } from '../instrument-code-access/dto/verify-instrument-code.dto';
+import { RequestInstrumentBalanceDto } from '../instrument-code-access/dto/request-instrument-balance.dto';
+import { VerifyInstrumentBalanceDto } from '../instrument-code-access/dto/verify-instrument-balance.dto';
 import { EmailQueueService } from '../email/email-queue.service';
 
 @ApiTags('Gift Cards (Consumer)')
@@ -63,6 +65,43 @@ export class GiftCardConsumerController {
     @Body() dto: CheckBalancePinDto,
   ): Promise<CheckBalanceResponseDto> {
     return this.giftCardService.checkBalanceWithPin(dto.code, dto.pin);
+  }
+
+  @Post('checkout/balance')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary:
+      'Check a gift card balance at checkout; sends an OTP to the owner when the signed-in shopper is not entitled to it',
+  })
+  @ApiBody({ type: RequestInstrumentBalanceDto })
+  async requestCheckoutBalance(
+    @Body() dto: RequestInstrumentBalanceDto,
+    @CurrentUser() user: User,
+  ) {
+    return this.giftCardService.requestGiftCardCheckoutBalance(
+      dto.code,
+      user,
+    );
+  }
+
+  @Post('checkout/balance/verify')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary:
+      'Verify the owner OTP for checking and using a gift card at checkout',
+  })
+  @ApiBody({ type: VerifyInstrumentBalanceDto })
+  async verifyCheckoutBalance(
+    @Body() dto: VerifyInstrumentBalanceDto,
+    @CurrentUser() user: User,
+  ) {
+    return this.giftCardService.verifyGiftCardCheckoutBalance(
+      dto.code,
+      dto.otp,
+      user,
+    );
   }
 
   @Post('purchase')

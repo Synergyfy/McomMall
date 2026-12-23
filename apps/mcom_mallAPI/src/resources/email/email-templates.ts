@@ -407,6 +407,352 @@ export function codeRevealOtpHtml(context: {
 }
 
 /* -------------------------------------------------------------------------- */
+/* Checkout authorization OTP (sent to the instrument owner)                  */
+/* -------------------------------------------------------------------------- */
+
+export function instrumentUseOtpHtml(context: {
+  name?: string;
+  otp: string;
+  expiresInMinutes: number;
+  instrumentLabel?: string;
+  requesterName?: string;
+  requesterEmail?: string;
+}): string {
+  const label = context.instrumentLabel || 'gift card or voucher';
+  const requester =
+    context.requesterName && context.requesterEmail
+      ? `<strong>${escapeHtml(context.requesterName)}</strong> (${escapeHtml(
+          context.requesterEmail,
+        )})`
+      : context.requesterEmail
+        ? `<strong>${escapeHtml(context.requesterEmail)}</strong>`
+        : 'Someone';
+  const content = `
+    <p style="margin:0 0 16px;font-size:16px;line-height:1.7;color:#3f3329;">Hi ${escapeHtml(
+      context.name || 'there',
+    )},</p>
+    <p style="margin:0 0 18px;font-size:16px;line-height:1.7;color:#3f3329;">
+      ${requester} is trying to use your <strong>${escapeHtml(
+        label,
+      )}</strong> at checkout. If you authorised this, share the one-time code below with them so they can continue.
+    </p>
+    <div style="margin:24px 0;padding:24px 16px;border-radius:18px;background-color:#1c140d;text-align:center;">
+      <div style="font-size:11px;letter-spacing:3px;text-transform:uppercase;color:rgba(255,255,255,0.6);font-weight:700;margin-bottom:10px;">Authorisation code</div>
+      <div style="font-family:'SFMono-Regular',Consolas,'Liberation Mono',Menlo,monospace;font-size:38px;letter-spacing:10px;font-weight:800;color:#fbbf24;">${escapeHtml(
+        context.otp,
+      )}</div>
+      <div style="margin-top:10px;font-size:12px;color:rgba(255,255,255,0.65);">Expires in ${Number(
+        context.expiresInMinutes,
+      )} minutes</div>
+    </div>
+    ${infoPanel(
+      `<p style="margin:0;font-size:13px;line-height:1.7;color:#3f3329;">
+        Never share this code unless you trust the person asking. If you did not authorise this attempt, ignore this email — no balance can be used without this code.
+      </p>`,
+      '#fef2f2',
+      '#fecaca',
+    )}`;
+
+  return renderEmailLayout({
+    preheader: `Your authorisation code is ${context.otp}`,
+    title: 'Authorise this checkout',
+    subtitle: 'One-time code to let someone use your gift card or voucher',
+    content,
+  });
+}
+
+/* -------------------------------------------------------------------------- */
+/* Order invoice + payment receipt                                            */
+/* -------------------------------------------------------------------------- */
+
+export interface OrderReceiptItem {
+  title: string;
+  quantity: number;
+  unitPrice: number;
+  lineTotal: number;
+  variantSummary?: string | null;
+}
+
+export interface OrderReceiptContext {
+  customerName?: string;
+  customerEmail?: string;
+  orderId: string;
+  invoiceNumber: string;
+  orderDate: string | Date;
+  status: string;
+  currency?: string;
+  items: OrderReceiptItem[];
+  serviceBookings?: Array<{
+    name: string;
+    startTime?: string | Date | null;
+    endTime?: string | Date | null;
+    amount: number;
+  }>;
+  giftCardPurchases?: Array<{ label: string; amount: number }>;
+  subtotal: number;
+  discounts: Array<{ label: string; amount: number }>;
+  shippingFee?: number;
+  totalPaid: number;
+  payment: {
+    method: string;
+    status?: string | null;
+    reference?: string | null;
+    mcomChargeId?: string | null;
+    amount: number;
+    currency?: string;
+    date?: string | Date | null;
+  };
+  shippingAddress?: {
+    recipientName?: string;
+    addressLine1?: string;
+    addressLine2?: string | null;
+    city?: string;
+    state?: string;
+    postalCode?: string | null;
+    country?: string;
+    phoneNumber?: string;
+  } | null;
+  viewOrderUrl?: string;
+}
+
+function formatReceiptDate(value?: string | Date | null): string {
+  if (!value) return '';
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  return date.toLocaleString('en-GB', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+export function orderReceiptEmailHtml(context: OrderReceiptContext): string {
+  const currency = context.currency || 'GBP';
+  const paymentCurrency = context.payment.currency || currency;
+  const orderDate = formatReceiptDate(context.orderDate);
+  const paymentDate = formatReceiptDate(context.payment.date || context.orderDate);
+
+  const lineRow = (
+    title: string,
+    detail: string,
+    quantity: number | null,
+    unitPrice: number | null,
+    amount: number,
+  ) => `
+    <tr>
+      <td style="padding:10px 8px;border-bottom:1px solid #eee6dc;font-size:14px;line-height:1.5;color:#1c140d;">
+        <strong>${escapeHtml(title)}</strong>
+        ${detail ? `<div style="margin-top:2px;font-size:12px;color:#8a7a6c;">${escapeHtml(detail)}</div>` : ''}
+      </td>
+      <td style="padding:10px 8px;border-bottom:1px solid #eee6dc;font-size:13px;color:#3f3329;text-align:center;white-space:nowrap;">${
+        quantity === null ? '' : escapeHtml(quantity)
+      }</td>
+      <td style="padding:10px 8px;border-bottom:1px solid #eee6dc;font-size:13px;color:#3f3329;text-align:right;white-space:nowrap;">${
+        unitPrice === null ? '' : escapeHtml(formatMoney(unitPrice, currency))
+      }</td>
+      <td style="padding:10px 8px;border-bottom:1px solid #eee6dc;font-size:13px;font-weight:700;color:#1c140d;text-align:right;white-space:nowrap;">${escapeHtml(
+        formatMoney(amount, currency),
+      )}</td>
+    </tr>`;
+
+  const itemRows = context.items
+    .map((item) =>
+      lineRow(
+        item.title,
+        item.variantSummary || '',
+        item.quantity,
+        item.unitPrice,
+        item.lineTotal,
+      ),
+    )
+    .join('');
+  const serviceRows = (context.serviceBookings ?? [])
+    .map((booking) => {
+      const start = formatReceiptDate(booking.startTime);
+      const end = formatReceiptDate(booking.endTime);
+      const detail = [start, end].filter(Boolean).join(' – ');
+      return lineRow(booking.name, detail, 1, booking.amount, booking.amount);
+    })
+    .join('');
+  const giftCardRows = (context.giftCardPurchases ?? [])
+    .map((card) => lineRow(card.label, 'Gift card purchase', 1, card.amount, card.amount))
+    .join('');
+  const hasLineItems = Boolean(itemRows || serviceRows || giftCardRows);
+
+  const discountRows = context.discounts
+    .filter((discount) => Number(discount.amount) > 0)
+    .map(
+      (discount) => `
+        <tr>
+          <td style="padding:6px 8px;font-size:13px;color:#8a7a6c;">${escapeHtml(
+            discount.label,
+          )}</td>
+          <td style="padding:6px 8px;font-size:13px;color:#15803d;text-align:right;white-space:nowrap;">−${escapeHtml(
+            formatMoney(discount.amount, currency),
+          )}</td>
+        </tr>`,
+    )
+    .join('');
+
+  const summaryRow = (label: string, value: string, strong = false) => `
+    <tr>
+      <td style="padding:6px 8px;font-size:${strong ? '15px' : '13px'};font-weight:${strong ? '800' : '400'};color:${strong ? '#1c140d' : '#8a7a6c'};">${escapeHtml(
+        label,
+      )}</td>
+      <td style="padding:6px 8px;font-size:${strong ? '15px' : '13px'};font-weight:${strong ? '800' : '400'};color:#1c140d;text-align:right;white-space:nowrap;">${escapeHtml(
+        value,
+      )}</td>
+    </tr>`;
+
+  const invoiceContent = `
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin:0 0 18px;font-size:13px;color:#3f3329;">
+      <tr>
+        <td style="padding:0 0 4px;"><span style="color:#8a7a6c;">Invoice number</span><br/><strong>${escapeHtml(
+          context.invoiceNumber,
+        )}</strong></td>
+        <td style="padding:0 0 4px;text-align:right;"><span style="color:#8a7a6c;">Order date</span><br/><strong>${escapeHtml(
+          orderDate,
+        )}</strong></td>
+      </tr>
+      <tr>
+        <td style="padding:4px 0 0;"><span style="color:#8a7a6c;">Order ID</span><br/><span style="font-family:'SFMono-Regular',Consolas,Menlo,monospace;font-size:12px;">${escapeHtml(
+          context.orderId,
+        )}</span></td>
+        <td style="padding:4px 0 0;text-align:right;"><span style="color:#8a7a6c;">Status</span><br/><strong style="text-transform:uppercase;font-size:12px;letter-spacing:1px;">${escapeHtml(
+          context.status,
+        )}</strong></td>
+      </tr>
+    </table>
+
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="border-collapse:collapse;margin:0 0 18px;">
+      <tr>
+        <th align="left" style="padding:8px 8px;border-bottom:2px solid #1c140d;font-size:11px;letter-spacing:1px;text-transform:uppercase;color:#8a7a6c;">Item</th>
+        <th align="center" style="padding:8px 8px;border-bottom:2px solid #1c140d;font-size:11px;letter-spacing:1px;text-transform:uppercase;color:#8a7a6c;">Qty</th>
+        <th align="right" style="padding:8px 8px;border-bottom:2px solid #1c140d;font-size:11px;letter-spacing:1px;text-transform:uppercase;color:#8a7a6c;">Unit</th>
+        <th align="right" style="padding:8px 8px;border-bottom:2px solid #1c140d;font-size:11px;letter-spacing:1px;text-transform:uppercase;color:#8a7a6c;">Amount</th>
+      </tr>
+      ${
+        hasLineItems
+          ? `${itemRows}${serviceRows}${giftCardRows}`
+          : `<tr><td colspan="4" style="padding:14px 8px;font-size:13px;color:#8a7a6c;text-align:center;">No line items recorded for this order.</td></tr>`
+      }
+    </table>
+
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="border-collapse:collapse;margin:0 0 18px;">
+      ${summaryRow('Items subtotal', formatMoney(context.subtotal, currency))}
+      ${discountRows}
+      ${
+        Number(context.shippingFee || 0) > 0
+          ? summaryRow('Shipping', formatMoney(context.shippingFee, currency))
+          : ''
+      }
+      ${summaryRow('Total paid', formatMoney(context.totalPaid, currency), true)}
+    </table>
+  `;
+
+  const paymentContent = `
+    ${infoPanel(
+      `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="border-collapse:collapse;font-size:13px;color:#3f3329;">
+        <tr>
+          <td style="padding:3px 0;color:#8a7a6c;">Amount paid</td>
+          <td style="padding:3px 0;text-align:right;font-size:18px;font-weight:800;color:#1c140d;">${escapeHtml(
+            formatMoney(context.payment.amount, paymentCurrency),
+          )}</td>
+        </tr>
+        <tr>
+          <td style="padding:3px 0;color:#8a7a6c;">Payment method</td>
+          <td style="padding:3px 0;text-align:right;font-weight:700;">${escapeHtml(
+            context.payment.method,
+          )}</td>
+        </tr>
+        <tr>
+          <td style="padding:3px 0;color:#8a7a6c;">Payment status</td>
+          <td style="padding:3px 0;text-align:right;font-weight:700;text-transform:capitalize;">${escapeHtml(
+            context.payment.status || 'paid',
+          )}</td>
+        </tr>
+        ${
+          context.payment.reference
+            ? `<tr><td style="padding:3px 0;color:#8a7a6c;">Transaction reference</td><td style="padding:3px 0;text-align:right;font-family:'SFMono-Regular',Consolas,Menlo,monospace;font-size:11px;">${escapeHtml(
+                context.payment.reference,
+              )}</td></tr>`
+            : ''
+        }
+        ${
+          context.payment.mcomChargeId
+            ? `<tr><td style="padding:3px 0;color:#8a7a6c;">Payment charge ID</td><td style="padding:3px 0;text-align:right;font-family:'SFMono-Regular',Consolas,Menlo,monospace;font-size:11px;">${escapeHtml(
+                context.payment.mcomChargeId,
+              )}</td></tr>`
+            : ''
+        }
+        <tr>
+          <td style="padding:3px 0;color:#8a7a6c;">Paid on</td>
+          <td style="padding:3px 0;text-align:right;">${escapeHtml(paymentDate)}</td>
+        </tr>
+      </table>`,
+      '#f8fafc',
+      '#e2e8f0',
+    )}
+  `;
+
+  const address = context.shippingAddress;
+  const shippingContent = address
+    ? infoPanel(
+        `<div style="font-size:13px;line-height:1.7;color:#3f3329;">
+          <strong>Shipping address</strong><br/>
+          ${escapeHtml(address.recipientName || context.customerName || '')}<br/>
+          ${escapeHtml(address.addressLine1 || '')}${
+            address.addressLine2 ? `<br/>${escapeHtml(address.addressLine2)}` : ''
+          }<br/>
+          ${escapeHtml(
+            [address.city, address.state, address.postalCode]
+              .filter(Boolean)
+              .join(', '),
+          )}<br/>
+          ${escapeHtml(address.country || '')}
+          ${address.phoneNumber ? `<br/>${escapeHtml(address.phoneNumber)}` : ''}
+        </div>`,
+        '#fff7ed',
+        '#fed7aa',
+      )
+    : '';
+
+  const content = `
+    <p style="margin:0 0 16px;font-size:16px;line-height:1.7;color:#3f3329;">Hi ${escapeHtml(
+      context.customerName || 'there',
+    )},</p>
+    <p style="margin:0 0 18px;font-size:16px;line-height:1.7;color:#3f3329;">
+      Thank you for your order. Below is your invoice and receipt with everything you bought and how it was paid.
+    </p>
+
+    <h2 style="margin:24px 0 10px;font-size:15px;letter-spacing:1px;text-transform:uppercase;color:#c2410c;">Invoice</h2>
+    ${invoiceContent}
+
+    <h2 style="margin:24px 0 10px;font-size:15px;letter-spacing:1px;text-transform:uppercase;color:#c2410c;">Receipt</h2>
+    ${paymentContent}
+    ${shippingContent}
+
+    ${
+      context.viewOrderUrl
+        ? `<div style="margin-top:24px;text-align:center;">${emailButton(
+            'View your orders',
+            context.viewOrderUrl,
+          )}</div>`
+        : ''
+    }
+  `;
+
+  return renderEmailLayout({
+    preheader: `Your MCOM Mall invoice and receipt for order ${context.invoiceNumber}`,
+    title: 'Your order invoice & receipt',
+    subtitle: 'What you bought and how you paid',
+    content,
+  });
+}
+
+/* -------------------------------------------------------------------------- */
 /* Legacy emails (now rendered through the same layout + Resend)              */
 /* -------------------------------------------------------------------------- */
 

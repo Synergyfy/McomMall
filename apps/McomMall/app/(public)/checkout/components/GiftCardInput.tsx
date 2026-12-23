@@ -6,15 +6,30 @@ import { Loader, QrCode, X } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Html5QrcodeScanner } from "html5-qrcode";
+import type { CheckoutInstrumentOtpChallenge } from "@/service/instruments/types";
+import CheckoutInstrumentOtpDialog from "./CheckoutInstrumentOtpDialog";
+
+export type GiftCardBalanceCheckResult =
+  | number
+  | CheckoutInstrumentOtpChallenge
+  | void;
 
 interface GiftCardInputProps {
-  onCheckBalance: (giftCardCode: string) => Promise<number | void>;
+  onCheckBalance: (giftCardCode: string) => Promise<GiftCardBalanceCheckResult>;
+  onVerifyOtp?: (giftCardCode: string, otp: string) => Promise<number | void>;
   onApply: (giftCardCode: string, amount: number) => void;
   isLoading: boolean;
 }
 
+function extractErrorMessage(error: any, fallback: string): string {
+  const message =
+    error?.response?.data?.message || error?.message || fallback;
+  return Array.isArray(message) ? message.join(", ") : String(message);
+}
+
 export default function GiftCardInput({
   onCheckBalance,
+  onVerifyOtp,
   onApply,
   isLoading,
 }: GiftCardInputProps) {
@@ -24,12 +39,86 @@ export default function GiftCardInput({
   const [showScanner, setShowScanner] = useState(false);
   const scannerRef = useRef<Html5QrcodeScanner | null>(null);
 
+  const [otpOpen, setOtpOpen] = useState(false);
+  const [otpCode, setOtpCode] = useState("");
+  const [otp, setOtp] = useState("");
+  const [otpError, setOtpError] = useState<string | null>(null);
+  const [emailHint, setEmailHint] = useState("");
+  const [otpMessage, setOtpMessage] = useState<string | undefined>();
+  const [isVerifying, setIsVerifying] = useState(false);
+  const [isResending, setIsResending] = useState(false);
+
+  const applyBalanceResult = (
+    result: GiftCardBalanceCheckResult,
+    code: string
+  ) => {
+    if (typeof result === "number") {
+      setBalance(result);
+      setOtpOpen(false);
+      return;
+    }
+    if (typeof result === "object" && result !== null && result.requiresOtp) {
+      setOtpCode(code);
+      setEmailHint(result.emailHint || "");
+      setOtpMessage(result.message);
+      setOtp("");
+      setOtpError(null);
+      setOtpOpen(true);
+    }
+  };
+
   const handleCheckBalance = async () => {
-    if (giftCardCode) {
-      const newBalance = await onCheckBalance(giftCardCode);
+    if (!giftCardCode) return;
+    try {
+      const result = await onCheckBalance(giftCardCode);
+      applyBalanceResult(result, giftCardCode);
+    } catch (error) {
+      setOtpError(extractErrorMessage(error, "Could not check this gift card."));
+    }
+  };
+
+  const handleVerifyOtp = async () => {
+    if (!onVerifyOtp || !otpCode) return;
+    if (otp.length !== 6) {
+      setOtpError("Enter the 6-digit verification code.");
+      return;
+    }
+    setOtpError(null);
+    setIsVerifying(true);
+    try {
+      const newBalance = await onVerifyOtp(otpCode, otp);
       if (typeof newBalance === "number") {
         setBalance(newBalance);
+        setOtpOpen(false);
+        setOtp("");
       }
+    } catch (error) {
+      setOtpError(
+        extractErrorMessage(error, "Invalid verification code.")
+      );
+    } finally {
+      setIsVerifying(false);
+    }
+  };
+
+  const handleResendOtp = async () => {
+    if (!otpCode) return;
+    setIsResending(true);
+    setOtpError(null);
+    try {
+      const result = await onCheckBalance(otpCode);
+      if (typeof result === "object" && result !== null && result.requiresOtp) {
+        setEmailHint(result.emailHint || emailHint);
+        setOtpMessage(result.message);
+        setOtp("");
+      } else if (typeof result === "number") {
+        setBalance(result);
+        setOtpOpen(false);
+      }
+    } catch (error) {
+      setOtpError(extractErrorMessage(error, "Could not resend the code."));
+    } finally {
+      setIsResending(false);
     }
   };
 
@@ -54,11 +143,24 @@ export default function GiftCardInput({
       const onScanSuccess = (decodedText: string) => {
         setGiftCardCode(decodedText);
         setShowScanner(false);
-        onCheckBalance(decodedText).then((newBalance) => {
-          if (typeof newBalance === "number") {
-            setBalance(newBalance);
-          }
-        });
+        onCheckBalance(decodedText)
+          .then((result) => {
+            if (typeof result === "number") {
+              setBalance(result);
+            } else if (typeof result === "object" && result !== null && result.requiresOtp) {
+              setOtpCode(decodedText);
+              setEmailHint(result.emailHint || "");
+              setOtpMessage(result.message);
+              setOtp("");
+              setOtpError(null);
+              setOtpOpen(true);
+            }
+          })
+          .catch((error) => {
+            setOtpError(
+              extractErrorMessage(error, "Could not check this gift card.")
+            );
+          });
       };
 
       const onScanFailure = (error: unknown) => {
@@ -100,6 +202,8 @@ export default function GiftCardInput({
             setGiftCardCode(e.target.value);
             setBalance(null);
             setRedemptionAmount("");
+            setOtpOpen(false);
+            setOtpError(null);
           }}
           disabled={isLoading}
           className="h-12 text-lg flex-grow"
@@ -162,6 +266,23 @@ export default function GiftCardInput({
           </div>
         </motion.div>
       )}
+      <CheckoutInstrumentOtpDialog
+        open={otpOpen}
+        onOpenChange={(open) => {
+          setOtpOpen(open);
+          if (!open) setOtpError(null);
+        }}
+        instrumentLabel="gift card"
+        emailHint={emailHint}
+        message={otpMessage}
+        otp={otp}
+        onOtpChange={setOtp}
+        error={otpError}
+        isVerifying={isVerifying}
+        isSending={isLoading || isResending}
+        onVerify={handleVerifyOtp}
+        onResend={handleResendOtp}
+      />
       {showScanner && (
         <div className="fixed inset-0 bg-black bg-opacity-75 flex items-center justify-center z-50">
           <div className="bg-white rounded-lg p-4 relative w-full max-w-md">

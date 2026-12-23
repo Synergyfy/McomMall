@@ -6,9 +6,17 @@ import { Button } from "@/components/ui/button";
 import { Loader, QrCode, X } from "lucide-react";
 import { Html5QrcodeScanner } from "html5-qrcode";
 import { motion } from "framer-motion";
+import type { CheckoutInstrumentOtpChallenge } from "@/service/instruments/types";
+import CheckoutInstrumentOtpDialog from "./CheckoutInstrumentOtpDialog";
+
+export type VoucherBalanceCheckResult =
+  | number
+  | CheckoutInstrumentOtpChallenge
+  | void;
 
 interface VoucherInputProps {
-  onCheckBalance: (code: string) => Promise<number | void>;
+  onCheckBalance: (code: string) => Promise<VoucherBalanceCheckResult>;
+  onVerifyOtp?: (code: string, otp: string) => Promise<number | void>;
   onApply: (code: string, amount: number) => void;
   isLoading: boolean;
   title?: string;
@@ -16,8 +24,15 @@ interface VoucherInputProps {
   defaultCode?: string;
 }
 
+function extractErrorMessage(error: any, fallback: string): string {
+  const message =
+    error?.response?.data?.message || error?.message || fallback;
+  return Array.isArray(message) ? message.join(", ") : String(message);
+}
+
 export default function VoucherInput({
   onCheckBalance,
+  onVerifyOtp,
   onApply,
   isLoading,
   title = 'voucher',
@@ -31,13 +46,87 @@ export default function VoucherInput({
   const scannerRef = useRef<Html5QrcodeScanner | null>(null);
   const checkedDefaultRef = useRef<string | null>(null);
 
+  const [otpOpen, setOtpOpen] = useState(false);
+  const [otpCode, setOtpCode] = useState("");
+  const [otp, setOtp] = useState("");
+  const [otpError, setOtpError] = useState<string | null>(null);
+  const [emailHint, setEmailHint] = useState("");
+  const [otpMessage, setOtpMessage] = useState<string | undefined>();
+  const [isVerifying, setIsVerifying] = useState(false);
+  const [isResending, setIsResending] = useState(false);
+
+  const applyBalanceResult = (
+    result: VoucherBalanceCheckResult,
+    checkedCode: string
+  ) => {
+    if (typeof result === "number") {
+      setBalance(result);
+      setRedemptionAmount(result.toFixed(2));
+      setOtpOpen(false);
+      return;
+    }
+    if (typeof result === "object" && result !== null && result.requiresOtp) {
+      setOtpCode(checkedCode);
+      setEmailHint(result.emailHint || "");
+      setOtpMessage(result.message);
+      setOtp("");
+      setOtpError(null);
+      setOtpOpen(true);
+    }
+  };
+
   const handleCheckBalance = async () => {
-    if (code) {
-      const newBalance = await onCheckBalance(code);
+    if (!code) return;
+    try {
+      const result = await onCheckBalance(code);
+      applyBalanceResult(result, code);
+    } catch (error) {
+      setOtpError(extractErrorMessage(error, "Could not check this voucher."));
+    }
+  };
+
+  const handleVerifyOtp = async () => {
+    if (!onVerifyOtp || !otpCode) return;
+    if (otp.length !== 6) {
+      setOtpError("Enter the 6-digit verification code.");
+      return;
+    }
+    setOtpError(null);
+    setIsVerifying(true);
+    try {
+      const newBalance = await onVerifyOtp(otpCode, otp);
       if (typeof newBalance === "number") {
         setBalance(newBalance);
         setRedemptionAmount(newBalance.toFixed(2));
+        setOtpOpen(false);
+        setOtp("");
       }
+    } catch (error) {
+      setOtpError(extractErrorMessage(error, "Invalid verification code."));
+    } finally {
+      setIsVerifying(false);
+    }
+  };
+
+  const handleResendOtp = async () => {
+    if (!otpCode) return;
+    setIsResending(true);
+    setOtpError(null);
+    try {
+      const result = await onCheckBalance(otpCode);
+      if (typeof result === "object" && result !== null && result.requiresOtp) {
+        setEmailHint(result.emailHint || emailHint);
+        setOtpMessage(result.message);
+        setOtp("");
+      } else if (typeof result === "number") {
+        setBalance(result);
+        setRedemptionAmount(result.toFixed(2));
+        setOtpOpen(false);
+      }
+    } catch (error) {
+      setOtpError(extractErrorMessage(error, "Could not resend the code."));
+    } finally {
+      setIsResending(false);
     }
   };
 
@@ -51,12 +140,25 @@ export default function VoucherInput({
     if (!defaultCode || checkedDefaultRef.current === defaultCode) return;
     checkedDefaultRef.current = defaultCode;
     setCode(defaultCode);
-    onCheckBalance(defaultCode).then((newBalance) => {
-      if (typeof newBalance === "number") {
-        setBalance(newBalance);
-        setRedemptionAmount(newBalance.toFixed(2));
-      }
-    });
+    onCheckBalance(defaultCode)
+      .then((result) => {
+        if (typeof result === "number") {
+          setBalance(result);
+          setRedemptionAmount(result.toFixed(2));
+        } else if (typeof result === "object" && result !== null && result.requiresOtp) {
+          setOtpCode(defaultCode);
+          setEmailHint(result.emailHint || "");
+          setOtpMessage(result.message);
+          setOtp("");
+          setOtpError(null);
+          setOtpOpen(true);
+        }
+      })
+      .catch((error) => {
+        setOtpError(
+          extractErrorMessage(error, "Could not check this voucher.")
+        );
+      });
   }, [defaultCode, onCheckBalance]);
 
   useEffect(() => {
@@ -74,12 +176,25 @@ export default function VoucherInput({
       const onScanSuccess = (decodedText: string) => {
         setCode(decodedText);
         setShowScanner(false);
-        onCheckBalance(decodedText).then((newBalance) => {
-          if (typeof newBalance === "number") {
-            setBalance(newBalance);
-            setRedemptionAmount(newBalance.toFixed(2));
-          }
-        });
+        onCheckBalance(decodedText)
+          .then((result) => {
+            if (typeof result === "number") {
+              setBalance(result);
+              setRedemptionAmount(result.toFixed(2));
+            } else if (typeof result === "object" && result !== null && result.requiresOtp) {
+              setOtpCode(decodedText);
+              setEmailHint(result.emailHint || "");
+              setOtpMessage(result.message);
+              setOtp("");
+              setOtpError(null);
+              setOtpOpen(true);
+            }
+          })
+          .catch((error) => {
+            setOtpError(
+              extractErrorMessage(error, "Could not check this voucher.")
+            );
+          });
       };
 
       const onScanFailure = (error: unknown) => {
@@ -115,6 +230,8 @@ export default function VoucherInput({
             setCode(e.target.value);
             setBalance(null);
             setRedemptionAmount("");
+            setOtpOpen(false);
+            setOtpError(null);
           }}
           placeholder={placeholder}
           className="flex-grow h-12 text-lg"
@@ -178,6 +295,23 @@ export default function VoucherInput({
           </div>
         </motion.div>
       )}
+      <CheckoutInstrumentOtpDialog
+        open={otpOpen}
+        onOpenChange={(open) => {
+          setOtpOpen(open);
+          if (!open) setOtpError(null);
+        }}
+        instrumentLabel={title === 'voucher' ? 'voucher' : title}
+        emailHint={emailHint}
+        message={otpMessage}
+        otp={otp}
+        onOtpChange={setOtp}
+        error={otpError}
+        isVerifying={isVerifying}
+        isSending={isLoading || isResending}
+        onVerify={handleVerifyOtp}
+        onResend={handleResendOtp}
+      />
       {showScanner && (
         <div className="fixed inset-0 bg-black bg-opacity-75 flex items-center justify-center z-50">
           <div className="bg-white rounded-lg p-4 relative w-full max-w-md">

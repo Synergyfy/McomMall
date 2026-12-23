@@ -10,6 +10,11 @@ import {
 import { EmailService } from './email.service';
 import { GiftCard, GiftCardDeliveryStatus } from '../gift-card/entities/gift-card.entity';
 import { Voucher, VoucherStatus } from '../voucher/entities/voucher.entity';
+import { Order } from '../order/entities/order.entity';
+import { PaymentMethod } from '../order/entities/order-payment.entity';
+import { OrderStatus } from '../order/enums/order-status.enum';
+import { maskInstrumentCode } from '../../common/utils/instrument-code.util';
+import { OrderReceiptContext } from './email-templates';
 
 /** A `processing` row older than this is assumed abandoned and may be retried. */
 const PROCESSING_STALE_MS = 2 * 60_000;
@@ -31,6 +36,8 @@ export class EmailQueueService {
     private readonly giftCardRepository: Repository<GiftCard>,
     @InjectRepository(Voucher)
     private readonly voucherRepository: Repository<Voucher>,
+    @InjectRepository(Order)
+    private readonly orderRepository: Repository<Order>,
     private readonly emailService: EmailService,
   ) {}
 
@@ -131,6 +138,60 @@ export class EmailQueueService {
         expiresInMinutes: input.expiresInMinutes,
         instrumentLabel: input.instrumentLabel,
       },
+      scheduledAt: new Date(),
+    });
+  }
+
+  async enqueueInstrumentUseOtp(input: {
+    to: string;
+    name?: string;
+    otp: string;
+    expiresInMinutes: number;
+    instrumentLabel?: string;
+    requesterName?: string;
+    requesterEmail?: string;
+  }): Promise<EmailQueue | null> {
+    const to = input.to?.trim().toLowerCase();
+    if (!to) return null;
+    return this.enqueue({
+      type: EmailQueueType.INSTRUMENT_USE_OTP,
+      recipientEmail: to,
+      dedupeKey: `instrument-use-otp:${to}:${Date.now()}:${Math.random()
+        .toString(36)
+        .slice(2, 10)}`,
+      payload: {
+        to,
+        name: input.name,
+        otp: input.otp,
+        expiresInMinutes: input.expiresInMinutes,
+        instrumentLabel: input.instrumentLabel,
+        requesterName: input.requesterName,
+        requesterEmail: input.requesterEmail,
+      },
+      scheduledAt: new Date(),
+    });
+  }
+
+  async enqueueOrderReceipt(input: {
+    orderId: string;
+    to?: string;
+    dedupeKey?: string;
+  }): Promise<EmailQueue | null> {
+    if (!input?.orderId) return null;
+    let to = input.to?.trim().toLowerCase();
+    if (!to) {
+      const order = await this.orderRepository.findOne({
+        where: { id: input.orderId },
+        relations: ['user'],
+      });
+      to = order?.user?.email?.trim().toLowerCase();
+    }
+    if (!to) return null;
+    return this.enqueue({
+      type: EmailQueueType.ORDER_RECEIPT,
+      recipientEmail: to,
+      dedupeKey: input.dedupeKey ?? `order-receipt:${input.orderId}`,
+      payload: { orderId: input.orderId },
       scheduledAt: new Date(),
     });
   }
@@ -289,9 +350,224 @@ export class EmailQueueService {
         await this.emailService.sendCodeRevealOtp(payload);
         return;
       }
+      case EmailQueueType.INSTRUMENT_USE_OTP: {
+        const payload = row.payload as any;
+        if (!payload?.to || !payload?.otp) return;
+        await this.emailService.sendInstrumentUseOtp(payload);
+        return;
+      }
+      case EmailQueueType.ORDER_RECEIPT:
+        return this.dispatchOrderReceipt(row);
       default:
         throw new Error(`Unknown email queue type: ${row.type}`);
     }
+  }
+
+  private async dispatchOrderReceipt(row: EmailQueue): Promise<void> {
+    const orderId = (row.payload as any)?.orderId;
+    if (!orderId) return;
+
+    const order = await this.orderRepository.findOne({
+      where: { id: orderId },
+      relations: [
+        'user',
+        'items',
+        'items.product',
+        'payment',
+        'shippingAddress',
+        'appliedOffer',
+        'productServiceBookings',
+        'productServiceBookings.serviceBooking',
+        'productServiceBookings.serviceBooking.service',
+      ],
+    });
+    if (!order) {
+      this.logger.warn(
+        `Order ${orderId} no longer exists; skipping queued receipt`,
+      );
+      return;
+    }
+
+    const to = order.user?.email || row.recipientEmail;
+    if (!to) return;
+
+    const receipt = await this.buildOrderReceiptContext(order);
+    await this.emailService.sendOrderReceiptEmail({ to, receipt });
+  }
+
+  private async buildOrderReceiptContext(
+    order: Order,
+  ): Promise<OrderReceiptContext> {
+    const frontendUrl = (
+      process.env.MALL_FRONTEND_URL ||
+      process.env.FRONTEND_URL ||
+      'http://localhost:3003'
+    ).replace(/\/$/, '');
+
+    const items = (order.items ?? []).map((item) => {
+      const quantity = Number(item.quantity) || 0;
+      const unitPrice = Number(item.price) || 0;
+      const variantSummary = item.selectedVariants
+        ? Object.entries(item.selectedVariants)
+            .map(([key, value]) => `${key}: ${value}`)
+            .join(', ')
+        : null;
+      return {
+        title: item.product?.title || 'Item',
+        quantity,
+        unitPrice,
+        lineTotal: Number((unitPrice * quantity).toFixed(2)),
+        variantSummary,
+      };
+    });
+
+    const serviceBookings = (order.productServiceBookings ?? []).map((link) => {
+      const booking = link.serviceBooking;
+      return {
+        name: booking?.service?.name || 'Service booking',
+        startTime: booking?.startTime ?? null,
+        endTime: booking?.endTime ?? null,
+        amount: Number(booking?.totalAmount ?? 0),
+      };
+    });
+
+    const giftCards = await this.giftCardRepository.find({
+      where: { purchaseOrderId: order.id },
+      relations: ['template', 'purchaseBusiness'],
+    });
+    const giftCardPurchases = giftCards.map((card) => ({
+      label:
+        card.template?.name ||
+        (card.purchaseBusiness?.businessName
+          ? `${card.purchaseBusiness.businessName} gift card`
+          : 'Gift card'),
+      amount: Number(card.initialBalance),
+    }));
+
+    const subtotal = Number(
+      (
+        items.reduce((sum, item) => sum + item.lineTotal, 0) +
+        serviceBookings.reduce((sum, booking) => sum + booking.amount, 0) +
+        giftCardPurchases.reduce((sum, card) => sum + card.amount, 0)
+      ).toFixed(2),
+    );
+
+    const discounts: Array<{ label: string; amount: number }> = [];
+    if (Number(order.offerDiscountApplied) > 0) {
+      discounts.push({
+        label: order.appliedOffer?.name
+          ? `Offer: ${order.appliedOffer.name}`
+          : 'Offer discount',
+        amount: Number(order.offerDiscountApplied),
+      });
+    }
+    if (Number(order.couponDiscountApplied) > 0) {
+      discounts.push({
+        label: order.couponCode
+          ? `Coupon (${order.couponCode})`
+          : 'Coupon discount',
+        amount: Number(order.couponDiscountApplied),
+      });
+    }
+    if (Number(order.rewardDiscountApplied) > 0) {
+      discounts.push({
+        label: 'Rewards discount',
+        amount: Number(order.rewardDiscountApplied),
+      });
+    }
+    if (Number(order.priceReducerAmountApplied) > 0) {
+      discounts.push({
+        label: order.priceReducerCode
+          ? `Voucher coupon (${order.priceReducerCode})`
+          : 'Voucher coupon',
+        amount: Number(order.priceReducerAmountApplied),
+      });
+    }
+    if (Number(order.giftCardAmountApplied) > 0) {
+      discounts.push({
+        label: order.giftCardCode
+          ? `Gift card applied (${maskInstrumentCode(order.giftCardCode)})`
+          : 'Gift card applied',
+        amount: Number(order.giftCardAmountApplied),
+      });
+    }
+    if (Number(order.voucherAmountApplied) > 0) {
+      discounts.push({
+        label: order.voucherCode
+          ? `Voucher applied (${maskInstrumentCode(order.voucherCode)})`
+          : 'Voucher applied',
+        amount: Number(order.voucherAmountApplied),
+      });
+    }
+    if (Number(order.moneyVoucherAmountApplied) > 0) {
+      discounts.push({
+        label: order.moneyVoucherCode
+          ? `Money voucher applied (${maskInstrumentCode(order.moneyVoucherCode)})`
+          : 'Money voucher applied',
+        amount: Number(order.moneyVoucherAmountApplied),
+      });
+    }
+
+    const paymentMethodLabels: Record<string, string> = {
+      [PaymentMethod.STRIPE]: 'Card (Stripe)',
+      [PaymentMethod.PAYPAL]: 'PayPal',
+      [PaymentMethod.MCOM_WALLET]: 'MCOM Wallet',
+    };
+    const rawMethod = String(order.payment?.paymentMethod ?? '');
+    const paymentMethod =
+      paymentMethodLabels[rawMethod] ||
+      (rawMethod
+        ? rawMethod.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
+        : 'Unknown');
+
+    const currency = (
+      order.payment?.currency || 'GBP'
+    ).toUpperCase();
+    const customerName =
+      `${order.user?.firstName ?? ''} ${order.user?.lastName ?? ''}`.trim() ||
+      order.user?.email ||
+      undefined;
+    const address = order.shippingAddress;
+
+    return {
+      customerName,
+      customerEmail: order.user?.email,
+      orderId: order.id,
+      invoiceNumber: `INV-${order.id.replace(/-/g, '').slice(0, 10).toUpperCase()}`,
+      orderDate: order.created_at,
+      status: order.status || OrderStatus.COMPLETED,
+      currency,
+      items,
+      serviceBookings,
+      giftCardPurchases,
+      subtotal,
+      discounts,
+      shippingFee: Number(order.estimatedShippingFee) || 0,
+      totalPaid: Number(order.total) || 0,
+      payment: {
+        method: paymentMethod,
+        status: order.payment?.status || 'paid',
+        reference:
+          order.payment?.providerRef || order.payment?.transactionId || null,
+        mcomChargeId: order.payment?.mcomChargeId || null,
+        amount: Number(order.payment?.amount ?? order.total) || 0,
+        currency,
+        date: order.payment?.created_at ?? order.created_at,
+      },
+      shippingAddress: address
+        ? {
+            recipientName: address.recipientName,
+            addressLine1: address.addressLine1,
+            addressLine2: address.addressLine2,
+            city: address.city,
+            state: address.state,
+            postalCode: address.postalCode,
+            country: address.country,
+            phoneNumber: address.phoneNumber,
+          }
+        : null,
+      viewOrderUrl: `${frontendUrl}/dashboard/store/orders`,
+    };
   }
 
   private async dispatchGiftCardDelivery(row: EmailQueue): Promise<void> {

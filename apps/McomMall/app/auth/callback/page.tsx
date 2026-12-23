@@ -19,6 +19,7 @@ import {
 import api from '@/service/api';
 import { AppDispatch } from '@/service/store/store';
 import { redirectToMcomSolutionsSubscription } from '@/service/auth/hook';
+import { toSafeRelativePath } from '@/lib/auth-redirect';
 
 function AuthCallbackContent() {
   const router = useRouter();
@@ -44,6 +45,21 @@ function AuthCallbackContent() {
     const upgradeUrlParam = searchParams.get('upgradeUrl');
     const planIdParam = searchParams.get('planId');
     const isTrialParam = searchParams.get('isTrial');
+    let postLoginRedirect: string | null = null;
+    try {
+      postLoginRedirect = toSafeRelativePath(
+        sessionStorage.getItem('post_login_redirect')
+      );
+    } catch {
+      // sessionStorage can be unavailable in restricted browser contexts.
+    }
+    const clearPostLoginRedirect = () => {
+      try {
+        sessionStorage.removeItem('post_login_redirect');
+      } catch {
+        // sessionStorage can be unavailable in restricted browser contexts.
+      }
+    };
 
     // Handle subscription_required error from backend redirect
     if (errorParam === 'subscription_required') {
@@ -75,8 +91,10 @@ function AuthCallbackContent() {
         }),
       );
       setBearerToken(accessToken);
-      const redirectTo =
-        state && state.startsWith('/') ? state : '/dashboard';
+      const stateRedirect =
+        state && state.startsWith('/') ? toSafeRelativePath(state) : null;
+      const redirectTo = postLoginRedirect || stateRedirect || '/dashboard';
+      clearPostLoginRedirect();
       router.replace(redirectTo);
       return;
     }
@@ -124,7 +142,8 @@ function AuthCallbackContent() {
           );
           setBearerToken(data.auth.accessToken);
 
-          router.replace('/dashboard');
+          clearPostLoginRedirect();
+          router.replace(postLoginRedirect || '/dashboard');
         })
         .catch((err: any) => {
           console.error('[SSO Callback] Failed:', {
