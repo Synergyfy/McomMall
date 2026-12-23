@@ -1461,6 +1461,13 @@ export class OrderService {
       if (!shippingAddress) {
         throw new NotFoundException('Shipping address not found');
       }
+    } else {
+      // Backwards-compatible fallback for clients that do not send an address
+      // id yet: use the shopper's saved default address when available.
+      shippingAddress =
+        (await this.shippingAddressRepository?.findOne({
+          where: { user: { id: userId }, isMain: true },
+        })) ?? null;
     }
 
     let estimatedShippingFee = 0;

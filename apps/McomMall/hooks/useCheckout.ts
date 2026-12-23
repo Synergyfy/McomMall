@@ -51,6 +51,8 @@ export interface CreateCheckoutDto {
   voucherAmount?: number;
   moneyVoucherAmount?: number;
   rewardApplications?: RewardApplicationDto[];
+  shippingAddressId?: string;
+  carrierCode?: string;
 }
 
 export type CheckoutQuoteRequest = Omit<CreateCheckoutDto, 'payment'>;
@@ -187,6 +189,8 @@ const checkout = async (checkoutData: CreateCheckoutDto) => {
     voucherAmount,
     moneyVoucherAmount,
     rewardApplications,
+    shippingAddressId,
+    carrierCode,
   } = checkoutData;
   const { data } = await api.post('/order/checkout', {
     payment,
@@ -203,6 +207,8 @@ const checkout = async (checkoutData: CreateCheckoutDto) => {
     voucherAmount,
     moneyVoucherAmount,
     rewardApplications,
+    shippingAddressId,
+    carrierCode,
   });
   return data;
 };
