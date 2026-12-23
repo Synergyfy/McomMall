@@ -42,6 +42,7 @@ import { useEligibleRewards } from '@/service/rewards/hook';
 import { RewardApplication } from '@/service/rewards/types';
 import ShippingDetailsForm from './ShippingDetailsForm';
 import { PaymentMethod } from '@/service/bookings/types';
+import type { ShippingAddress } from '@/service/shipping/types';
 import { SuccessDialog } from '@/components/ui/SuccessDialog';
 import { useRouter } from 'next/navigation';
 import {
@@ -158,6 +159,14 @@ export default function CheckoutClient() {
   const [selectedOffer, setSelectedOffer] = useState<string | null>(null);
   const [offerDiscount, setOfferDiscount] = useState(0);
   const [isOfferLoading, setOfferLoading] = useState(false);
+
+  const [shippingAddressId, setShippingAddressId] = useState<string | undefined>();
+  const handleShippingAddressChange = useCallback(
+    (address: ShippingAddress | null) => {
+      setShippingAddressId(address?.id);
+    },
+    [],
+  );
 
   const [rewardApplications, setRewardApplications] = useState<
     RewardApplication[]
@@ -342,6 +351,7 @@ export default function CheckoutClient() {
         serviceBookingsForOrder.length > 0
           ? serviceBookingsForOrder
           : undefined,
+      shippingAddressId: shippingAddressId || undefined,
     };
 
     if (!fromCart && product) {
@@ -373,6 +383,7 @@ export default function CheckoutClient() {
     moneyVoucherRequested,
     rewardApplications,
     serviceBookingsForOrder,
+    shippingAddressId,
   ]);
 
   const {
@@ -684,6 +695,7 @@ export default function CheckoutClient() {
         moneyVoucherAmount: moneyVoucherDiscount || undefined,
         rewardApplications:
           rewardApplications.length > 0 ? rewardApplications : undefined,
+        shippingAddressId: shippingAddressId || undefined,
       };
 
       if (!fromCart && product) {
@@ -745,6 +757,7 @@ export default function CheckoutClient() {
       rewardApplications,
       paymentMethod,
       refetchQuote,
+      shippingAddressId,
     ]
   );
 
@@ -872,7 +885,9 @@ export default function CheckoutClient() {
           <div className="grid grid-cols-1 lg:grid-cols-12 lg:gap-x-12">
             {/* Left side: Payment and Discounts */}
             <div className="lg:col-span-7 space-y-8">
-              <ShippingDetailsForm />
+              <ShippingDetailsForm
+                onAddressChange={handleShippingAddressChange}
+              />
               <div className="bg-white rounded-2xl shadow-lg p-6 lg:p-8">
                 <h2 className="text-2xl font-bold text-gray-800 mb-6">
                   Payment Information

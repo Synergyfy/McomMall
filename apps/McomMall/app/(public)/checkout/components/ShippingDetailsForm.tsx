@@ -1,16 +1,24 @@
 'use client';
 
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { useState, useEffect } from 'react';
-import { useGetShippingAddresses, useAddShippingAddress } from '@/service/shipping/hook';
+import {
+  useGetShippingAddresses,
+  useAddShippingAddress,
+} from '@/service/shipping/hook';
 import { ShippingAddress } from '@/service/shipping/types';
 import { toast } from 'sonner';
-import { Pencil, CheckCircle2, Plus } from 'lucide-react';
+import { CheckCircle2, Loader2, Plus } from 'lucide-react';
+
+interface ShippingDetailsFormProps {
+  onAddressChange?: (address: ShippingAddress | null) => void;
+}
 
 interface Errors {
   recipientName?: string;
+  phoneNumber?: string;
   addressLine1?: string;
   city?: string;
   postcode?: string;
@@ -18,283 +26,407 @@ interface Errors {
 
 type ViewMode = 'summary' | 'list' | 'form';
 
-export default function ShippingDetailsForm() {
-  const { data: addressData, refetch } = useGetShippingAddresses(1, 100);
-  const { mutateAsync: addAddressAsync, isPending: isAdding } = useAddShippingAddress();
-  const addresses = addressData?.data || [];
+const EMPTY_ADDRESS_FORM = {
+  addressName: 'Home',
+  recipientName: '',
+  phoneNumber: '',
+  addressLine1: '',
+  addressLine2: '',
+  city: '',
+  postcode: '',
+  country: 'United Kingdom',
+  state: '',
+  isMain: false,
+};
+
+function extractErrorMessage(error: any, fallback: string): string {
+  const message =
+    error?.response?.data?.message || error?.message || fallback;
+  return Array.isArray(message) ? message.join(', ') : String(message);
+}
+
+export default function ShippingDetailsForm({
+  onAddressChange,
+}: ShippingDetailsFormProps) {
+  const {
+    data: addressData,
+    isLoading: isAddressesLoading,
+    isError: isAddressesError,
+    refetch,
+  } = useGetShippingAddresses(1, 100);
+  const { mutateAsync: addAddressAsync, isPending: isAdding } =
+    useAddShippingAddress();
+  const addresses = useMemo(() => addressData?.data || [], [addressData]);
 
   const [viewMode, setViewMode] = useState<ViewMode>('summary');
-  const [selectedAddress, setSelectedAddress] = useState<ShippingAddress | null>(null);
-
-  const [shippingDetails, setShippingDetails] = useState({
-    addressName: 'New Address',
-    recipientName: '',
-    addressLine1: '',
-    addressLine2: '',
-    city: '',
-    postcode: '',
-    country: 'United Kingdom',
-    state: '',
-    isMain: false
-  });
+  const [selectedAddress, setSelectedAddress] = useState<ShippingAddress | null>(
+    null,
+  );
+  const [initialized, setInitialized] = useState(false);
+  const [shippingDetails, setShippingDetails] = useState(EMPTY_ADDRESS_FORM);
   const [errors, setErrors] = useState<Errors>({});
 
-  // Initialize with main address
+  // Pick the saved default address once the address book has loaded. While it
+  // is loading we keep the card in a loading state instead of flashing the
+  // empty new-address form.
   useEffect(() => {
-    if (addresses.length > 0 && !selectedAddress) {
-      const mainAddress = addresses.find((addr) => addr.isMain) || addresses[0];
-      setSelectedAddress(mainAddress);
+    if (isAddressesLoading || isAddressesError || initialized) return;
+    if (addresses.length > 0) {
+      const preferred =
+        addresses.find((addr) => addr.isMain) || addresses[0];
+      setSelectedAddress(preferred);
       setViewMode('summary');
-    } else if (addresses.length === 0 && !selectedAddress) {
-        setViewMode('form'); // Force form if no addresses
+    } else {
+      setSelectedAddress(null);
+      setViewMode('form');
     }
-  }, [addresses, selectedAddress]);
+    setInitialized(true);
+  }, [
+    addresses,
+    isAddressesLoading,
+    isAddressesError,
+    initialized,
+  ]);
+
+  useEffect(() => {
+    onAddressChange?.(selectedAddress);
+  }, [selectedAddress, onAddressChange]);
+
+  const populateFormFromAddress = useCallback((address: ShippingAddress) => {
+    setShippingDetails({
+      addressName: address.addressName || 'Home',
+      recipientName: address.recipientName || '',
+      phoneNumber: address.phoneNumber || '',
+      addressLine1: address.addressLine1 || '',
+      addressLine2: address.addressLine2 || '',
+      city: address.city || '',
+      postcode: address.postalCode || '',
+      country: address.country || 'United Kingdom',
+      state: address.state || address.city || '',
+      isMain: Boolean(address.isMain),
+    });
+    setErrors({});
+  }, []);
 
   const handleSelectAddress = (address: ShippingAddress) => {
     setSelectedAddress(address);
+    populateFormFromAddress(address);
     setViewMode('summary');
-    // We update the internal "form" state just in case, though it's not used in summary view
-    setShippingDetails({
-        addressName: address.addressName,
-        recipientName: address.recipientName,
-        addressLine1: address.addressLine1,
-        addressLine2: address.addressLine2 || '',
-        city: address.city,
-        postcode: address.postalCode || '',
-        country: address.country,
-        state: address.state,
-        isMain: address.isMain
-    });
+  };
+
+  const openNewAddressForm = () => {
+    setShippingDetails(EMPTY_ADDRESS_FORM);
+    setErrors({});
+    setViewMode('form');
   };
 
   const validate = () => {
     const newErrors: Errors = {};
-    if (!shippingDetails.recipientName) {
+    if (!shippingDetails.recipientName.trim()) {
       newErrors.recipientName = 'Recipient name is required.';
     }
-    if (!shippingDetails.addressLine1) {
+    if (!shippingDetails.phoneNumber.trim()) {
+      newErrors.phoneNumber = 'Phone number is required.';
+    } else if (!/^[+0-9()\-\s]{7,}$/.test(shippingDetails.phoneNumber.trim())) {
+      newErrors.phoneNumber = 'Enter a valid phone number.';
+    }
+    if (!shippingDetails.addressLine1.trim()) {
       newErrors.addressLine1 = 'Address line 1 is required.';
     }
-    if (!shippingDetails.city) {
+    if (!shippingDetails.city.trim()) {
       newErrors.city = 'City/Town is required.';
     }
-    if (!shippingDetails.postcode) {
+    if (!shippingDetails.postcode.trim()) {
       newErrors.postcode = 'Postcode is required.';
-    } else if (!/^[A-Z]{1,2}[0-9][A-Z0-9]? ?[0-9][A-Z]{2}$/i.test(shippingDetails.postcode)) {
+    } else if (
+      !/^[A-Z]{1,2}[0-9][A-Z0-9]? ?[0-9][A-Z]{2}$/i.test(
+        shippingDetails.postcode.trim(),
+      )
+    ) {
       newErrors.postcode = 'Invalid UK postcode format.';
     }
-    return newErrors;
+    setErrors(newErrors);
+    return Object.keys(newErrors).length === 0;
   };
 
   const handleChange = (
-    e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>
+    e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>,
   ) => {
     const { id, value } = e.target;
-    setShippingDetails(prevDetails => ({
+    setShippingDetails((prevDetails) => ({
       ...prevDetails,
       [id]: value,
     }));
   };
 
   const handleSaveNewAddress = async () => {
-    const newErrors = validate();
-    if (Object.keys(newErrors).length > 0) {
-      setErrors(newErrors);
-      return;
-    }
+    if (!validate()) return;
 
     try {
-        const newAddress = await addAddressAsync({
-            addressName: shippingDetails.addressName || 'New Address',
-            recipientName: shippingDetails.recipientName,
-            phoneNumber: '0000000000', // Need phone field in form if API requires it, defaulting for now
-            addressLine1: shippingDetails.addressLine1,
-            addressLine2: shippingDetails.addressLine2,
-            city: shippingDetails.city,
-            state: shippingDetails.city, // Defaulting state to city if not captured
-            country: shippingDetails.country,
-            postalCode: shippingDetails.postcode,
-            isMain: addresses.length === 0 // Make main if it's the first one
-        });
+      const city = shippingDetails.city.trim();
+      const newAddress = await addAddressAsync({
+        addressName: shippingDetails.addressName || 'Home',
+        recipientName: shippingDetails.recipientName.trim(),
+        phoneNumber: shippingDetails.phoneNumber.trim(),
+        addressLine1: shippingDetails.addressLine1.trim(),
+        addressLine2: shippingDetails.addressLine2.trim() || undefined,
+        city,
+        state: city,
+        country: shippingDetails.country,
+        postalCode: shippingDetails.postcode.trim(),
+        // Saving an address at checkout makes it the shopper's default so it
+        // is preselected the next time they check out.
+        isMain: true,
+      });
 
-        await refetch();
-        setSelectedAddress(newAddress);
-        setViewMode('summary');
-        toast.success("Address saved successfully");
+      setSelectedAddress(newAddress);
+      await refetch();
+      setViewMode('summary');
+      populateFormFromAddress(newAddress);
+      toast.success('Address saved and selected for this order');
     } catch (error) {
-        console.error("Failed to add address", error);
-        toast.error("Failed to save address");
+      console.error('Failed to add address', error);
+      toast.error(extractErrorMessage(error, 'Failed to save address'));
     }
   };
 
   return (
     <div className="bg-white rounded-2xl shadow-lg p-6 lg:p-8 mb-8">
       <div className="flex items-center justify-between mb-6">
-        <h2 className="text-2xl font-bold text-gray-800">
-            Shipping Details
-        </h2>
+        <h2 className="text-2xl font-bold text-gray-800">Shipping Details</h2>
         {viewMode === 'summary' && selectedAddress && (
-             <Button variant="ghost" className="text-orange-600 hover:text-orange-700 hover:bg-orange-50" onClick={() => setViewMode('list')}>
-                Change Address
-             </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            className="text-orange-600 hover:text-orange-700 hover:bg-orange-50"
+            onClick={() => setViewMode('list')}
+          >
+            Change Address
+          </Button>
         )}
       </div>
 
+      {(isAddressesLoading && !initialized) ? (
+        <div className="flex items-center justify-center gap-2 rounded-xl border border-gray-100 bg-gray-50 px-4 py-8 text-sm text-gray-500">
+          <Loader2 className="h-4 w-4 animate-spin" />
+          Loading your saved addresses...
+        </div>
+      ) : isAddressesError && !initialized ? (
+        <div className="rounded-xl border border-red-100 bg-red-50 px-4 py-6 text-center">
+          <p className="text-sm text-red-700">
+            We couldn&apos;t load your saved addresses.
+          </p>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="mt-3"
+            onClick={() => refetch()}
+          >
+            Try again
+          </Button>
+        </div>
+      ) : null}
+
       {/* VIEW 1: SUMMARY CARD */}
       {viewMode === 'summary' && selectedAddress && (
-         <div className="border border-gray-200 rounded-xl p-4 bg-gray-50 flex items-start gap-3">
-             <CheckCircle2 className="h-6 w-6 text-green-600 mt-1 flex-shrink-0" />
-             <div>
-                 <p className="font-bold text-gray-900">{selectedAddress.recipientName}</p>
-                 <p className="text-gray-600 text-sm mt-1">
-                     {selectedAddress.addressLine1}, {selectedAddress.addressLine2 ? `${selectedAddress.addressLine2}, ` : ''}{selectedAddress.city}
-                 </p>
-                 <p className="text-gray-600 text-sm">{selectedAddress.postalCode}</p>
-                 <p className="text-gray-500 text-xs mt-2 uppercase font-semibold tracking-wider">{selectedAddress.country}</p>
-             </div>
-         </div>
+        <div className="border border-gray-200 rounded-xl p-4 bg-gray-50 flex items-start gap-3">
+          <CheckCircle2 className="h-6 w-6 text-green-600 mt-1 flex-shrink-0" />
+          <div>
+            <p className="font-bold text-gray-900">
+              {selectedAddress.recipientName}
+            </p>
+            <p className="text-gray-600 text-sm mt-1">
+              {selectedAddress.addressLine1}
+              {selectedAddress.addressLine2
+                ? `, ${selectedAddress.addressLine2}`
+                : ''}
+              , {selectedAddress.city}
+            </p>
+            <p className="text-gray-600 text-sm">
+              {selectedAddress.postalCode}
+            </p>
+            <p className="text-gray-500 text-xs mt-2 uppercase font-semibold tracking-wider">
+              {selectedAddress.country}
+            </p>
+          </div>
+        </div>
       )}
 
       {/* VIEW 2: LIST SELECTION */}
       {viewMode === 'list' && (
-          <div className="space-y-4">
-              {addresses.map((addr) => (
-                  <div
-                    key={addr.id}
-                    className={`border rounded-xl p-4 cursor-pointer transition-all flex items-start gap-3 ${selectedAddress?.id === addr.id ? 'border-orange-500 bg-orange-50 ring-1 ring-orange-500' : 'border-gray-200 hover:border-gray-300'}`}
-                    onClick={() => handleSelectAddress(addr)}
-                  >
-                      <div className={`w-4 h-4 rounded-full border mt-1 flex items-center justify-center ${selectedAddress?.id === addr.id ? 'border-orange-500' : 'border-gray-400'}`}>
-                          {selectedAddress?.id === addr.id && <div className="w-2 h-2 rounded-full bg-orange-500" />}
-                      </div>
-                      <div className="flex-1">
-                        <p className="font-bold text-gray-900">{addr.recipientName} {addr.isMain && <span className="text-xs bg-gray-200 text-gray-600 px-2 py-0.5 rounded ml-2 font-normal">Default</span>}</p>
-                        <p className="text-gray-600 text-sm mt-1">
-                            {addr.addressLine1}, {addr.city}, {addr.postalCode}
-                        </p>
-                      </div>
-                  </div>
-              ))}
-
-              <Button
-                variant="outline"
-                className="w-full border-dashed border-gray-300 hover:border-orange-500 hover:text-orange-500 h-12"
-                onClick={() => {
-                    setShippingDetails({
-                        addressName: 'Home',
-                        recipientName: '',
-                        addressLine1: '',
-                        addressLine2: '',
-                        city: '',
-                        postcode: '',
-                        country: 'United Kingdom',
-                        state: '',
-                        isMain: false
-                    });
-                    setViewMode('form');
-                }}
+        <div className="space-y-4">
+          {addresses.map((addr) => (
+            <div
+              key={addr.id}
+              className={`border rounded-xl p-4 cursor-pointer transition-all flex items-start gap-3 ${
+                selectedAddress?.id === addr.id
+                  ? 'border-orange-500 bg-orange-50 ring-1 ring-orange-500'
+                  : 'border-gray-200 hover:border-gray-300'
+              }`}
+              onClick={() => handleSelectAddress(addr)}
             >
-                  <Plus className="w-4 h-4 mr-2" /> Add New Address
-              </Button>
-          </div>
+              <div
+                className={`w-4 h-4 rounded-full border mt-1 flex items-center justify-center ${
+                  selectedAddress?.id === addr.id
+                    ? 'border-orange-500'
+                    : 'border-gray-400'
+                }`}
+              >
+                {selectedAddress?.id === addr.id && (
+                  <div className="w-2 h-2 rounded-full bg-orange-500" />
+                )}
+              </div>
+              <div className="flex-1">
+                <p className="font-bold text-gray-900">
+                  {addr.recipientName}{' '}
+                  {addr.isMain && (
+                    <span className="text-xs bg-gray-200 text-gray-600 px-2 py-0.5 rounded ml-2 font-normal">
+                      Default
+                    </span>
+                  )}
+                </p>
+                <p className="text-gray-600 text-sm mt-1">
+                  {addr.addressLine1}, {addr.city}, {addr.postalCode}
+                </p>
+              </div>
+            </div>
+          ))}
+
+          <Button
+            type="button"
+            variant="outline"
+            className="w-full border-dashed border-gray-300 hover:border-orange-500 hover:text-orange-500 h-12"
+            onClick={openNewAddressForm}
+          >
+            <Plus className="w-4 h-4 mr-2" /> Add New Address
+          </Button>
+        </div>
       )}
 
       {/* VIEW 3: ADD NEW FORM */}
       {viewMode === 'form' && (
-          <div className="space-y-6 animate-in fade-in slide-in-from-top-4 duration-300">
-            <div>
+        <div className="space-y-6 animate-in fade-in slide-in-from-top-4 duration-300">
+          <div>
             <Label htmlFor="recipientName">Recipient Name</Label>
             <Input
-                id="recipientName"
-                placeholder="e.g., John Doe"
-                value={shippingDetails.recipientName}
-                onChange={handleChange}
-                autoComplete="name"
-                required
+              id="recipientName"
+              placeholder="e.g., John Doe"
+              value={shippingDetails.recipientName}
+              onChange={handleChange}
+              autoComplete="name"
+              required
             />
             {errors.recipientName && (
-                <p className="text-red-500 text-sm mt-1">{errors.recipientName}</p>
+              <p className="text-red-500 text-sm mt-1">
+                {errors.recipientName}
+              </p>
             )}
-            </div>
-            <div>
-            <Label htmlFor="addressLine1">
-                Address Line 1
-            </Label>
+          </div>
+          <div>
+            <Label htmlFor="phoneNumber">Phone Number</Label>
             <Input
-                id="addressLine1"
-                placeholder="e.g., 123 Main Street"
-                value={shippingDetails.addressLine1}
-                onChange={handleChange}
-                autoComplete="street-address"
-                required
+              id="phoneNumber"
+              type="tel"
+              placeholder="e.g., +44 7700 900000"
+              value={shippingDetails.phoneNumber}
+              onChange={handleChange}
+              autoComplete="tel"
+              required
+            />
+            {errors.phoneNumber && (
+              <p className="text-red-500 text-sm mt-1">{errors.phoneNumber}</p>
+            )}
+          </div>
+          <div>
+            <Label htmlFor="addressLine1">Address Line 1</Label>
+            <Input
+              id="addressLine1"
+              placeholder="e.g., 123 Main Street"
+              value={shippingDetails.addressLine1}
+              onChange={handleChange}
+              autoComplete="street-address"
+              required
             />
             {errors.addressLine1 && (
-                <p className="text-red-500 text-sm mt-1">{errors.addressLine1}</p>
+              <p className="text-red-500 text-sm mt-1">
+                {errors.addressLine1}
+              </p>
             )}
-            </div>
-            <div>
+          </div>
+          <div>
             <Label htmlFor="addressLine2">Address Line 2 (Optional)</Label>
             <Input
-                id="addressLine2"
-                placeholder="e.g., Apartment 4B"
-                value={shippingDetails.addressLine2}
-                onChange={handleChange}
-                autoComplete="address-line2"
+              id="addressLine2"
+              placeholder="e.g., Apartment 4B"
+              value={shippingDetails.addressLine2}
+              onChange={handleChange}
+              autoComplete="address-line2"
             />
-            </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             <div>
-                <Label htmlFor="city">City/Town</Label>
-                <Input
+              <Label htmlFor="city">City/Town</Label>
+              <Input
                 id="city"
                 placeholder="e.g., London"
                 value={shippingDetails.city}
                 onChange={handleChange}
                 autoComplete="address-level2"
                 required
-                />
-                {errors.city && (
+              />
+              {errors.city && (
                 <p className="text-red-500 text-sm mt-1">{errors.city}</p>
-                )}
+              )}
             </div>
             <div>
-                <Label htmlFor="postcode">Postcode</Label>
-                <Input
+              <Label htmlFor="postcode">Postcode</Label>
+              <Input
                 id="postcode"
                 placeholder="e.g., SW1A 0AA"
                 value={shippingDetails.postcode}
                 onChange={handleChange}
                 autoComplete="postal-code"
                 required
-                />
-                {errors.postcode && (
+              />
+              {errors.postcode && (
                 <p className="text-red-500 text-sm mt-1">{errors.postcode}</p>
-                )}
+              )}
             </div>
-            </div>
-            <div>
+          </div>
+          <div>
             <Label htmlFor="country">Country</Label>
             <select
-                id="country"
-                value={shippingDetails.country}
-                onChange={handleChange}
-                className="w-full p-2 border rounded-md bg-white text-sm"
-                autoComplete="country"
+              id="country"
+              value={shippingDetails.country}
+              onChange={handleChange}
+              className="w-full p-2 border rounded-md bg-white text-sm"
+              autoComplete="country"
             >
-                <option value="United Kingdom">United Kingdom</option>
+              <option value="United Kingdom">United Kingdom</option>
             </select>
-            </div>
+          </div>
 
-            <div className="flex gap-4 pt-2">
-                {addresses.length > 0 && (
-                    <Button variant="outline" className="flex-1" onClick={() => setViewMode('list')}>
-                        Cancel
-                    </Button>
-                )}
-                <Button className="flex-1 bg-orange-600 hover:bg-orange-700" onClick={handleSaveNewAddress} disabled={isAdding}>
-                    {isAdding ? 'Saving...' : 'Save & Use This Address'}
-                </Button>
-            </div>
+          <div className="flex gap-4 pt-2">
+            {addresses.length > 0 && (
+              <Button
+                type="button"
+                variant="outline"
+                className="flex-1"
+                onClick={() => setViewMode('list')}
+              >
+                Cancel
+              </Button>
+            )}
+            <Button
+              type="button"
+              className="flex-1 bg-orange-600 hover:bg-orange-700"
+              onClick={handleSaveNewAddress}
+              disabled={isAdding}
+            >
+              {isAdding ? 'Saving...' : 'Save & Use This Address'}
+            </Button>
+          </div>
         </div>
       )}
     </div>
