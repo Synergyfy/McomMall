@@ -1,6 +1,10 @@
 import { useMutation } from '@tanstack/react-query';
 import api from '../api';
-import { Voucher, VoucherBalance } from './types';
+import {
+  Voucher,
+  VoucherBalance,
+  VoucherCheckoutBalanceResponse,
+} from './types';
 
 const getVoucherByCode = async (code: string): Promise<Voucher> => {
   const { data } = await api.get<Voucher>(`/vouchers/${code}`);
@@ -16,16 +20,32 @@ export const useApplyVoucher = () => {
 };
 
 /**
- * Authenticated balance lookup. The public `/vouchers/:code` endpoint masks the
- * balance, so the checkout must use this route to decide whether a voucher can
- * be applied.
+ * Authenticated checkout balance lookup. Entitled shoppers get the balance
+ * immediately; everyone else triggers an OTP to the voucher owner and must
+ * verify it before the balance is revealed and the voucher can be applied.
  */
 export const useVoucherBalance = () => {
-  return useMutation<VoucherBalance, Error, string>({
+  return useMutation<VoucherCheckoutBalanceResponse, Error, string>({
     mutationFn: async (code: string) => {
-      const { data } = await api.get<VoucherBalance>(
-        `/vouchers/${encodeURIComponent(code)}/balance`,
+      const { data } = await api.post<VoucherCheckoutBalanceResponse>(
+        '/vouchers/checkout/balance',
+        { code },
       );
+      return data;
+    },
+  });
+};
+
+export const useVerifyVoucherCheckoutBalance = () => {
+  return useMutation<
+    VoucherBalance & { requiresOtp: false },
+    Error,
+    { code: string; otp: string }
+  >({
+    mutationFn: async ({ code, otp }) => {
+      const { data } = await api.post<
+        VoucherBalance & { requiresOtp: false }
+      >('/vouchers/checkout/balance/verify', { code, otp });
       return data;
     },
   });

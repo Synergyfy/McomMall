@@ -27,6 +27,8 @@ import { PageDto } from '../../common/dto/page.dto';
 import { VoucherProduct } from './entities/voucher-product.entity';
 import { ApiOperation } from '@nestjs/swagger';
 import { VerifyInstrumentCodeDto } from '../instrument-code-access/dto/verify-instrument-code.dto';
+import { RequestInstrumentBalanceDto } from '../instrument-code-access/dto/request-instrument-balance.dto';
+import { VerifyInstrumentBalanceDto } from '../instrument-code-access/dto/verify-instrument-balance.dto';
 import { EmailQueueService } from '../email/email-queue.service';
 
 @Controller('vouchers')
@@ -51,6 +53,36 @@ export class VoucherConsumerController {
     @Query() searchDto: VoucherProductSearchDto,
   ): Promise<PageDto<VoucherProduct>> {
     return this.voucherService.findAllPublicVoucherProducts(searchDto);
+  }
+
+  @Post('checkout/balance')
+  @UseGuards(JwtAuthGuard)
+  @ApiOperation({
+    summary:
+      'Check a voucher balance at checkout; sends an OTP to the owner when the signed-in shopper is not entitled to it',
+  })
+  async requestCheckoutBalance(
+    @Body() dto: RequestInstrumentBalanceDto,
+    @CurrentUser() user: User,
+  ) {
+    return this.voucherService.requestVoucherCheckoutBalance(dto.code, user);
+  }
+
+  @Post('checkout/balance/verify')
+  @UseGuards(JwtAuthGuard)
+  @ApiOperation({
+    summary:
+      'Verify the owner OTP for checking and using a voucher at checkout',
+  })
+  async verifyCheckoutBalance(
+    @Body() dto: VerifyInstrumentBalanceDto,
+    @CurrentUser() user: User,
+  ) {
+    return this.voucherService.verifyVoucherCheckoutBalance(
+      dto.code,
+      dto.otp,
+      user,
+    );
   }
 
   @Get('my-vouchers')

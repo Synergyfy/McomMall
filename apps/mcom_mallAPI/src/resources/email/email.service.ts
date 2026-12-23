@@ -9,6 +9,9 @@ import {
   codeRevealOtpHtml,
   giftCardEmailHtml,
   instrumentShareInviteHtml,
+  instrumentUseOtpHtml,
+  orderReceiptEmailHtml,
+  OrderReceiptContext,
   partnershipRequestEmailHtml,
   voucherEmailHtml,
   welcomeEmailHtml,
@@ -331,6 +334,48 @@ export class EmailService {
         }),
       },
       `code reveal OTP email to ${context.to}`,
+      true,
+    );
+  }
+
+  async sendInstrumentUseOtp(context: {
+    to: string;
+    name?: string;
+    otp: string;
+    expiresInMinutes: number;
+    instrumentLabel?: string;
+    requesterName?: string;
+    requesterEmail?: string;
+  }) {
+    return this.deliver(
+      {
+        to: context.to,
+        subject: `Authorise this checkout: ${context.otp}`,
+        html: instrumentUseOtpHtml({
+          name: context.name,
+          otp: context.otp,
+          expiresInMinutes: context.expiresInMinutes,
+          instrumentLabel: context.instrumentLabel,
+          requesterName: context.requesterName,
+          requesterEmail: context.requesterEmail,
+        }),
+      },
+      `instrument use OTP email to ${context.to}`,
+      true,
+    );
+  }
+
+  async sendOrderReceiptEmail(context: {
+    to: string;
+    receipt: OrderReceiptContext;
+  }) {
+    return this.deliver(
+      {
+        to: context.to,
+        subject: `Your MCOM Mall invoice & receipt (${context.receipt.invoiceNumber})`,
+        html: orderReceiptEmailHtml(context.receipt),
+      },
+      `order receipt email to ${context.to}`,
       true,
     );
   }

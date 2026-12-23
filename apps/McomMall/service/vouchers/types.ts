@@ -243,3 +243,6 @@ export interface VoucherBalance {
   expiresAt: string | null;
   allowPartialRedemption: boolean;
 }
+
+export type VoucherCheckoutBalanceResponse =
+  import('@/service/instruments/types').CheckoutInstrumentBalanceResult<VoucherBalance>;

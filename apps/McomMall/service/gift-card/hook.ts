@@ -11,6 +11,7 @@ import {
   GiftCardShare,
   IncomingGiftCardShare,
   GiftCardBalanceResponse,
+  GiftCardCheckoutBalanceResponse,
   InitiateReloadDto,
   InitiateReloadResponse,
   VerifyReloadDto,
@@ -97,6 +98,34 @@ const verifyReload = async ({ code, verificationData }: { code: string, verifica
 
 const checkGiftCardBalance = async (code: string): Promise<GiftCardBalanceResponse> => {
   const { data } = await api.get<GiftCardBalanceResponse>(`/gift-cards/balance/${code}`);
+  return data;
+};
+
+/**
+ * Checkout balance check. Entitled shoppers get the balance immediately;
+ * everyone else triggers an OTP to the card owner and must verify it first.
+ */
+const checkGiftCardCheckoutBalance = async (
+  code: string,
+): Promise<GiftCardCheckoutBalanceResponse> => {
+  const { data } = await api.post<GiftCardCheckoutBalanceResponse>(
+    '/gift-cards/checkout/balance',
+    { code },
+  );
+  return data;
+};
+
+const verifyGiftCardCheckoutBalance = async ({
+  code,
+  otp,
+}: {
+  code: string;
+  otp: string;
+}): Promise<GiftCardBalanceResponse & { requiresOtp: false }> => {
+  const { data } = await api.post<GiftCardBalanceResponse & { requiresOtp: false }>(
+    '/gift-cards/checkout/balance/verify',
+    { code, otp },
+  );
   return data;
 };
 
@@ -318,6 +347,22 @@ export const useDeleteGiftCardTemplate = () => {
 export const useCheckGiftCardBalance = () => {
   return useMutation<GiftCardBalanceResponse, Error, string>({
     mutationFn: checkGiftCardBalance,
+  });
+};
+
+export const useCheckoutGiftCardBalance = () => {
+  return useMutation<GiftCardCheckoutBalanceResponse, Error, string>({
+    mutationFn: checkGiftCardCheckoutBalance,
+  });
+};
+
+export const useVerifyCheckoutGiftCardBalance = () => {
+  return useMutation<
+    GiftCardBalanceResponse & { requiresOtp: false },
+    Error,
+    { code: string; otp: string }
+  >({
+    mutationFn: verifyGiftCardCheckoutBalance,
   });
 };
 

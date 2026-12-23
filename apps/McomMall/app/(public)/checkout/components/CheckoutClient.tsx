@@ -5,6 +5,7 @@ import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { motion } from 'framer-motion';
 import { Loader } from 'lucide-react';
 import OrderSummaryCard from './OrderSummaryCard';
+import CheckoutEmptyState from './CheckoutEmptyState';
 import PaymentForm from './PaymentForm';
 import CouponCodeInput from './CouponCodeInput';
 import GiftCardInput from './GiftCardInput';
@@ -19,8 +20,17 @@ import {
 import { useSelector } from 'react-redux';
 import { RootState } from '@/service/store/store';
 import { useValidateCoupon } from '@/service/coupons/hook';
-import { useCheckGiftCardBalance } from '@/service/gift-card/hook';
-import { useVoucherBalance } from '@/service/vouchers/hook';
+import {
+  useCheckoutGiftCardBalance,
+  useVerifyCheckoutGiftCardBalance,
+} from '@/service/gift-card/hook';
+import {
+  useVoucherBalance,
+  useVerifyVoucherCheckoutBalance,
+} from '@/service/vouchers/hook';
+import type {
+  CheckoutInstrumentOtpChallenge,
+} from '@/service/instruments/types';
 import { useGetMyVouchers } from '@/service/money-engine/hook';
 import {
   useGetApplicableOffers,
@@ -45,6 +55,12 @@ import { Product } from '@/service/listings/types';
 const stripePromise = loadStripe(
   (process.env.NEXT_PUBLIC_MCOM_SOLUTIONS_STRIPE_PUBLISHABLE_KEY || '')
 );
+
+function extractCheckoutErrorMessage(error: any, fallback: string): string {
+  const message =
+    error?.response?.data?.message || error?.message || fallback;
+  return Array.isArray(message) ? message.join('\n') : String(message);
+}
 
 /** Tiny FNV-1a hash so a changed quote always starts a fresh payment intent. */
 function quoteFingerprint(value: unknown): string {
@@ -171,8 +187,13 @@ export default function CheckoutClient() {
     isPending: isPaymentIntentLoading,
   } = useCreateOrderPaymentIntent();
   const validateCoupon = useValidateCoupon();
-  const { mutateAsync: checkGiftCardBalance } = useCheckGiftCardBalance();
+  const { mutateAsync: checkGiftCardBalance } =
+    useCheckoutGiftCardBalance();
+  const { mutateAsync: verifyGiftCardCheckoutBalance } =
+    useVerifyCheckoutGiftCardBalance();
   const { mutateAsync: applyVoucher } = useVoucherBalance();
+  const { mutateAsync: verifyVoucherCheckoutBalance } =
+    useVerifyVoucherCheckoutBalance();
   const { data: myVouchers } = useGetMyVouchers();
   const applyOffer = useApplyOffer();
 
@@ -395,10 +416,15 @@ export default function CheckoutClient() {
       'Could not calculate this order. Please review your discounts.'
     : null;
 
-  const handleCheckVoucherBalance = async (code: string) => {
+  const handleCheckVoucherBalance = async (
+    code: string
+  ): Promise<number | CheckoutInstrumentOtpChallenge | void> => {
     setVoucherLoading(true);
     try {
       const result = await applyVoucher(code);
+      if (result.requiresOtp) {
+        return result;
+      }
       const balance = Number(result.balance);
       if (balance > 0) {
         return balance;
@@ -407,7 +433,29 @@ export default function CheckoutClient() {
       }
     } catch (error) {
       console.error("Failed to apply voucher", error);
-      alert("Invalid or inapplicable voucher");
+      alert(
+        extractCheckoutErrorMessage(
+          error,
+          "Invalid or inapplicable voucher"
+        )
+      );
+    } finally {
+      setVoucherLoading(false);
+    }
+  };
+
+  const handleVerifyVoucherOtp = async (code: string, otp: string) => {
+    setVoucherLoading(true);
+    try {
+      const result = await verifyVoucherCheckoutBalance({ code, otp });
+      const balance = Number(result.balance);
+      if (balance > 0) {
+        return balance;
+      }
+      alert("This voucher has no balance.");
+    } catch (error) {
+      console.error("Failed to verify voucher OTP", error);
+      throw error;
     } finally {
       setVoucherLoading(false);
     }
@@ -492,11 +540,16 @@ export default function CheckoutClient() {
     setPriceReducerDiscount(Math.min(amount, maxApplicable));
   };
 
-  const handleCheckGiftCardBalance = async (code: string) => {
+  const handleCheckGiftCardBalance = async (
+    code: string
+  ): Promise<number | CheckoutInstrumentOtpChallenge | void> => {
     setGiftCardLoading(true);
     try {
       const result = await checkGiftCardBalance(code);
-      const balance = parseFloat(result.currentBalance);
+      if (result.requiresOtp) {
+        return result;
+      }
+      const balance = Number(result.currentBalance);
       if (balance > 0) {
         return balance;
       } else {
@@ -504,7 +557,29 @@ export default function CheckoutClient() {
       }
     } catch (error) {
       console.error("Failed to apply gift card", error);
-      alert("Invalid or inapplicable gift card");
+      alert(
+        extractCheckoutErrorMessage(
+          error,
+          "Invalid or inapplicable gift card"
+        )
+      );
+    } finally {
+      setGiftCardLoading(false);
+    }
+  };
+
+  const handleVerifyGiftCardOtp = async (code: string, otp: string) => {
+    setGiftCardLoading(true);
+    try {
+      const result = await verifyGiftCardCheckoutBalance({ code, otp });
+      const balance = Number(result.currentBalance);
+      if (balance > 0) {
+        return balance;
+      }
+      alert("This gift card has no balance.");
+    } catch (error) {
+      console.error("Failed to verify gift card OTP", error);
+      throw error;
     } finally {
       setGiftCardLoading(false);
     }
@@ -773,7 +848,7 @@ export default function CheckoutClient() {
   }
 
   if (fromCart && (!cart || cart.items.length === 0)) {
-    return <div>Your cart is empty.</div>;
+    return <CheckoutEmptyState />;
   }
 
   return (
@@ -858,11 +933,13 @@ export default function CheckoutClient() {
                   </div>
                   <GiftCardInput
                     onCheckBalance={handleCheckGiftCardBalance}
+                    onVerifyOtp={handleVerifyGiftCardOtp}
                     onApply={handleApplyGiftCardDiscount}
                     isLoading={isGiftCardLoading}
                   />
                   <VoucherInput
                     onCheckBalance={handleCheckVoucherBalance}
+                    onVerifyOtp={handleVerifyVoucherOtp}
                     onApply={handleApplyVoucherDiscount}
                     isLoading={isVoucherLoading}
                   />

@@ -216,6 +216,9 @@ export interface GiftCardBalanceResponse {
   expiryDate: string;
 }
 
+export type GiftCardCheckoutBalanceResponse =
+  import('@/service/instruments/types').CheckoutInstrumentBalanceResult<GiftCardBalanceResponse>;
+
 export interface InitiateReloadDto {
   amount: number;
   paymentProvider: 'stripe' | 'paypal' | 'mcom_wallet';

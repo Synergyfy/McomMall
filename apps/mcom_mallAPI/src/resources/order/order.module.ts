@@ -36,6 +36,8 @@ import { LoyaltyModule } from '../loyalty/loyalty.module';
 import { MoneyEngineModule } from '../money-engine/money-engine.module';
 import { McomPaymentIntent } from '../payments/entities/mcom-payment-intent.entity';
 import { OrderPaymentIntentListener } from './order-payment-intent.listener';
+import { EmailModule } from '../email/email.module';
+import { InstrumentCodeAccessModule } from '../instrument-code-access/instrument-code-access.module';
 
 @Module({
   imports: [
@@ -72,6 +74,8 @@ import { OrderPaymentIntentListener } from './order-payment-intent.listener';
     PartnerInstrumentsModule,
     LoyaltyModule,
     MoneyEngineModule,
+    EmailModule,
+    InstrumentCodeAccessModule,
   ],
   controllers: [OrderController],
   providers: [

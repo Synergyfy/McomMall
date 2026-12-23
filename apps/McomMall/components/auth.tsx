@@ -92,6 +92,11 @@ const Auth = ({ redirect }: { redirect: string | null }) => {
   const searchParams = useSearchParams();
   const roleParam = searchParams.get('role');
 
+  const authSwitchHref = (target: '/signin' | '/signup') => {
+    if (!redirect) return target;
+    return `${target}?callbackUrl=${encodeURIComponent(redirect)}`;
+  };
+
   useEffect(() => {
     if (pathname === '/signin') {
       setMode('login');
@@ -371,14 +376,25 @@ const Auth = ({ redirect }: { redirect: string | null }) => {
             
             {/* Login Mode — Central Hub SSO only */}
             {mode === 'login' && (
-                <button
-                  type="button"
-                  onClick={() => redirectToMcomSolutionsLogin()}
-                  className="w-full h-12 rounded-xl border border-orange-200 bg-orange-50 hover:bg-orange-100 active:bg-orange-200 transition-all flex items-center justify-center gap-2.5 font-bold text-sm text-orange-700 shadow-sm cursor-pointer"
-                >
-                  <LogIn className="w-4 h-4 shrink-0" />
-                  Sign In with Central Hub Solution
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={() => redirectToMcomSolutionsLogin(redirect ?? undefined)}
+                    className="w-full h-12 rounded-xl border border-orange-200 bg-orange-50 hover:bg-orange-100 active:bg-orange-200 transition-all flex items-center justify-center gap-2.5 font-bold text-sm text-orange-700 shadow-sm cursor-pointer"
+                  >
+                    <LogIn className="w-4 h-4 shrink-0" />
+                    Sign In with Central Hub Solution
+                  </button>
+
+                  <div className="text-center">
+                      <p className="text-sm text-gray-600">
+                          Don&apos;t have an account?{' '}
+                          <Link href={authSwitchHref('/signup')} className="text-orange-600 font-bold hover:underline">
+                              Sign up
+                          </Link>
+                      </p>
+                  </div>
+                </>
             )}
 
             {/* Register Mode */}
@@ -403,7 +419,7 @@ const Auth = ({ redirect }: { redirect: string | null }) => {
 
                              <button
                                type="button"
-                               onClick={() => redirectToMcomSolutionsSignup()}
+                               onClick={() => redirectToMcomSolutionsSignup(redirect ?? undefined)}
                                className="w-full h-11 rounded-xl border border-orange-200 bg-orange-50 hover:bg-orange-100 active:bg-orange-200 transition-all flex items-center justify-center gap-2.5 font-bold text-xs text-orange-700 shadow-sm cursor-pointer"
                              >
                                <UserPlus className="w-4 h-4 shrink-0" />
@@ -412,7 +428,7 @@ const Auth = ({ redirect }: { redirect: string | null }) => {
 
                              <div className="text-center mt-2">
                                  <p className="text-sm text-gray-600">
-                                     Already have an account? <Link href="/signin" className="text-orange-600 font-bold hover:underline">Sign in</Link>
+                                     Already have an account? <Link href={authSwitchHref('/signin')} className="text-orange-600 font-bold hover:underline">Sign in</Link>
                                  </p>
                              </div>
                         </div>

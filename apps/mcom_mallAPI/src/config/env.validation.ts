@@ -91,6 +91,10 @@ export const envValidationSchema = Joi.object({
   TOKEN_ENCRYPTION_KEY: Joi.string().allow('').optional(),
   MCOM_SOLUTIONS_STRIPE_PUBLISHABLE_KEY: Joi.string().allow('').optional(),
 
+  // Checkout ownership OTP windows (optional; defaults are 10 / 30 minutes).
+  INSTRUMENT_CHECKOUT_OTP_TTL_MINUTES: Joi.number().optional(),
+  INSTRUMENT_CHECKOUT_VERIFICATION_TTL_MINUTES: Joi.number().optional(),
+
   // Outbound email is optional; when unset, emails are logged instead of sent.
   RESEND_API_KEY: Joi.string().allow('').optional(),
   SMTP_HOST: Joi.string().allow('').optional(),

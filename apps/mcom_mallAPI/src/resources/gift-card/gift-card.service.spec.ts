@@ -87,6 +87,11 @@ describe('GiftCardService redemption', () => {
     );
 
     expect(saved[0].currentBalance).toBe(15.01);
+    const redemption = saved.find(
+      (entity: any) =>
+        entity.giftCardId === 'gc-1' && entity.amount === -9.99,
+    );
+    expect(redemption?.spentById).toBe('user-1');
   });
 
   it('allows an amount exactly equal to the balance', async () => {

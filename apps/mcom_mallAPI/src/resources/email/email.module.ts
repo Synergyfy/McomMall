@@ -7,10 +7,11 @@ import { EmailQueueService } from './email-queue.service';
 import { EmailQueue } from './entities/email-queue.entity';
 import { GiftCard } from '../gift-card/entities/gift-card.entity';
 import { Voucher } from '../voucher/entities/voucher.entity';
+import { Order } from '../order/entities/order.entity';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([EmailQueue, GiftCard, Voucher]),
+    TypeOrmModule.forFeature([EmailQueue, GiftCard, Voucher, Order]),
     MailerModule.forRootAsync({
       imports: [ConfigModule],
       useFactory: async (configService: ConfigService) => {
