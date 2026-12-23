@@ -2,11 +2,13 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
   useGetShippingAddresses,
   useAddShippingAddress,
+  useSetMainShippingAddress,
 } from '@/service/shipping/hook';
 import { ShippingAddress } from '@/service/shipping/types';
 import { toast } from 'sonner';
@@ -56,6 +58,8 @@ export default function ShippingDetailsForm({
   } = useGetShippingAddresses(1, 100);
   const { mutateAsync: addAddressAsync, isPending: isAdding } =
     useAddShippingAddress();
+  const { mutateAsync: setMainAddressAsync, isPending: isSettingMain } =
+    useSetMainShippingAddress();
   const addresses = useMemo(() => addressData?.data || [], [addressData]);
 
   const [viewMode, setViewMode] = useState<ViewMode>('summary');
@@ -115,9 +119,32 @@ export default function ShippingDetailsForm({
   };
 
   const openNewAddressForm = () => {
-    setShippingDetails(EMPTY_ADDRESS_FORM);
+    setShippingDetails({
+      ...EMPTY_ADDRESS_FORM,
+      // The first saved address is always the default.
+      isMain: addresses.length === 0,
+    });
     setErrors({});
     setViewMode('form');
+  };
+
+  const handleSetMainAddress = async (
+    e: React.MouseEvent,
+    address: ShippingAddress,
+  ) => {
+    e.stopPropagation();
+    try {
+      const updated = await setMainAddressAsync(address.id);
+      setSelectedAddress(updated);
+      populateFormFromAddress(updated);
+      await refetch();
+      toast.success('Default address updated');
+    } catch (error) {
+      console.error('Failed to update default address', error);
+      toast.error(
+        extractErrorMessage(error, 'Failed to update default address'),
+      );
+    }
   };
 
   const validate = () => {
@@ -174,9 +201,10 @@ export default function ShippingDetailsForm({
         state: city,
         country: shippingDetails.country,
         postalCode: shippingDetails.postcode.trim(),
-        // Saving an address at checkout makes it the shopper's default so it
-        // is preselected the next time they check out.
-        isMain: true,
+        // The first address is automatically the default; additional
+        // addresses only become the default when the shopper opts in.
+        isMain:
+          addresses.length === 0 ? true : Boolean(shippingDetails.isMain),
       });
 
       setSelectedAddress(newAddress);
@@ -289,6 +317,18 @@ export default function ShippingDetailsForm({
                 <p className="text-gray-600 text-sm mt-1">
                   {addr.addressLine1}, {addr.city}, {addr.postalCode}
                 </p>
+                {!addr.isMain && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="mt-2 h-8 text-xs"
+                    disabled={isSettingMain}
+                    onClick={(e) => handleSetMainAddress(e, addr)}
+                  >
+                    Set as default
+                  </Button>
+                )}
               </div>
             </div>
           ))}
@@ -405,6 +445,27 @@ export default function ShippingDetailsForm({
             >
               <option value="United Kingdom">United Kingdom</option>
             </select>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <Checkbox
+              id="isMain"
+              checked={
+                addresses.length === 0 ? true : Boolean(shippingDetails.isMain)
+              }
+              disabled={addresses.length === 0}
+              onCheckedChange={(checked) =>
+                setShippingDetails((prev) => ({
+                  ...prev,
+                  isMain: checked === true,
+                }))
+              }
+            />
+            <Label htmlFor="isMain" className="cursor-pointer">
+              {addresses.length === 0
+                ? 'This will be your default address'
+                : 'Set as default address'}
+            </Label>
           </div>
 
           <div className="flex gap-4 pt-2">
