@@ -840,11 +840,16 @@ export default function CheckoutClient() {
   }
 
   if (!productId && !fromCart) {
-    return <div>No product selected.</div>;
+    return <CheckoutEmptyState />;
   }
 
   if (!product && !fromCart) {
-    return <div>Product not found.</div>;
+    return (
+      <CheckoutEmptyState
+        title="Product not found"
+        description="The product you're trying to buy is no longer available. Browse the marketplace or your wishlist to find something else."
+      />
+    );
   }
 
   if (fromCart && (!cart || cart.items.length === 0)) {

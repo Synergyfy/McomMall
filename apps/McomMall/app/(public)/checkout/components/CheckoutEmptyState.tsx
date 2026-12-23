@@ -5,7 +5,13 @@ import { motion } from 'framer-motion';
 import { ArrowRight, Heart, ShoppingCart } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 
-export default function CheckoutEmptyState() {
+export default function CheckoutEmptyState({
+  title = 'Your cart is empty',
+  description = "There's nothing to check out yet. Discover local products, services, vouchers and gift cards, then come back here to complete your purchase.",
+}: {
+  title?: string;
+  description?: string;
+}) {
   return (
     <div className="container mx-auto px-4 sm:px-6 lg:px-8 pt-28 pb-16">
       <motion.div
@@ -27,12 +33,10 @@ export default function CheckoutEmptyState() {
               Checkout
             </p>
             <h1 className="mt-2 text-3xl font-black tracking-tight text-slate-900 sm:text-4xl">
-              Your cart is empty
+              {title}
             </h1>
             <p className="mx-auto mt-3 max-w-md text-sm leading-relaxed text-slate-500 sm:text-base">
-              There&apos;s nothing to check out yet. Discover local products,
-              services, vouchers and gift cards, then come back here to complete
-              your purchase.
+              {description}
             </p>
 
             <div className="mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row">
